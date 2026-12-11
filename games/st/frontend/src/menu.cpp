@@ -27,7 +27,7 @@ std::vector<const AchievementView*> filtered_achievements(const AchievementsSnap
 
 // The Settings page shows one category at a time (kCategory, the line of chips at its top); the buttons at the end
 // (Continue, Report a bug, Quit) are on every one.
-enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kSize, kWide, kFps, kFullscreen, kMinimap, kMinimapEdit, kStick, kLanguage,
+enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kSize, kWide, kFps, kFullscreen, kMinimap, kMinimapEdit, kStick, kLanguage, kLid,
              kPadPlay, kPadMode, kPadLayout, kBindFace, kBindMove, kBindReset, kDev, kContinue, kReport, kQuit,
              kRowCount };
 constexpr int kScales[] = {2, 4, 6, 8};
@@ -45,7 +45,7 @@ int row_category(int row) {
     switch (row) {
         case kScreen: case kPicture: case kHdText: case kSubtitles: case kSize: case kFps: case kFullscreen: case kMinimap: case kMinimapEdit: return 0;
         case kRenderer: case kResolution: case kTextures: case kFixes: case kFrameRate: case kWide: return 1;
-        case kStick: case kLanguage: return 2;
+        case kStick: case kLanguage: case kLid: return 2;
         case kPadPlay: case kPadMode: case kPadLayout: case kBindFace: case kBindMove: case kBindReset: return kButtonsCategory;
         case kDev: return kDevCategory;
         default: return -1;
@@ -139,6 +139,8 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
         else
             r[kLanguage] = {"Language (restart)", {"Auto", "EN", "FR", "ES"}, chosen, {true, true, true, true}, {}, {}};
     }
+    // The DS's lid (C): shut for a moment and opened again, which puts the DS to sleep and wakes it.
+    r[kLid] = {"DS lid (C)", {"Close and open"}, -1, {true}, {}, {}};
     // Button actions: the D-pad controls on the field, the pointer on the game's screens (st_actions.hpp); a patched ROM
     // has its own.
     r[kPadPlay] = {"Button actions (play, pointer)", {"Off", "On"}, s.pad_play && !s.rom_patched ? 1 : 0,
@@ -270,6 +272,7 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
             return MenuResult::MinimapEdit;
         case kStick: s.stick = choice == 1; break;
         case kLanguage: s.language = (s.europe ? kEurLanguages : kUsaLanguages)[choice]; break;
+        case kLid: return MenuResult::PulseLid;
         case kPadPlay:
             if (choice == 1 && s.rom_patched) return MenuResult::None;
             s.pad_play = choice == 1;
@@ -368,7 +371,7 @@ MenuResult Menu::key(SDL_Scancode key, MenuState& s) {
     if (key == SDL_SCANCODE_RIGHT) return step(1);
     if (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_SPACE) {
         if (selected == kQuit || selected == kContinue || selected == kReport || selected == kBindReset ||
-            selected == kMinimapEdit)
+            selected == kMinimapEdit || selected == kLid)
             return choose(selected, 0, s);  // (buttons)
         return step(1);
     }
