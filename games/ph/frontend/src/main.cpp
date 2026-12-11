@@ -81,6 +81,7 @@
 #define PH_DATA_NAME "PhantomHourglass"
 #endif
 #include "ph_hooks.hpp"
+#include "ph_crest.hpp"
 #include "ph_temple.hpp"
 #include "ph_warp.hpp"
 #include "ph_text.hpp"
@@ -799,6 +800,14 @@ public:
         ntr::set_mic_sample(blow_sample);
         ntr::set_mic_shout(shout);  // (a shout comes first: the engine plays nothing else with it)
         ph::warp::frame([this](uint32_t a) { return rt_->peek32(a); });  // (where Link is: the debug overlay)
+        // The temple's crest door: the Sea Chart up there takes the crest when the DS is closed (ph_crest.hpp), so the
+        // lid is closed and opened for the player the moment it comes up.
+        if (crest_.step(ph::crest::read([this](uint32_t a) { return rt_->peek32(a); }, ph::warp::current_course(),
+                                        ph::warp::current_map(), s_.europe))) {
+            std::fprintf(stderr, "crest: the Sea Chart is up at the crest door: closing the lid (frame %llu)\n",
+                         (unsigned long long)f);
+            ntr::pulse_lid_close();
+        }
         if (const uint32_t picker = ph::temple::frame([this](uint32_t a) { return rt_->peek32(a); }, live ? held | pressed : 0u))
             held &= ~picker, pressed &= ~picker;  // (the temple hall's floor picker takes L and R)
         rt_->set_buttons(held, pressed);
@@ -1380,6 +1389,7 @@ private:
     ntr::GlPresenter* gl_ = nullptr;  // (null: the phone's fallback, the main thread draws)
     ph::Stick stick_;
     ph::actions::Layout play_;    // Button actions (ph_actions.hpp)
+    ph::crest::AutoLid crest_;      // the crest door's lid (ph_crest.hpp)
     ph::actions::Pointer pointer_;  // ... and its pointer on the game's screens
     bool last_blow_ = false;        // (the debug log's blow on / off)
     bool last_shout_ = false;
