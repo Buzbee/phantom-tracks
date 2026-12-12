@@ -40,3 +40,8 @@ if(WIN32)
   target_link_libraries(test_suite_launcher PRIVATE winhttp)
 endif()
 add_test(NAME suite_launcher COMMAND test_suite_launcher)
+
+# The Single screen layout (frontend/src/single_screen.hpp, header only): scenes, where each screen goes, touch.
+add_executable(test_single_screen ${NTR_ENGINE_DIR}/tests/test_single_screen.cpp)
+target_include_directories(test_single_screen PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME single_screen COMMAND test_single_screen)

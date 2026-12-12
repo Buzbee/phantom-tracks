@@ -547,7 +547,7 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
     };
 
     const std::string layout = get("layout", "bottom");
-    const int layout_idx = layout == "top" ? 1 : layout == "both" ? 2 : 0;
+    const int layout_idx = layout == "top" ? 1 : layout == "both" ? 2 : layout == "single" ? 3 : 0;
 
     const std::string ren = get("renderer", "compute");
     const int ren_idx = ren == "software" ? 0 : (ren == "opengl" || ren == "gpu") ? 1 : 2;
@@ -592,7 +592,7 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
 
     std::vector<ntr::launcher::Option> opts = {
         // Display (0)
-        {"Screen layout", {"Touch", "Top", "Both"}, layout_idx, {true, true, true}, Kind::Stepper, int(Category::Display), "", "layout"},
+        {"Screen layout", {"Touch", "Top", "Both", "Single"}, layout_idx, {true, true, true, true}, Kind::Stepper, int(Category::Display), "", "layout"},
         {"Fullscreen", {"Off", "On"}, is_on(get("fullscreen", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Display), "", "fullscreen"},
         {"FPS counter", {"Off", "On"}, is_on(get("fps", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Display), "", "fps"},
         {"FPS corner", {"Top left", "Top right", "Bottom left", "Bottom right"}, fps_corner, {}, Kind::Stepper, int(Category::Display), "", "fps_corner"},
@@ -1076,7 +1076,7 @@ int main(int argc, char* argv[]) {
                 ntr::suite_cfg::save_ini(shared_ini_path, sh);
             } else if (key == "layout") {
                 ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, settings_scope, "layout",
-                                                 chosen == 1 ? "top" : chosen == 2 ? "both" : "bottom");
+                                                 chosen == 1 ? "top" : chosen == 2 ? "both" : chosen == 3 ? "single" : "bottom");
             } else if (key == "renderer") {
                 ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, settings_scope, "renderer",
                                                  chosen == 0 ? "software" : chosen == 1 ? "opengl" : "compute");

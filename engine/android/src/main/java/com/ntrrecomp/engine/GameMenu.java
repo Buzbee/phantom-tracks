@@ -128,8 +128,11 @@ final class GameMenu {
 
         if (tab == 0) {
             section(list, "Screen");
-            chips(list, new String[] {"Touch screen", "Top screen", "Both"}, pad.screen(), i -> {
+            // (Single: both screens made into one picture, scene by scene: the field wide with the map in a corner,
+            // menus side by side. LinkFarore's single-screen design.)
+            chips(list, new String[] {"Touch screen", "Top screen", "Both", "Single"}, pad.screen(), i -> {
                 pad.setScreen(i);
+                prefs.edit().putInt("screen", i).apply();
                 refresh();
             }, null);
             toggle(list, "Portrait", "Hold the phone upright: both screens stacked, like a DS held open, the controls "

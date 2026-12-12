@@ -9,7 +9,8 @@ public final class NativeInput {
             UP = 1 << 6, DOWN = 1 << 7, R = 1 << 8, L = 1 << 9, X = 1 << 10, Y = 1 << 11;
 
     /* Screens the game can show (frontend Layout). */
-    public static final int SCREEN_TOUCH = 0, SCREEN_TOP = 1, SCREEN_BOTH = 2;
+    // SCREEN_SINGLE: both screens made into one picture, scene by scene (frontend/src/single_screen.hpp).
+    public static final int SCREEN_TOUCH = 0, SCREEN_TOP = 1, SCREEN_BOTH = 2, SCREEN_SINGLE = 3;
 
     /** Every DS button held on the pad now. */
     public static native void nativeSetButtons(int held);

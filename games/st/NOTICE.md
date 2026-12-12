@@ -24,10 +24,12 @@ Zelda: Spirit Tracks* is © Nintendo. This project is not affiliated with or end
 | `third_party/stb/stb_truetype.h` (TrueType rasterizer for HD text) | [stb](https://github.com/nothings/stb) by Sean Barrett | MIT / public domain |
 | `frontend/res/fonts/Inter-Bold.ttf` (optional HD dialogue font) | [Inter](https://github.com/rsms/inter) by Rasmus Andersson | SIL OFL 1.1 (`frontend/res/fonts/Inter-OFL.txt`) |
 | Function addresses and names in `frontend/config/bkie/functions.txt` | the [zeldaret/st](https://github.com/zeldaret/st) decompilation project's dsd configuration (`config/usa`, `config/eur`, `config/eur1`; names as of commit 00c6fc7) | facts only (addresses, sizes, names) |
+| The Single screen layout (`engine/frontend/src/single_screen.hpp`; its use in `games/st/frontend/src/main.cpp`, the Screen rows in `games/st/frontend/src/menu.cpp` and `engine/launcher/pc_suite_main.cpp`, the Single chip in `GameMenu.java`, `DsPad.java`, `NativeInput.java`, `LauncherLook.java`, `NtrGameActivity.java`) | the design and the scene rules (the touch screen as the main view, the field's top screen as a corner map cropped to the map, its size and place, hidden while a message halts the game; a map on the touch screen at full height with the 3D beside it; menus as two panes; 3D on both screens stitched) from [PH-PC-Recomp](https://github.com/LinkFarore/PH-PC-Recomp) by LinkFarore (`docs/single-screen-design.md`, `runtime/src/single.c`, commit 4797c2a), rewritten for this program's presenter (whole screens, not his per-layer renders) | GPL-2.0-or-later |
 
 The optional D-pad and D-pad + QoL patches (*DPAD & QoL Hack* v0.9c by d0k3, with the D-Pad Patch by Greiga Master /
 StraDaMa) are not part of this project either: the build scripts apply your own copy of the BPS files to your own ROM,
 on your PC, with `scripts/ntrbuild/bps.py`.
 
 FFCCEOT-Recomp's own frontend, menus, art, fonts, theme and game layer (Final Fantasy Crystal Chronicles specific) are
-not part of this project. The whole program is GPL-3.0 (`LICENSE`).
+not part of this project. The whole program is GPL-3.0 (`LICENSE`). GPL-2.0-or-later work (the Single screen layout's design, above) may be combined in a GPL-3.0
+program.

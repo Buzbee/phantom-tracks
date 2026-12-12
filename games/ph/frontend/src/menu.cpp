@@ -105,7 +105,7 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     std::vector<Row>& r = g.rows;
     r.resize(kRowCount);
     r[kCategory] = {"", {kCategoryNames, kCategoryNames + kCategories}, category, std::vector<bool>(kCategories, true), {}, {}};
-    r[kScreen] = {"Screen", {"Touch", "Top", "Both"}, int(s.layout), {true, true, true}, {}, {}};
+    r[kScreen] = {"Screen", {"Touch", "Top", "Both", "Single"}, int(s.layout), {true, true, true, true}, {}, {}};
     r[kRenderer] = {"Renderer", {"Software", "OpenGL", "Compute"}, !s.gpu ? 0 : s.compute ? 2 : 1,
                     {true, !s.gpu_failed, !s.gpu_failed}, {}, {}};
     {
@@ -136,7 +136,7 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     // The minimap (minimap.hpp; F6): the screen not shown, small in a corner. The mouse moves it anytime; the button
     // closes the menu into its edit mode for a controller (not with both screens shown: no minimap then).
     r[kMinimap] = {"Minimap (F6)", {"Off", "On"}, s.minimap ? 1 : 0, {true, true}, {}, {}};
-    r[kMinimapEdit] = {"", {"Move and resize minimap"}, -1, {s.minimap && s.layout != ntr::Layout::Both}, {}, {}};
+    r[kMinimapEdit] = {"", {"Move and resize minimap"}, -1, {s.minimap && s.layout != ntr::Layout::Both && s.layout != ntr::Layout::Single}, {}, {}};
     r[kStick] = {"Gamepad's left stick", {"D-pad", "Analog"}, s.stick ? 1 : 0, {true, true}, {}, {}};
     {
         const int* codes = s.europe ? kEurLanguages : kUsaLanguages;
@@ -342,7 +342,7 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
         case kFullscreen: s.fullscreen = choice == 1; break;
         case kMinimap: s.minimap = choice == 1; break;
         case kMinimapEdit:
-            if (!s.minimap || s.layout == ntr::Layout::Both) return MenuResult::None;
+            if (!s.minimap || s.layout == ntr::Layout::Both || s.layout == ntr::Layout::Single) return MenuResult::None;
             return MenuResult::MinimapEdit;
         case kStick: s.stick = choice == 1; break;
         case kLanguage: s.language = (s.europe ? kEurLanguages : kUsaLanguages)[choice]; break;

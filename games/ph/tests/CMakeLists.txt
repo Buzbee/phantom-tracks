@@ -42,6 +42,10 @@ add_test(NAME button_map COMMAND test_button_map)
 add_executable(test_minimap ${NTR_ENGINE_DIR}/tests/test_minimap.cpp)
 target_include_directories(test_minimap PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME minimap COMMAND test_minimap)
+# The Single screen layout (frontend/src/single_screen.hpp, header only): scenes, where each screen goes, touch.
+add_executable(test_single_screen ${NTR_ENGINE_DIR}/tests/test_single_screen.cpp)
+target_include_directories(test_single_screen PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME single_screen COMMAND test_single_screen)
 
 # Button actions: what the game still sees of the buttons, and the pointer on the game's screens (no game needed).
 add_executable(test_actions test_actions.cpp ${NTR_GAME_DIR}/frontend/src/ph_actions.cpp)

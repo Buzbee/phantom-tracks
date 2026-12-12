@@ -7,7 +7,9 @@
 
 namespace ntr {
 
-enum class Layout { Bottom, Top, Both };  // the touch screen, the top screen, or both stacked
+// the touch screen, the top screen, both stacked, or Single: both made into one picture scene by scene
+// (single_screen.hpp; to compute_views it is the touch screen, the Single layout's field view)
+enum class Layout { Bottom, Top, Both, Single };
 
 struct Rect {
     float x = 0, y = 0, w = 0, h = 0;
@@ -27,6 +29,7 @@ inline Views compute_views(float win_w, float win_h, Layout layout, bool stretch
                            int wide_layer = 1) {
     constexpr float kW = 256, kH = 192;
     Views v;
+    if (layout == Layout::Single) layout = Layout::Bottom;
     if (wide_layer == 2) layout = Layout::Both;
     if (stretch) {
         v.top_shown = layout != Layout::Bottom;

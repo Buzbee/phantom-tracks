@@ -68,6 +68,7 @@
 #include "game.hpp"
 #include "game_module.hpp"
 #include "layout.hpp"
+#include "single_screen.hpp"
 #include "log_file.hpp"
 #include "minimap.hpp"
 #include "ntr/rom.hpp"
@@ -341,7 +342,7 @@ Settings load_settings(const fs::path& p) {
         const auto eq = line.find('=');
         if (eq == std::string::npos) continue;
         const std::string k = line.substr(0, eq), v = line.substr(eq + 1);
-        if (k == "layout") s.layout = v == "top" ? Layout::Top : v == "both" ? Layout::Both : Layout::Bottom;
+        if (k == "layout") s.layout = v == "top" ? Layout::Top : v == "both" ? Layout::Both : v == "single" ? Layout::Single : Layout::Bottom;
         else if (k == "fullscreen") s.fullscreen = v == "1";
         else if (k == "smooth") s.smooth = v == "1";
         else if (k == "fps") s.fps = v == "1";
@@ -397,7 +398,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     fs::create_directories(p.parent_path(), ec);
     std::ofstream f(p, std::ios::trunc);
     f << "# Spirit Tracks recomp settings\n";
-    f << "layout=" << (s.layout == Layout::Top ? "top" : s.layout == Layout::Both ? "both" : "bottom") << "\n";
+    f << "layout=" << (s.layout == Layout::Top ? "top" : s.layout == Layout::Both ? "both" : s.layout == Layout::Single ? "single" : "bottom") << "\n";
     f << "fullscreen=" << (s.fullscreen ? 1 : 0) << "\n";
     f << "smooth=" << (s.smooth ? 1 : 0) << "\n";
     f << "fps=" << (s.fps ? 1 : 0) << "\n";
@@ -602,6 +603,8 @@ struct Shared {
     std::atomic<int> item_hold{0};  // the Item hold setting: 0 Hold, 1 Toggle (item_aim.hpp, ItemHold)
     // Widescreen as drawn: the extra pixels each side of the wide screen (0: none), and its layer (0 top, 1 bottom).
     std::atomic<int> wide_extra{0}, wide_layer{1};
+    // The Single screen layout: the scene the frame shown was laid out as (ntr::SingleScene), for input.
+    std::atomic<int> single_scene{int(ntr::SingleScene::Field)};
     std::mutex hud_mutex;  // the HUD clusters moved to the edges in the frame shown (ntr::to_ds)
     std::array<ntr::HudMove, 32> hud{};
     int hud_count = 0;
@@ -1487,12 +1490,39 @@ private:
             const Layout shown = view.layout == Layout::Top && s_.pointer_shown.load() ? Layout::Bottom : view.layout;
             flute_single = s_.flute_active.load() && (ntr::pad::flute_single.load() != 0) && shown != Layout::Both &&
                            !dual_3d_;
-            if (flute_single)
+            if (flute_single) {
                 v = ntr::compute_flute_views(float(w), float(h), false, extra, frame.wide_layer);
-            else
+            } else if (view.layout == Layout::Single) {
+                // The Single screen layout (single_screen.hpp; LinkFarore's single-screen design). The scene from the
+                // frame alone (no game-mode read: the field shape, 3D on the touch screen, only happens in play); the
+                // train's own touch controls keep the touch screen.
+                const int vmode = ntr::pad::vehicle_mode.load(), vflags = ntr::pad::vehicle_flags.load();
+                ntr::SingleFrame sf;
+                sf.vehicle = ntr::vehicle_touch_controls(ntr::VehicleMode(vmode)) && (vflags & 1);
+                sf.dual_3d = dual_3d_;
+                sf.playing = -1;
+                sf.wide_layer = frame.wide_layer;
+                const ntr::SingleScene scene = ntr::single_scene(sf);
+                if (scene != single_scene_ && std::getenv("NTR_SINGLE_LOG"))
+                    std::fprintf(stderr, "single: %s (frame %llu)\n", ntr::single_scene_name(scene), (unsigned long long)frames_);
+                single_scene_ = scene;
+                s_.single_scene = int(scene);
+                // (The minimap goes with the HUD, as the other layouts' does: last frame's quiet input counts.)
+                const bool map_ok = !(frame.hud_absent >= 30 && map_input_quiet_ >= 60);
+                single_ = ntr::compute_single_views(float(w), float(h), scene, extra, dual_3d_ ? 2 : frame.wide_layer,
+                                                    map_ok);
+                v = single_.views;
+            } else {
                 v = ntr::compute_views(float(w), float(h), shown, false, extra, dual_3d_ ? 2 : frame.wide_layer);
+            }
         }
+        const bool single = view.layout == Layout::Single && !two_displays && !flute_single;
         gl_->begin(w, h);
+        if (single && single_.framed) {  // (the panes' frames: a border a little outside each)
+            const float b = std::max(2.0f, float(h) * 0.006f);
+            for (const ntr::Rect* r : {&v.top, &v.bottom})
+                gl_->fill({r->x - b, r->y - b, r->w + 2 * b, r->h + 2 * b}, 0xFF6A6A78);
+        }
         const float ui = std::max(1.0f, SDL_GetWindowDisplayScale(window_));
         if (v.top_shown) {
             gl_->screen(frame, 0, v.top, view.smooth, extra > 0, layer_held(0));
@@ -1535,8 +1565,18 @@ private:
         // (PC: the edit mode keeps it shown, map_hot 2: it cannot vanish while it is moved. The phone never sets it.)
         const bool map_editing = ntr::pad::map_hot.load() == 2;
         const bool map_off = frame.hud_absent >= 30 && map_input_quiet_ >= 60 && !map_editing;
-        ntr::pad::map_hidden.store(map_off || dual_3d_ || two_displays || flute_single);  // (two displays: each shows its screen)  // (two-screen 3D: both screens are shown, joined)
-        if (!flute_single && v.top_shown != v.bottom_shown && !two_displays && ntr::pad::map_w.load() > 0 && ntr::pad::map_h.load() > 0 && !map_off) {
+        ntr::pad::map_hidden.store(map_off || dual_3d_ || two_displays || flute_single || single);  // (two displays: each shows its screen)  // (two-screen 3D: both screens are shown, joined)
+        if (single && single_.mini_shown) {
+            // The Single layout's minimap: the top screen's map (without its margin), framed, at the picture's top
+            // right, under the item icon.
+            const ntr::Rect& r = single_.mini;
+            const float b = std::max(2.0f, r.h * 0.025f);
+            gl_->fill({r.x - b - 1, r.y - b - 1, r.w + 2 * b + 2, r.h + 2 * b + 2}, 0xC0000000);
+            gl_->fill({r.x - b, r.y - b, r.w + 2 * b, r.h + 2 * b}, 0xFFD8C8A0);
+            gl_->screen(frame, 0, r, true, false, false, ntr::kSingleMapV0, ntr::kSingleMapV1, ntr::kSingleMapU0,
+                        ntr::kSingleMapU1);
+        }
+        if (!single && !flute_single && v.top_shown != v.bottom_shown && !two_displays && ntr::pad::map_w.load() > 0 && ntr::pad::map_h.load() > 0 && !map_off) {
             const int layer = v.top_shown ? 1 : 0;
             const int layer_extra = layer_wide(layer) ? extra : 0;
             const float aspect = (256.0f + 2.0f * float(layer_extra)) / 192.0f;
@@ -1896,6 +1936,9 @@ private:
     static constexpr int kEventHold = 60;
     int map_input_quiet_ = 1000;  // frames since the player last moved Link (the minimap's cutscene check)
     int map_touch_frames_ = 0;    // frames the touch screen has been held (the same check)
+    // The Single screen layout: this frame's scene and places.
+    ntr::SingleScene single_scene_ = ntr::SingleScene::Field;
+    ntr::SingleViews single_;
     int last_wide_layer_ = -1;    // two-screen 3D: the screen engine A was on last frame,
     int dual_run_ = 0;            // frames in a row it changed screens,
     int dual_still_ = 0;          // frames since it last did,
@@ -2461,7 +2504,7 @@ int run_launcher(const fs::path& base, const fs::path& data_dir, fs::path& rom_p
         for (int i = 0; i < 4; i++)
             if (kScales[i] == s.scale) res = i;
         v.options = {
-            {"Screen", {"Touch", "Top", "Both"}, int(s.layout), {true, true, true}},
+            {"Screen", {"Touch", "Top", "Both", "Single"}, int(s.layout), {true, true, true, true}},
             {"Renderer", {"Software", "Compute", "OpenGL"}, !s.gpu ? 0 : s.compute ? 1 : 2, {true, true, true}},
             {"Resolution", {"2x", "4x", "6x", "8x"}, res, {s.gpu, s.gpu, s.gpu, s.gpu}},
             {"3D textures", {"Pixels", "Smooth", "Sharp", "xBR"}, gl ? s.textures : 0, {true, gl, gl, gl}},
@@ -3611,7 +3654,7 @@ int main(int argc, char** argv) {
         // Choices from the Android app's on-screen pad and menu.
         bool changed = false;
         bool video = false;
-        if (const int want = ntr::pad::show.exchange(-1); want >= 0 && want <= 2) {
+        if (const int want = ntr::pad::show.exchange(-1); want >= 0 && want <= 3) {  // (3: Single)
             const bool was_both = settings.layout == Layout::Both;
             settings.layout = Layout(want);
             changed = true;
@@ -3793,7 +3836,7 @@ int main(int argc, char** argv) {
         {
             const Layout shown = settings.layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : settings.layout;
             const bool map_flute = shared.flute_active.load() && ntr::pad::flute_single.load() != 0;  // (no minimap there)
-            const bool map_on = settings.minimap && shown != Layout::Both && !ntr::second::active() && !map_flute;
+            const bool map_on = settings.minimap && shown != Layout::Both && shown != Layout::Single && !ntr::second::active() && !map_flute;
             const int hidden = shown == Layout::Top ? 1 : 0;
             const int extra = settings.wide ? shared.wide_extra.load() : 0, layer = shared.wide_layer.load();
             map_aspect = (256.0f + 2.0f * float(extra > 0 && (layer == 2 || layer == hidden) ? extra : 0)) / 192.0f;
@@ -3871,6 +3914,9 @@ int main(int argc, char** argv) {
                 on_touch = true, touch_rect = d.second, mx = sx, my = sy;
         } else if (flute_single) {
             views = ntr::compute_flute_views(float(win_pw), float(win_ph), false, wide_extra, wide_layer);
+        } else if (settings.layout == Layout::Single) {  // (the scene the game thread laid the frame out as)
+            views = ntr::compute_single_views(float(win_pw), float(win_ph), ntr::SingleScene(shared.single_scene.load()),
+                                              wide_extra, wide_layer).views;
         } else {
             const Layout shown = settings.layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : settings.layout;
             views = ntr::compute_views(float(win_pw), float(win_ph), shown, false, wide_extra, wide_layer);

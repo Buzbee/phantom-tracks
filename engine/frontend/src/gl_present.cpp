@@ -275,7 +275,7 @@ void GlPresenter::hold_wide(const ntr::Frame& frame) {
 }
 
 void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, bool smooth, bool wide, bool held,
-                         float v0, float v1) {
+                         float v0, float v1, float c0, float c1) {
     glActiveTexture(GL_TEXTURE0);
     const bool from_held = held && layer >= 0 && layer <= 1 && held_tex_[layer];
     if (from_held) {
@@ -299,6 +299,11 @@ void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, 
         const float total = 256.0f + 2.0f * float(frame.wide_extra);
         u0 = float(frame.wide_extra) / total;
         u1 = 1 - u0;
+    }
+    if (c0 != 0.0f || c1 != 1.0f) {  // (a part of the picture across: the Single layout's minimap)
+        const float span = u1 - u0;
+        u1 = u0 + span * c1;
+        u0 = u0 + span * c0;
     }
     glUniform1i(u_mode_, 0);
     glUniform1f(u_layer_, from_held ? 0.0f : float(layer));

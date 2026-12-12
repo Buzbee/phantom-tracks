@@ -564,13 +564,13 @@ final class LauncherLook {
         }
 
         if (settingsCategory == 0) { // Display
-            final String[] scr = {"Touch", "Top", "Both"};
-            final int sIdx = Math.max(0, Math.min(2, sp.getInt("screen", 0)));
+            final String[] scr = {"Touch", "Top", "Both", "Single"};
+            final int sIdx = Math.max(0, Math.min(3, sp.getInt("screen", 0)));
             stepperRow(rows, "Screen layout", scr[sIdx], accent, () -> {
-                ScopedPrefs.putInt(a, registry, settingsScope, "screen", (sIdx + 2) % 3);
+                ScopedPrefs.putInt(a, registry, settingsScope, "screen", (sIdx + 3) % 4);
                 host.onRefresh();
             }, () -> {
-                ScopedPrefs.putInt(a, registry, settingsScope, "screen", (sIdx + 1) % 3);
+                ScopedPrefs.putInt(a, registry, settingsScope, "screen", (sIdx + 1) % 4);
                 host.onRefresh();
             });
             toggleRow(rows, "Portrait (stacked screens)", sp.getBoolean("portrait", false), accent, v -> {
