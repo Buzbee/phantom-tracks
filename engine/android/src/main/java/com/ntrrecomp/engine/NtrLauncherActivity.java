@@ -197,6 +197,7 @@ public class NtrLauncherActivity extends Activity {
         hs.hasResume = resume("state").isFile();
         if (hs.hasResume) hs.resumeTime = resumeTime();
         if (hs.hasRom) hs.romSummary = rom().getName() + " (" + (rom().length() >> 20) + " MB)";
+        if (hs.hasRom) hs.romNote = PatchedRom.note(rom(), prefs(), () -> runOnUiThread(this::refresh));
         hs.foreignMigrateCount = hs.hasRom ? Migrate.foreign(gameFiles(), rom()).size() : 0;
         hs.updateAvailable = UpdateCheck.available(cfg, prefs());
         hs.showMoveFromStandalone = registry.isSuite() && !SuiteImporter.isImported(gameFiles());

@@ -37,6 +37,7 @@
 #include "ntr/game_registry.hpp"
 #include "ntr/rom.hpp"
 #include "pc_launcher.hpp"
+#include "rom_note.hpp"
 #ifdef NTR_RUNTIME_PACK
 #include "runtime_pack.hpp"
 #endif
@@ -902,6 +903,8 @@ int main(int argc, char* argv[]) {
             if (ge.installed) {
                 const uintmax_t sz = fs::file_size(rom, ec) / (1024 * 1024);
                 ge.rom_line = u8(rom.filename()) + ", " + std::to_string(sz) + " MB";
+                ge.rom_note = ntr::rom_note(
+                    rom, [&](std::span<const uint8_t> b) { return ntr::game::find_known_rom_in(g.known_roms, b); });
             }
             if (ge.can_play) {
                 const uintmax_t msz = fs::file_size(mod, ec) / (1024 * 1024);
@@ -926,6 +929,7 @@ int main(int argc, char* argv[]) {
         view.art = active_ge.art;
         view.accent = active_ge.accent;
         view.rom_line = active_ge.rom_line;
+        view.rom_note = active_ge.rom_note;
         view.game_line = active_ge.game_line;
         view.data_dir = u8(active_dir);
         view.resume_time = active_ge.resume_time;

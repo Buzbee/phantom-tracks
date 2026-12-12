@@ -98,6 +98,7 @@ final class LauncherLook {
         boolean hasResume;
         String resumeTime;
         String romSummary;
+        String romNote;  // PatchedRom.NOTE for a D-pad patched ROM
         int foreignMigrateCount;
         String updateAvailable;
         boolean showMoveFromStandalone;
@@ -432,9 +433,15 @@ final class LauncherLook {
         }
         final String foot = hs.hasResume ? ("Last played " + hs.resumeTime)
                 : (hs.romSummary != null ? hs.romSummary : "Choose your own .nds ROM to get started.");
+        final boolean hasNote = hs.romNote != null && !hs.romNote.isEmpty();
         final TextView footTv = text(foot, 11.5f, DIM, false);
-        footTv.setPadding(0, 0, 0, dp(16));
+        footTv.setPadding(0, 0, 0, dp(hasNote ? 4 : 16));
         body.addView(footTv);
+        if (hasNote) {
+            final TextView noteTv = text(hs.romNote, 11.5f, WARN, false);
+            noteTv.setPadding(0, 0, 0, dp(16));
+            body.addView(noteTv);
+        }
 
         // Action buttons
         final LinearLayout actions = new LinearLayout(a);
@@ -709,7 +716,8 @@ final class LauncherLook {
                 });
             }
         } else if (settingsCategory == 5) { // Games
-            actionRow(rows, "Game ROM", hs.romSummary != null ? hs.romSummary : "Not installed", "Choose", accent,
+            actionRow(rows, "Game ROM", hs.romSummary == null ? "Not installed"
+                    : hs.romNote != null && !hs.romNote.isEmpty() ? hs.romSummary + ". " + hs.romNote : hs.romSummary, "Choose", accent,
                     host::onPickRom);
             actionRow(rows, "Save file (.sav)", "Import or export battery save", "Manage", accent, host::onSaveFile);
             if (cfg.shell && hs.hasRom) {

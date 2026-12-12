@@ -79,6 +79,10 @@ static void test_known_roms() {
         CHECK(std::string(eur_dpad->game_code) == "AZEP" && eur_dpad->supported);
         CHECK(std::string(eur_dpad->crc32_hex) == "fbb3c296");
     }
+    // The launchers recommend a clean dump for the D-pad patched ones only (ntr::is_dpad_patched).
+    CHECK(ntr::is_dpad_patched(dpad) && ntr::is_dpad_patched(dpad_ptbr) && ntr::is_dpad_patched(eur_dpad));
+    CHECK(!ntr::is_dpad_patched(clean) && !ntr::is_dpad_patched(ptbr) && !ntr::is_dpad_patched(eur));
+    CHECK(!ntr::is_dpad_patched(patched) && !ntr::is_dpad_patched(nullptr));  // (the Button controls patch)
     CHECK(!ntr::find_known_rom(digest_of("0000000000000000000000000000000000000000")));
     // Every PH dump is listed by SHA-1 (none by CRC-32 and size alone), all revision 0.
     for (const ntr::KnownRom& r : ntr::known_roms()) CHECK(*r.sha1_hex && r.revision == 0);

@@ -862,6 +862,7 @@ void Window::draw_hero(const View& view, const std::vector<Stop>& stops, uint32_
                                  ? ("Last played " + view.resume_time)
                                  : (!view.rom_line.empty() ? view.rom_line : "Drop a .nds ROM here or click Choose ROM");
     text(lx, h_ - 68.0f, fit(foot, kSmall, cw - 410.0f), kSmall, kDim);
+    if (!view.rom_note.empty()) text(lx, h_ - 48.0f, fit(view.rom_note, kSmall, cw - 410.0f), kSmall, kWarn);
 
     // Bottom-right CTAs
     for (size_t i = 0; i < stops.size(); i++) {
@@ -1313,8 +1314,10 @@ void Window::draw_settings(const View& view, const std::vector<Stop>& stops, uin
             ry += kRowH;
         };
         const bool has_rom = !view.rom_line.empty();
-        draw_action_row("Game ROM", has_rom ? view.rom_line : "No ROM installed yet", Action::ChangeRom,
-                        has_rom ? "Change ROM..." : "Choose ROM...");
+        const std::string rom_row = !has_rom                 ? std::string("No ROM installed yet")
+                                    : view.rom_note.empty() ? view.rom_line
+                                                            : view.rom_line + ". " + view.rom_note;
+        draw_action_row("Game ROM", rom_row, Action::ChangeRom, has_rom ? "Change ROM..." : "Choose ROM...");
         draw_action_row("Built game", view.game_line, Action::Rebuild, "Rebuild");
         draw_action_row("Data folder", view.data_dir, Action::OpenFolder, "Open folder");
         draw_action_row("Uninstall game", "Removes ROM and compiled binary; keeps saves", Action::Uninstall, "Uninstall");

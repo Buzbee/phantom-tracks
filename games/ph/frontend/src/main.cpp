@@ -119,6 +119,7 @@
 #include "embedded_toolchain.hpp"
 #include "game_builder.hpp"
 #include "pc_launcher.hpp"
+#include "rom_note.hpp"
 #ifdef _WIN32
 namespace ntr { std::string win_pick_rom(std::string& error); std::string win_exe_path(); }  // win_pick.cpp
 #else
@@ -2484,9 +2485,11 @@ int run_launcher(const fs::path& data_dir, fs::path& rom_path, const fs::path& m
         v.accent = 0xF5A524;
         const fs::path rom = rom_path.empty() ? kept_rom(data_dir) : rom_path;
         const std::string name = u8_string(rom.filename());
-        if (!rom.empty())
+        if (!rom.empty()) {
             v.rom_line = name + (name == "azep.nds" ? " (Europe), " : name == "azee.nds" ? " (USA), " : ", ") +
                          mib(fs::file_size(rom, ec));
+            v.rom_note = ntr::rom_note(rom, [](std::span<const uint8_t> b) { return ntr::find_known_rom(b); });
+        }
         std::string built_id;
         if (std::ifstream f(id_path); f) std::getline(f, built_id);
         v.can_play = fs::exists(module, ec) && (exe_id.empty() || built_id == exe_id);
