@@ -119,6 +119,19 @@ void Streams::on_command(uint8_t op, uint32_t param) {
     current_.entries.reserve(done_.back().entries.size());
 }
 
+void Streams::reset() {
+    current_ = {};
+    prev_ = {};
+    older_ = {};
+    done_.clear();
+    have_prev_ = prev_flushed_ = have_older_ = false;
+    capture_seen_ = false;
+    restore_pending_ = false;  // (not restore_real(): the loaded state has its own vertex and polygon RAM)
+    real_vertices_.clear();
+    real_polygons_.clear();
+    real_count_ = 0;
+}
+
 void Streams::on_vblank(bool flushed) {
     ++vblanks_;
     // The frame after an interpolated one shows the real scene, unless a new scene replaced it already.

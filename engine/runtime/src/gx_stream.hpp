@@ -44,6 +44,11 @@ public:
     // list back. Returns what `render` returned, or 0 when there is nothing to blend (the emulated frame is current).
     uint32_t render_between(double x, const std::function<uint32_t()>& render);
 
+    // After a save state is loaded: forgets the scenes kept so far (they are of the time before the load), and a
+    // blended render list waiting to be swapped back for the real one (the load replaced both), so the first frames
+    // after a load show the loaded scene and are never blended with one from before it.
+    void reset();
+
     // Logs the statistics every 60 frames.
     void report(uint64_t frame);
 

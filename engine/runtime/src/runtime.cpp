@@ -1055,6 +1055,7 @@ int RuntimeImpl::run() {
         std::string error;
         const bool ok = load_state_now(error);
         if (!ok) log("state: not loaded: %s\n", error.c_str());
+        if (ok && gx_) gx_->reset();  // (3D interpolation: nothing from before the load is blended or put back)
         host.on_state_loaded(ok, error);
         fiber_switch(root_fiber_, fibers_[current_fiber_].fiber);  // the loaded state's first thread, or the same one
     }
