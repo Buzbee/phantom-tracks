@@ -212,6 +212,10 @@ public:
     // Reads the ARM9's view of main RAM, DTCM or ITCM (a game hook in the frontend looking at the game's state),
     // without touching the bus: 0 elsewhere. From Host::on_frame.
     virtual uint32_t peek32(uint32_t address) const = 0;
+    // Writes a word of main RAM (0x02000000-0x023FFFFF; aligned down to 4) between frames, as a game hook in the
+    // frontend changing the game's state (Phantom Hourglass's faster sailing). False, and nothing written, elsewhere.
+    // From Host::on_frame.
+    virtual bool poke32(uint32_t, uint32_t) { return false; }
 };
 
 // A save state's marks (Runtime::set_state_flags).

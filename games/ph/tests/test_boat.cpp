@@ -148,8 +148,11 @@ static void test_fire() {
     t.fire = t.fire_pressed = t.aim_valid = true;
     t.aim_x = 40, t.aim_y = 70;
     b.step(t, lever(true), seq, look);
+    CHECK(b.fired());  // (the rumble's pulse)
     Played p = play(seq);
     CHECK(p.taps == 1 && p.first.x == 40 && p.first.y == 70);
+    b.step(ntr::VehicleIntent{}, lever(true), seq, look);
+    CHECK(!b.fired());
 
     Boat f;
     ntr::VehicleIntent held;
@@ -193,6 +196,17 @@ static void test_look() {
     int x, y;
     CHECK(seq.busy() && !seq.step(x, y));  // (up first)
     CHECK(!look.on);
+    // "Invert sea camera": the stick's sideways turn goes the other way; up and down stay.
+    Boat inv;
+    ntr::TouchSeq seq2;
+    inv.set_invert_view(true);
+    v = {};
+    v.cam_dx = -3;
+    inv.step(v, lever(true), seq2, look);
+    CHECK(look.on && look.x == kLookRight[0] && look.y == kLookRight[1]);
+    v.cam_dx = 0, v.cam_dy = 3;
+    inv.step(v, lever(true), seq2, look);
+    CHECK(look.on && look.x == kLookDown[0] && look.y == kLookDown[1]);
 }
 
 // The sprite buffer as measured: the lit half at x 222, palette 8 (Go) or 9 (Stop).
