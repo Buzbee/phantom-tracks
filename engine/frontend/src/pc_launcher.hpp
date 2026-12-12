@@ -64,6 +64,7 @@ struct GameEntry {
     uint32_t accent = 0x22B8CF;
     bool installed = false;
     bool can_play = false;
+    bool old_build = false;  // (with can_play: another version built the game, Play builds it again)
     std::string rom_line;
     std::string rom_note;  // a D-pad patched ROM: ntr::kDpadPatchedNote
     std::string game_line;
@@ -104,6 +105,7 @@ struct View {
     std::string data_dir;
     std::string resume_time;
     bool can_play = false;
+    bool old_build = false;  // (with can_play: another version built the game, Play builds it again)
     std::string migrate_line;
     bool can_migrate = false;
     std::vector<Option> options;

@@ -979,6 +979,7 @@ int main(int argc, char* argv[]) {
             ge.accent = g.accent_rgb;
             ge.installed = !rom.empty();
             ge.can_play = ge.installed && fs::is_regular_file(mod, ec);
+            ge.old_build = ge.can_play && !ntr::game_is_current(mod, exe_id);
             if (std::strcmp(g.id, "ph") == 0) {
                 ge.cover_png = suite::kPhCoverData;
                 ge.cover_png_size = suite::kPhCoverDataSize;
@@ -994,8 +995,7 @@ int main(int argc, char* argv[]) {
             }
             if (ge.can_play) {
                 const uintmax_t msz = fs::file_size(mod, ec) / (1024 * 1024);
-                ge.game_line = ntr::game_is_current(mod, exe_id) ? "Built (" + std::to_string(msz) + " MB)"
-                                                                 : "Old build: Play rebuilds it";
+                ge.game_line = ge.old_build ? "Old build: Play rebuilds it" : "Built (" + std::to_string(msz) + " MB)";
             } else {
                 ge.game_line = ge.installed ? "Ready to build from ROM" : "Not installed";
             }
@@ -1020,7 +1020,7 @@ int main(int argc, char* argv[]) {
         view.game_line = active_ge.game_line;
         view.data_dir = u8(active_dir);
         view.resume_time = active_ge.resume_time;
-        view.can_play = active_ge.can_play;
+        view.can_play = active_ge.can_play, view.old_build = active_ge.old_build;
 
         const auto active_merged = ntr::suite_cfg::merged_for_game(shared_ini_path, active_dir / "settings.ini");
         const auto scoped_cfg = (settings_scope == 0)
