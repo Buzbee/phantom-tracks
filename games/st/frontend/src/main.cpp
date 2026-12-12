@@ -103,6 +103,7 @@
 #include "menu.hpp"
 #include "rom_art.hpp"
 #ifndef __ANDROID__
+#include "background.hpp"
 #include "bug_report.hpp"
 #include "minimap_draw.hpp"
 #ifdef ST_PC_SETUP
@@ -204,6 +205,25 @@ std::string resume_time(const fs::path& dir) {
         if (!ec && (!latest || at > best)) latest = i, best = at;
     }
     return latest;
+}
+
+// What the PC menu shows of the states, read from their files.
+struct SlotFiles {
+    std::array<std::string, kSlots> times{};
+    int latest = 0;
+    std::string resume;                                    // when the resume state was written ("" none)
+    std::array<std::vector<uint32_t>, kSlots> pixels{};    // both screens, one over the other (empty: no picture)
+};
+[[maybe_unused]] SlotFiles read_slots(const fs::path& dir) {
+    SlotFiles f;
+    f.times = slot_times(dir), f.latest = latest_slot(dir), f.resume = resume_time(dir);
+    for (int i = 0; i < kSlots; i++) {
+        std::vector<uint32_t> px;
+        int w = 0, h = 0;
+        if (!f.times[size_t(i)].empty() && ntr::read_png(slot_file(dir, i + 1, "png").string(), px, w, h) && w == kW && h == kH * 2)
+            f.pixels[size_t(i)] = std::move(px);
+    }
+    return f;
 }
 
 std::vector<uint8_t> read_file(const fs::path& p) {
@@ -1402,6 +1422,7 @@ private:
 
     // Shows the frame (and the FPS counter, a note, the PC's menu) and applies a renderer change asked for in the menu.
     void draw(const ntr::Frame& frame, bool count_game_frame = true) {
+        const uint64_t draw_began = SDL_GetTicks();
         Settings view;
         bool menu_open, video_dirty;
 #ifndef __ANDROID__
@@ -1660,19 +1681,16 @@ private:
         }
 #ifndef __ANDROID__
         if (menu_open) {
-            // The slots' pictures, read again when a slot changed.
-            if (const int version = s_.states_version.load(); version != thumbs_version_) {
+            // The slots' pictures, read again when a slot changed. (On a thread of its own, as the trophy icons below: this
+            // one is the game's, and waiting for a slow disk here would stop the game and the menu.)
+            if (const int version = s_.states_version.load(); version != thumbs_version_ && !slots_read_.busy()) {
                 thumbs_version_ = version;
-                times_ = slot_times(s_.state_dir);
-                latest_slot_ = latest_slot(s_.state_dir);
-                resume_time_ = resume_time(s_.state_dir);
-                for (int i = 0; i < kSlots; i++) {
-                    std::vector<uint32_t> px;
-                    int tw = 0, th = 0;
-                    if (!times_[size_t(i)].empty() && ntr::read_png(slot_file(s_.state_dir, i + 1, "png").string(), px, tw, th) &&
-                        tw == kW && th == kH * 2)
-                        gl_->set_thumbnail(i, px.data());
-                }
+                slots_read_.start([dir = s_.state_dir] { return read_slots(dir); });
+            }
+            if (SlotFiles read; slots_read_.take(read)) {
+                times_ = read.times, latest_slot_ = read.latest, resume_time_ = read.resume;
+                for (int i = 0; i < kSlots; i++)
+                    if (!read.pixels[size_t(i)].empty()) gl_->set_thumbnail(i, read.pixels[size_t(i)].data());
             }
             // The menu's pictures from the ROM: given to the presenter once (rom_art.hpp).
             if (!menu_art_ready_) {
@@ -1738,7 +1756,12 @@ private:
 #else
         (void)menu_open;
 #endif
+        const uint64_t drawn = SDL_GetTicks();
         gl_->end();
+        // (a picture that held the game up: which part of it did)
+        if (const uint64_t now = SDL_GetTicks(); now - draw_began > 500)
+            std::fprintf(stderr, "video: a picture took %d ms (drawing %d, handing it over %d; menu %s)\n", int(now - draw_began),
+                         int(drawn - draw_began), int(now - drawn), menu_open ? "open" : "closed");
     }
 
     // Runs at the DS's 59.83 frames a second (unless unpaced, by --unpaced or the menu's developer option, or
@@ -1956,7 +1979,8 @@ private:
     ntr::MenuArt menu_art_;
     int latest_slot_ = 0;          // the slot saved last (with times_)
     ntr::MenuMotion menu_motion_;  // what moves in the menu, from frame to frame
-    int thumbs_version_ = -1;  // the slot pictures in gl_ (states_version)
+    int thumbs_version_ = -1;  // the slot pictures in gl_, or being read (states_version)
+    ntr::Background<SlotFiles> slots_read_;
     std::array<std::string, kSlots> times_{};
     std::string resume_time_;  // when the resume state was written ("" none)
 #endif
