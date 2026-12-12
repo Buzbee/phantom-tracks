@@ -88,6 +88,7 @@
 #include "st_text.hpp"
 #include "st_train.hpp"
 #include "st_warp.hpp"
+#include "st_dialogue.hpp"
 #include "png.hpp"
 #include "gl_present.hpp"
 #include "button_map.hpp"
@@ -315,6 +316,7 @@ struct Settings {
     int fixes = 0;        // 3D fixes, bits: 1 fewer seams (GPU renderer's better polygons), 2 stable textures (no warp)
     bool hd_text = false; // render OBJ dialogue text with an embedded vector TrueType font
     bool subtitles = false; // replicate top-screen dialogue as subtitles on touch screen
+    bool button_text = false;  // the game's text names the bound keys or buttons (st_dialogue.hpp; shown once it has rules)
     int pad_mode = 0;      // the Controls: 0 Auto, 1 Controller, 2 Touch (menu.hpp)
     int pointer_speed = 1;  // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
     bool choice_select = true;  // a conversation's choices with the D-pad / stick and A (choice_select.hpp)
@@ -379,6 +381,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "perf_log") s.perf_log = v == "1";
         else if (k == "dev") s.dev = v == "1";
         else if (k == "subtitles") s.subtitles = v == "1";
+        else if (k == "button_text") s.button_text = v == "1";
         else if (k == "pad_play") s.pad_play = v == "1";
         else if (k == "train_controls") s.train = (s.train & ~1) | (v == "1" ? 1 : 0);
         else if (k == "auto_duet") s.auto_duet = v == "1";
@@ -442,6 +445,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "frame_rate=" << s.frame_rate << "\n";
     f << "perf_log=" << (s.perf_log ? 1 : 0) << "\n";
     f << "subtitles=" << (s.subtitles ? 1 : 0) << "\n";
+    f << "button_text=" << (s.button_text ? 1 : 0) << "\n";
     f << "pad_play=" << (s.pad_play ? 1 : 0) << "\n";
     f << "train_controls=" << (s.train & 1) << "\n";
     f << "auto_duet=" << (s.auto_duet ? 1 : 0) << "\n";
@@ -758,7 +762,7 @@ public:
         save_slot_ = load_slot_ = 0;
         resume_pending_ = false;
         have_last_ = false;
-        st::hd_text_reset();
+        st::hd_text_reset(), st::dialogue::reset();
         shop_sel_.reset(), menu_sel_.reset(), menu_yield_.reset();
     }
 
@@ -1333,7 +1337,7 @@ public:
             s_.save_backup_pending = true;
         }
         if (ok) {
-            st::hd_text_reset();
+            st::hd_text_reset(), st::dialogue::reset();
             shop_sel_.reset(), menu_sel_.reset(), menu_yield_.reset();
             if (!load_hd_text_.empty()) st::hd_text_restore(load_hd_text_);
         }
@@ -1798,6 +1802,7 @@ private:
             ms.compute = view.compute;
             ms.hd_text = view.hd_text;
             ms.subtitles = view.subtitles;
+            ms.button_text = view.button_text;
             ms.minimap = view.minimap;
             ms.buttons = view.buttons;
             ms.pad_play = view.pad_play;
@@ -2207,6 +2212,65 @@ uint32_t keyboard_buttons(const ntr::ButtonMap& m, const ntr::VehicleBinds* trai
         if (down(m.key[size_t(i)])) b |= ntr::ds_bit(i);
     if (down(m.select_key2)) b |= ntr::KeySelect;
     return b;
+}
+
+// The "Button names in text" setting (st_dialogue.hpp), as Phantom Hourglass's: which controls the game's text names,
+// and each token's name. Touch without Button actions (the stylus's text is right); a controller's buttons when one is
+// in use (the first connected; on a phone without one, its on-screen DS buttons); else the keyboard's keys.
+const char* pad_text_name(SDL_Gamepad* pad, int button) {
+    if (pad && button >= SDL_GAMEPAD_BUTTON_SOUTH && button <= SDL_GAMEPAD_BUTTON_NORTH)
+        switch (SDL_GetGamepadButtonLabel(pad, SDL_GamepadButton(button))) {
+            case SDL_GAMEPAD_BUTTON_LABEL_A: return "A";
+            case SDL_GAMEPAD_BUTTON_LABEL_B: return "B";
+            case SDL_GAMEPAD_BUTTON_LABEL_X: return "X";
+            case SDL_GAMEPAD_BUTTON_LABEL_Y: return "Y";
+            case SDL_GAMEPAD_BUTTON_LABEL_CROSS: return "Cross";
+            case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: return "Circle";
+            case SDL_GAMEPAD_BUTTON_LABEL_SQUARE: return "Square";
+            case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: return "Triangle";
+            default: break;
+        }
+    return ntr::pad_short(button);
+}
+
+struct TextControls {
+    ntr::bmg::Scheme scheme = ntr::bmg::kTouch;
+    std::map<std::string, std::string> names;
+    bool operator==(const TextControls&) const = default;
+};
+
+TextControls text_controls(const ntr::ButtonMap& m, bool pad_play, bool stick, int pad_mode, SDL_Gamepad* pad) {
+    TextControls t;
+    if (!pad_play) return t;
+    static constexpr std::pair<const char*, int> kTokens[] = {{"A", ntr::kDsA}, {"B", ntr::kDsB}, {"X", ntr::kDsX}};
+#ifdef __ANDROID__
+    const bool use_pad = pad_mode != 2;  // (a controller, or the phone's own on-screen buttons)
+#else
+    const bool use_pad = pad && pad_mode != 2;
+#endif
+    if (use_pad) {
+        t.scheme = ntr::bmg::kPad;
+        for (const auto& [tok, ds] : kTokens) t.names[tok] = pad ? pad_text_name(pad, m.pad[size_t(ds)]) : ntr::kDsButtonNames[ds];
+        t.names["MOVE"] = pad && stick ? "the left stick" : pad ? "the D-pad" : "the stick";
+        return t;
+    }
+    t.scheme = ntr::bmg::kKeyboard;
+    const auto key = [&](int ds) {
+        const int sc = m.key[size_t(ds)];
+        const char* n = sc > 0 && sc < SDL_SCANCODE_COUNT ? SDL_GetScancodeName(SDL_Scancode(sc)) : "";
+        return std::string(n && *n ? n : "?");
+    };
+    for (const auto& [tok, ds] : kTokens) t.names[tok] = key(ds);
+    if (m.key[ntr::kDsUp] == SDL_SCANCODE_UP && m.key[ntr::kDsDown] == SDL_SCANCODE_DOWN &&
+        m.key[ntr::kDsLeft] == SDL_SCANCODE_LEFT && m.key[ntr::kDsRight] == SDL_SCANCODE_RIGHT)
+        t.names["MOVE"] = "the arrow keys";
+    else {  // ("WASD"; "I/J/K/Numpad 5" when a name is longer than a letter)
+        const std::string k[4] = {key(ntr::kDsUp), key(ntr::kDsLeft), key(ntr::kDsDown), key(ntr::kDsRight)};
+        const bool letters = std::all_of(std::begin(k), std::end(k), [](const std::string& s) { return s.size() == 1; });
+        std::string& move = t.names["MOVE"];
+        for (int i = 0; i < 4; ++i) move += (i && !letters ? "/" : "") + k[i];
+    }
+    return t;
 }
 
 uint32_t key_bit(const ntr::ButtonMap& m, SDL_Scancode sc) { return ntr::key_bits(m, int(sc)); }
@@ -3044,6 +3108,7 @@ int main(int argc, char** argv) {
     // Developer: the Dev rows on the menu (--dev, or dev=1), and a state to start from.
     const bool dev = dev_arg || settings.dev;
     ntr::game::dev_tools()->set_on(dev);
+    st::dialogue::set_page_log(dev);  // (--dev: each message's page CRCs in the log, to write Button names rules)
     std::vector<ntr::dev::TestState> test_states = dev ? ntr::dev::list_test_states(data_dir)
                                                        : std::vector<ntr::dev::TestState>{};
     std::vector<ntr::dev::DevState> dev_state_list;  // (the Dev category's list of dev states, newest first)
@@ -3137,6 +3202,7 @@ int main(int argc, char** argv) {
 
     // ---- main loop: events, input, the menu, saving (and on Android, drawing) ----
     std::vector<SDL_Gamepad*> pads;
+    TextControls text_shown = {ntr::bmg::kPad, {{"", ""}}};  // (none yet: the first frame sets them)
     auto open_pad = [&](SDL_JoystickID id) {
         for (SDL_Gamepad* p : pads)
             if (SDL_GetGamepadID(p) == id) return;
@@ -3234,6 +3300,7 @@ int main(int argc, char** argv) {
         ms.compute = settings.compute;
         ms.hd_text = settings.hd_text;
         ms.subtitles = settings.subtitles;
+        ms.button_text = settings.button_text;
         ms.minimap = settings.minimap;
         ms.buttons = settings.buttons;
         ms.pad_play = settings.pad_play;
@@ -3273,6 +3340,7 @@ int main(int argc, char** argv) {
             ms.dev.warps = ntr::dev::warp_labels(ntr::game::dev_tools()->warps());
             ms.dev.warp = dev_pick.warp, ms.dev.warp_room = dev_pick.warp_room, ms.dev.warp_entrance = dev_pick.warp_entrance;
             ms.dev.warp_armed = ntr::game::dev_tools()->warp_armed();
+            ms.dev.warp_now = ntr::game::dev_tools()->can_warp_now();
             ms.dev.flag_diff = ntr::game::dev_tools()->has_flag_diff();
             ms.dev.flag_changes = dev_pick.flag_changes;
             std::lock_guard<std::mutex> lock(shared.dev_menu_mutex);  // (for the game thread, which draws the menu)
@@ -3320,6 +3388,7 @@ int main(int argc, char** argv) {
         settings.language = ms.language;
         ntr::pad::unpaced = ms.unpaced;  // (not saved: every start is paced again)
         settings.minimap = ms.minimap;
+        settings.button_text = ms.button_text;
         if (r == ntr::MenuResult::PulseLid) {  // "Close and open": back to the game, the DS shut for a moment
             menu.open = false;
             ntr::pulse_lid_close();
@@ -3379,6 +3448,14 @@ int main(int argc, char** argv) {
             if (ntr::game::dev_tools()->warp(dev_pick.warp, dev_pick.warp_room, dev_pick.warp_entrance,
                                              ntr::dev::WarpMode::Armed, why))
                 menu.open = false;  // (back to the game: take any exit)
+            else
+                shared.say("Warp: " + why);
+        }
+        if (act == ntr::dev::Action::WarpNow) {  // (the game's own warp at once, as a door: st_warp.hpp's go)
+            std::string why;
+            if (ntr::game::dev_tools()->warp(dev_pick.warp, dev_pick.warp_room, dev_pick.warp_entrance,
+                                             ntr::dev::WarpMode::Now, why))
+                menu.open = false;
             else
                 shared.say("Warp: " + why);
         }
@@ -3799,6 +3876,12 @@ int main(int argc, char** argv) {
         shared.stick_on = settings.stick && !menu_open;
         shared.pad_play = settings.pad_play && !rom_patched && !menu_open;
         shared.train = settings.train;
+        {  // "Button names in text": the controls the game's text names (st_dialogue.hpp)
+            st::dialogue::set_enabled(settings.button_text && !rom_patched);
+            TextControls tc = text_controls(settings.buttons, settings.pad_play && !rom_patched, settings.stick,
+                                            settings.pad_mode, pads.empty() ? nullptr : pads.front());
+            if (!(tc == text_shown)) text_shown = tc, st::dialogue::set_controls(tc.scheme, tc.names);
+        }
         {
             float sx = float(ntr::pad::stick_x.load()) / 1000.0f, sy = float(ntr::pad::stick_y.load()) / 1000.0f;
             if (settings.stick) {
@@ -3896,6 +3979,8 @@ int main(int argc, char** argv) {
             changed = true;
         }
         if (const int want = ntr::pad::pad_play.exchange(-1); want >= 0) settings.pad_play = want != 0, changed = true;
+        if (const int want = ntr::pad::button_text.exchange(-1); want >= 0 && (want != 0) != settings.button_text)
+            settings.button_text = want != 0, changed = true;
         if (const int want = ntr::pad::train_opts.exchange(-1); want >= 0) settings.train = want & 7, changed = true;
         if (const int want = ntr::pad::pad_mode.exchange(-1); want >= 0) settings.pad_mode = want, changed = true;
         if (const int want = ntr::pad::aim_mode.exchange(-1); want >= 0 && want <= 1) settings.aim_mode = want, changed = true;
@@ -3979,8 +4064,13 @@ int main(int argc, char** argv) {
             if (ntr::pad::warp_cancel_req.exchange(false)) st::warp::disarm();
             if (const int wc = ntr::pad::warp_arm_course_req.exchange(-1); wc >= 0) {
                 const int we = std::max(0, ntr::pad::warp_arm_exit_req.exchange(-1));
-                st::warp::arm(wc, we >> 8, we & 0xFF);
+                // (the phone's "Go now": the game's own warp at once, when Link is in a scene; else armed)
+                if (ntr::pad::warp_now_req.exchange(false) && st::warp::current_course() >= 0)
+                    st::warp::go(wc, we >> 8, we & 0xFF);
+                else
+                    st::warp::arm(wc, we >> 8, we & 0xFF);
             }
+            ntr::pad::warp_now_supported.store(true);
             {
                 std::lock_guard<std::mutex> lock(ntr::pad::dev_data_mutex);
                 // The phone's story saves (dev/saves/): the list for its Dev page, and the one it asks to start on.

@@ -85,7 +85,7 @@ if(ANDROID)
     ${PH_DIR}/frontend/src/main.cpp ${PH_DIR}/frontend/src/ph_game.cpp ${PH_DIR}/frontend/src/ph_hooks.cpp
     ${PH_DIR}/frontend/src/ph_stick.cpp ${PH_DIR}/frontend/src/ph_temple.cpp ${PH_DIR}/frontend/src/ph_warp.cpp
     ${PH_DIR}/frontend/src/ph_dev.cpp ${NTR_ENGINE_SRC}/dev_menu.cpp ${NTR_ENGINE_SRC}/save_sink.cpp ${NTR_ENGINE_SRC}/dev_save.cpp ${NTR_ENGINE_SRC}/dev_states.cpp
-    ${PH_DIR}/frontend/src/ph_text.cpp ${PH_DIR}/frontend/src/achievements.cpp ${PH_DIR}/frontend/src/ph_actions.cpp ${PH_DIR}/frontend/src/ph_aim.cpp ${PH_DIR}/frontend/src/ph_boat.cpp
+    ${PH_DIR}/frontend/src/ph_text.cpp ${NTR_ENGINE_SRC}/bmg_text.cpp ${PH_DIR}/frontend/src/ph_dialogue.cpp ${PH_DIR}/frontend/src/ph_dialogue_rules.cpp ${PH_DIR}/frontend/src/achievements.cpp ${PH_DIR}/frontend/src/ph_actions.cpp ${PH_DIR}/frontend/src/ph_aim.cpp ${PH_DIR}/frontend/src/ph_boat.cpp
     ${PH_DIR}/frontend/src/ph_pad_hooks.cpp
     ${PH_HD_FONT_SRC}
     ${NTR_ENGINE_SRC}/game_module.cpp ${NTR_ENGINE_SRC}/png.cpp ${NTR_ENGINE_SRC}/android_bridge.cpp
@@ -118,7 +118,7 @@ if(ANDROID)
   add_library(st_main SHARED
     ${ST_DIR}/frontend/src/main.cpp ${ST_DIR}/frontend/src/st_game.cpp ${ST_DIR}/frontend/src/st_hooks.cpp ${ST_DIR}/frontend/src/st_warp.cpp
     ${ST_DIR}/frontend/src/st_stick.cpp ${ST_DIR}/frontend/src/st_pad.cpp ${ST_DIR}/frontend/src/st_text.cpp
-    ${ST_DIR}/frontend/src/st_actions.cpp ${ST_DIR}/frontend/src/st_aim.cpp ${ST_DIR}/frontend/src/st_dev.cpp ${ST_DIR}/frontend/src/st_scenes.cpp ${NTR_ENGINE_SRC}/dev_menu.cpp ${NTR_ENGINE_SRC}/save_sink.cpp ${NTR_ENGINE_SRC}/dev_save.cpp ${NTR_ENGINE_SRC}/dev_states.cpp
+    ${ST_DIR}/frontend/src/st_actions.cpp ${ST_DIR}/frontend/src/st_aim.cpp ${ST_DIR}/frontend/src/st_dev.cpp ${ST_DIR}/frontend/src/st_scenes.cpp ${NTR_ENGINE_SRC}/bmg_text.cpp ${ST_DIR}/frontend/src/st_dialogue.cpp ${ST_DIR}/frontend/src/st_dialogue_rules.cpp ${NTR_ENGINE_SRC}/dev_menu.cpp ${NTR_ENGINE_SRC}/save_sink.cpp ${NTR_ENGINE_SRC}/dev_save.cpp ${NTR_ENGINE_SRC}/dev_states.cpp
     ${ST_DIR}/frontend/src/st_train.cpp
     ${ST_HD_FONT_SRC}
     ${NTR_ENGINE_SRC}/game_module.cpp ${NTR_ENGINE_SRC}/png.cpp ${NTR_ENGINE_SRC}/android_bridge.cpp

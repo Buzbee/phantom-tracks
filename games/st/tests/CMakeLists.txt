@@ -30,6 +30,11 @@ add_executable(test_minimap ${NTR_ENGINE_DIR}/tests/test_minimap.cpp)
 target_include_directories(test_minimap PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME minimap COMMAND test_minimap)
 
+# The game's text rewritten to name the player's controls (frontend/src/bmg_text.hpp): rules, page CRCs, BMG files.
+add_executable(test_bmg_text ${NTR_ENGINE_DIR}/tests/test_bmg_text.cpp ${NTR_ENGINE_DIR}/frontend/src/bmg_text.cpp)
+target_include_directories(test_bmg_text PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME bmg_text COMMAND test_bmg_text)
+
 # Button actions: the pointer on the game's screens (no game needed).
 add_executable(test_actions test_actions.cpp ${NTR_GAME_DIR}/frontend/src/st_actions.cpp)
 target_include_directories(test_actions PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
@@ -128,3 +133,8 @@ add_test(NAME item_aim COMMAND test_item_aim)
 add_executable(test_texfilter ${NTR_ENGINE_DIR}/tests/test_texfilter.cpp)
 target_link_libraries(test_texfilter PRIVATE ntr_texfilter)
 add_test(NAME texfilter COMMAND test_texfilter)
+
+# Button names in text (frontend/src/st_dialogue_rules.cpp): the rules parse, the INF1 groups' names.
+add_executable(test_st_dialogue test_st_dialogue.cpp ${NTR_GAME_DIR}/frontend/src/st_dialogue_rules.cpp ${NTR_ENGINE_DIR}/frontend/src/bmg_text.cpp)
+target_include_directories(test_st_dialogue PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME st_dialogue COMMAND test_st_dialogue)

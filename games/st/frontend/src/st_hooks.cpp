@@ -25,15 +25,16 @@ constexpr Addresses kUsa = {0x027E0198, 0x01FFBDC8, 0x0204AEFC, 0x0204C38C, 0x02
                          0x020BE554, 0x02088964, 0x020BCF60, 0x0218321C, 0x02070128, 0x01FFD43C, 0x02014230,
                          0x02043E30, 0x02102904, 0x020D8690, 0x02070A7C,
                          {0x021855E8, 0x02185610, 0x02185638, 0x02185660},  // (player_demo: read in the ROM's ov113)
-                         {0x021864E8, 0x02186510}};                          // (and ov112)
+                         {0x021864E8, 0x02186510},                           // (and ov112)
+                         0x02070FE0};
 constexpr Addresses kEur = {0x027E0198, 0x01FFBDC8, 0x0204AF1C, 0x0204C3AC, 0x0204AEFC, 0x02078698, 0x020764C0,
                          0x020BE574, 0x02088984, 0x020BCF80, 0x0218323C, 0x02070148, 0x01FFD43C, 0x02014230,
                          0x02043E50, 0x02102924, 0x020D86B0, 0x02070A9C,
-                         {0x02185608, 0x02185630, 0x02185658, 0x02185680}, {0x02186508, 0x02186530}};
+                         {0x02185608, 0x02185630, 0x02185658, 0x02185680}, {0x02186508, 0x02186530}, 0x02071000};
 constexpr Addresses kEur1 = {0x027E0198, 0x01FFBDC8, 0x0204AF1C, 0x0204C3AC, 0x0204AEFC, 0x020786CC, 0x020764F4,
                           0x020BE5B4, 0x020889D0, 0x020BCFC0, 0x0218343C, 0x0207017C, 0x01FFD43C, 0x02014230,
                           0x02043E50, 0x02102A44, 0x020D87D0, 0x02070AD0,
-                          {0x02185808, 0x02185830, 0x02185858, 0x02185880}, {0x02186708, 0x02186730}};
+                          {0x02185808, 0x02185830, 0x02185858, 0x02185880}, {0x02186708, 0x02186730}, 0x02071034};
 const Addresses* A = &kUsa;
 }  // namespace
 
@@ -83,6 +84,8 @@ extern "C" int st_load_mtx44(NtrCpu* c) {
 extern "C" void st_dev_warp_request(NtrCpu* c);  // (st_dev.cpp)
 extern "C" void st_warp_scene_request(NtrCpu* c);  // (st_warp.cpp)
 extern "C" void st_warp_scene_load(NtrCpu* c);
+extern "C" void st_warp_adv_update(NtrCpu* c);
+extern "C" void st_bmg_entry(NtrCpu* c);  // (st_dialogue.hpp)
 
 extern "C" void st_camera_planes(NtrCpu* c) {
     const uint32_t fn = A->camera_planes;
@@ -312,6 +315,8 @@ void* find_hook(const char* name) {
         {"st_dev_warp_request", reinterpret_cast<void*>(&st_dev_warp_request)},
         {"st_warp_scene_request", reinterpret_cast<void*>(&st_warp_scene_request)},
         {"st_warp_scene_load", reinterpret_cast<void*>(&st_warp_scene_load)},
+        {"st_warp_adv_update", reinterpret_cast<void*>(&st_warp_adv_update)},
+        {"st_bmg_entry", reinterpret_cast<void*>(&st_bmg_entry)},
         {"ntr_nitro_save_context", reinterpret_cast<void*>(&ntr_nitro_save_context)},
         {"ntr_nitro_load_context", reinterpret_cast<void*>(&ntr_nitro_load_context)},
         {"ntr_nitro_init_context", reinterpret_cast<void*>(&ntr_nitro_init_context)},

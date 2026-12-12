@@ -54,3 +54,8 @@ ov009 0211b2b0 at      ph_keys_collection_load  # ldrh r0, [r0, #2]     (the pat
 ov009 0211b2b4 at      ph_keys_collection       # tst r0, #4; beq        (the patch: bl, Select + Up held; bne)
 ov014 02144148 at      ph_keys_screens2_load    # ldrh r0, [r0, #2]     (the patch: ldrh r2, [r0])
 ov014 0214414c at      ph_keys_screens2_right   # tst r0, #0x11          (the patch: bl, Select + Right)
+
+# Text that names the player's controls (frontend/src/ph_dialogue.cpp; PH-PC-Recomp's hooks, main:020372ac and main:02037214, recomp/hle.txt): a message file
+# loaded, and every message looked up through its record.
+main 020372ac before  ph_bmg_load              # BMGGroups::func_020372f0 (Load: this, BMGFileIndex, heap)
+main 02037214 before  ph_bmg_entry             # BMGFileInfo::func_02037258 (GetEntryINF1: this, message)

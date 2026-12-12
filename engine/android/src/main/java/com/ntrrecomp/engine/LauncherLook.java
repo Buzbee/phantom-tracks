@@ -740,6 +740,10 @@ final class LauncherLook {
                     ScopedPrefs.putBoolean(a, registry, settingsScope, "action_prompt", v);
                     host.onRefresh();
                 });
+                toggleRow(rows, "Button names in text (PH)", sp.getBoolean("button_text", false), accent, v -> {
+                    ScopedPrefs.putBoolean(a, registry, settingsScope, "button_text", v);
+                    host.onRefresh();
+                });
             }
             if (cfg.achievementsHandler != null) {
                 final File achFile = new File(filesDir(), "saves/achievements.txt");

@@ -224,6 +224,10 @@ void RuntimeImpl::map_pages() {
     }
     for (u32 a = 0; a < std::min<u32>(arm9.ITCMSize, 0x02000000); a += 0x1000)
         read_pages_[a >> 12] = arm9.ITCM + (a & (melonDS::ITCMPhysicalSize - 1));
+    // Port memory (ntr/recomp.h): main RAM's array past what a DS uses (DS mode only: a DSi uses all of it).
+    if (n.MainRAMMask + 1 <= NTR_PORT_MEM_RAM_OFFSET && NTR_PORT_MEM_RAM_OFFSET + NTR_PORT_MEM_SIZE <= n.MainRAMMaxSize)
+        for (u32 off = 0; off < NTR_PORT_MEM_SIZE; off += 0x1000)
+            read_pages_[(NTR_PORT_MEM_BASE + off) >> 12] = n.MainRAM + NTR_PORT_MEM_RAM_OFFSET + off;
     write_pages_ = read_pages_;
     cpu.read_pages = read_pages_.data();
     cpu.write_pages = write_pages_.data();

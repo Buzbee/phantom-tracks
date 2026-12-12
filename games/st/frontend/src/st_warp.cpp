@@ -18,6 +18,8 @@ std::atomic<int> g_scene{-1}, g_room{-1};
 std::mutex g_mutex;
 bool g_armed = false;
 int g_dest_scene = 0, g_dest_room = 0, g_dest_spawn = 0;
+bool g_go = false;
+int g_go_scene = 0, g_go_room = 0, g_go_spawn = 0;
 
 bool in_ram(uint32_t a) { return a - 0x02000000u < 0x00400000u; }  // (main RAM)
 
@@ -90,6 +92,40 @@ std::string armed_text() {
     std::snprintf(line, sizeof line, "warp armed: %s room %d spawn %d (take any exit)", course_label(g_dest_scene),
                   g_dest_room, g_dest_spawn);
     return line;
+}
+
+void go(int course, int map, int entrance) {
+    if (!course_name(course)) return;
+    std::lock_guard<std::mutex> lock(g_mutex);
+    g_armed = false;
+    g_go = true;
+    g_go_scene = course;
+    g_go_room = std::clamp(map, 0, 255);
+    g_go_spawn = std::clamp(entrance, 0, 255);
+    std::fprintf(stderr, "warp: go now to scene %d %s room %d spawn %d\n", course, course_name(course), g_go_room,
+                 g_go_spawn);
+}
+
+bool go_pending() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_go;
+}
+
+bool take_go(Entrance& e) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (!g_go) return false;
+    g_go = false;
+    if (g_scene.load() < 0) {  // (the title or the file select: no scene to leave)
+        std::fprintf(stderr, "warp: go dropped: Link is in no scene\n");
+        return false;
+    }
+    e = Entrance{};
+    e.scene = g_go_scene;
+    e.room = uint8_t(g_go_room);
+    e.spawn = uint8_t(g_go_spawn);
+    e.cutscene = 0;
+    e.cutscene_index = 0xFF;
+    return true;
 }
 
 bool rewrite(Entrance& e, bool load) {

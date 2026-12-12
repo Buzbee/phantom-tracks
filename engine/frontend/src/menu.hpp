@@ -72,6 +72,7 @@ struct MenuState {
     bool free_cam = false;
     bool rumble = false;
     bool action_prompt = false;
+    bool button_text = false;  // the game's stylus instructions name the player's keys and buttons (ph_dialogue.hpp, st_dialogue.hpp)
 };
 
 enum class MenuResult { None, Changed, Quit, SaveState, LoadState, Continue, ResetAchievements, ReportBug, Dev,

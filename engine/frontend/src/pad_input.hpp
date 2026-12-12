@@ -53,6 +53,7 @@ extern std::atomic<int> sail_speed;      // 0 Normal, 1 1.5x, 2 2x
 extern std::atomic<int> sea_cam_invert;  // 0 off, 1 on
 extern std::atomic<int> free_cam;        // 0 off, 1 on
 extern std::atomic<int> rumble;          // 0 off, 1 on
+extern std::atomic<int> button_text;     // PH: button names in text (0 off, 1 on); -1: no change
 extern std::atomic<int> action_prompt;   // 0 off, 1 on
 // The phone's pad editor: its gamepad map ("pad_map" as in settings.ini), new when pad_map_new is set.
 extern std::mutex pad_map_mutex;
@@ -112,5 +113,7 @@ extern std::string warp_armed_text;
 extern std::atomic<int> warp_arm_course_req;  // -1: none
 extern std::atomic<int> warp_arm_exit_req;    // -1: none
 extern std::atomic<bool> warp_cancel_req;
+extern std::atomic<bool> warp_now_req;        // set with warp_arm_*_req: go there at once (the phone's "Go now")
+extern std::atomic<bool> warp_now_supported;  // the game can (ntr::dev::Adapter::can_warp_now; set by the game)
 
 }  // namespace ntr::pad

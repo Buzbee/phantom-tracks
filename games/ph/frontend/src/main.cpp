@@ -92,6 +92,7 @@
 #include "ph_temple.hpp"
 #include "ph_warp.hpp"  // (the Android menu's warp rows)
 #include "ph_text.hpp"
+#include "ph_dialogue.hpp"
 #include "png.hpp"
 #include "gl_present.hpp"
 #include "button_map.hpp"
@@ -326,6 +327,7 @@ struct Settings {
     bool free_cam = false;        // PH enhancement: free land camera
     bool rumble = false;          // PH enhancement: controller rumble
     bool action_prompt = false;   // PH enhancement: action prompt HUD
+    bool button_text = false;     // the game's text names the bound keys or buttons (ph_dialogue.hpp)
     bool subtitles = false; // mirror top screen dialogue text as a styled balloon on touch screen
     int pad_mode = 0;      // the Controls: 0 Auto, 1 Controller, 2 Touch (menu.hpp)
     int pointer_speed = 1;  // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
@@ -394,6 +396,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "free_cam") s.free_cam = v == "1";
         else if (k == "rumble") s.rumble = v == "1";
         else if (k == "action_prompt") s.action_prompt = v == "1";
+        else if (k == "button_text") s.button_text = v == "1";
         else if (k == "perf_log") s.perf_log = v == "1";
         else if (k == "dev") s.dev = v == "1";
         else if (k == "join_screens") s.join_screens = v == "1";
@@ -458,6 +461,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "free_cam=" << (s.free_cam ? 1 : 0) << "\n";
     f << "rumble=" << (s.rumble ? 1 : 0) << "\n";
     f << "action_prompt=" << (s.action_prompt ? 1 : 0) << "\n";
+    f << "button_text=" << (s.button_text ? 1 : 0) << "\n";
     f << "perf_log=" << (s.perf_log ? 1 : 0) << "\n";
     f << "subtitles=" << (s.subtitles ? 1 : 0) << "\n";
     f << "pad_play=" << (s.pad_play ? 1 : 0) << "\n";
@@ -640,6 +644,7 @@ struct Shared {
     std::atomic<int> item_hold{0};  // the Item hold setting: 0 Hold, 1 Toggle (item_aim.hpp, ItemHold)
     // Widescreen as drawn: the extra pixels each side of the wide screen (0: none), and its layer (0 top, 1 bottom).
     std::atomic<int> wide_extra{0}, wide_layer{1};
+    std::atomic<bool> story_view{false};  // the game thread laid out the story view (layout.hpp): touches map to it
     std::mutex hud_mutex;  // the HUD clusters moved to the edges in the frame shown (ntr::to_ds)
     std::array<ntr::HudMove, 32> hud{};
     int hud_count = 0;
@@ -1316,7 +1321,7 @@ public:
             std::lock_guard<std::mutex> lock(s_.save_mutex);
             s_.save_backup_pending = true;
         }
-        if (ok) ph::hd_text_reset(), menu_sel_.reset(), menu_yield_.reset();
+        if (ok) ph::hd_text_reset(), ph::dialogue::reset(), menu_sel_.reset(), menu_yield_.reset();
         if (ok) s_.achievements.on_state_loaded();
         std::string why = error;
 #ifdef PH_PC_SETUP
@@ -1332,6 +1337,17 @@ public:
     }
 
 private:
+    // Niko's picture story (the opening, course demo_op, ph_warp.cpp): shown as a story view when one screen is shown
+    // (layout.hpp, compute_story_views). Not while the top screen has a text box (a talk box is a panel of its own, not
+    // the narration on black): text_boxes reads the game's OBJ text (ph_text.hpp), the USA release only, so on the
+    // Europe release the whole course is the story view. Ported from LinkFarore's PH-PC-Recomp (single.c, ph_story).
+    static constexpr int kCourseDemoOp = 52;
+    bool story_now() const {
+        if (ph::warp::current_course() != kCourseDemoOp) return false;
+        std::vector<ph::TextBox> boxes;
+        ph::text_boxes(0, boxes);
+        return boxes.empty();
+    }
     // A save state of the frame being shown: its picture now, the state itself when the game gives a moment.
     // The vehicle's touch controls (touch_zones.hpp), as the main loop laid them out for the fingers.
     void draw_vehicle_zones() {
@@ -1547,6 +1563,7 @@ private:
         // A second display (dual-screen handhelds, second_display.hpp): one screen there, the other in the window,
         // whatever the layout asked for. Drawn first, into its own EGL surface; then SDL's window is current again.
         ntr::Views v;
+        bool story = false;  // the story view (story_now)
         int second_w = 0, second_h = 0;
         const bool two_displays = ntr::second::begin(second_w, second_h);
         if (two_displays) {
@@ -1563,16 +1580,29 @@ private:
             ntr::second::end();
         } else {
             const Layout shown = view.layout == Layout::Top && s_.pointer_shown.load() ? Layout::Bottom : view.layout;
-            v = ntr::compute_views(float(w), float(h), shown, false, extra, dual_3d_ ? 2 : frame.wide_layer);
+            story = shown != Layout::Both && !dual_3d_ && story_now();
+            v = story ? ntr::compute_story_views(float(w), float(h))
+                      : ntr::compute_views(float(w), float(h), shown, false, extra, dual_3d_ ? 2 : frame.wide_layer);
         }
+        s_.story_view = story;
         gl_->begin(w, h);
-        if (v.top_shown) {
+        if (story) {
+            // The story view (layout.hpp): the picture alone (its 256 pixels), the narration's band of the top screen
+            // under it, sharp; the narration's HD letters placed on the whole top screen and kept to the band.
+            gl_->screen(frame, 1, v.bottom, view.smooth, false, false);
+            gl_->draw_hd_text(1, v.bottom, 0);
+            gl_->screen(frame, 0, v.top, false, false, false, ntr::kStoryBandV0, ntr::kStoryBandV1);
+            const float px = v.top.h / float(ntr::kStoryBandY1 - ntr::kStoryBandY0);  // (one DS line, in pixels)
+            const ntr::Rect whole{v.top.x, v.top.y - float(ntr::kStoryBandY0) * px, v.top.w, 192.0f * px};
+            gl_->draw_hd_text(0, whole, 0, nullptr, 0, &v.top);
+        }
+        if (v.top_shown && !story) {
             gl_->screen(frame, 0, v.top, view.smooth, extra > 0, layer_held(0));
             const bool wide_top = extra > 0 && frame.wide_layer == 0;
             gl_->draw_hd_text(0, v.top, layer_wide(0) ? extra : 0, wide_top ? frame_hud.data() : nullptr,
                               wide_top ? frame_hud_count : 0);
         }
-        if (v.bottom_shown) {
+        if (v.bottom_shown && !story) {
             gl_->screen(frame, 1, v.bottom, view.smooth, extra > 0, layer_held(1));
             const bool wide_bot = extra > 0 && frame.wide_layer == 1;
             const int bot_extra = layer_wide(1) ? extra : 0;
@@ -1609,7 +1639,7 @@ private:
         // (PC: the edit mode keeps it shown, map_hot 2: it cannot vanish while it is moved. The phone never sets it.)
         const bool map_editing = ntr::pad::map_hot.load() == 2;
         const bool hud_gone = frame.hud_absent >= 30 && !map_editing;
-        ntr::pad::map_hidden.store(hud_gone || dual_3d_ || two_displays);  // (two displays: each shows its screen)
+        ntr::pad::map_hidden.store(hud_gone || dual_3d_ || two_displays || story);  // (two displays: each shows its screen)
         if (v.top_shown != v.bottom_shown && !two_displays && ntr::pad::map_w.load() > 0 && ntr::pad::map_h.load() > 0 && !hud_gone && !dual_3d_) {
             const int layer = v.top_shown ? 1 : 0;
             const int layer_extra = layer_wide(layer) ? extra : 0;
@@ -1764,6 +1794,7 @@ private:
             ms.free_cam = view.free_cam;
             ms.rumble = view.rumble;
             ms.action_prompt = view.action_prompt;
+            ms.button_text = view.button_text;
             ms.compute = view.compute;
             ms.language = view.language;
             ms.europe = s_.europe;
@@ -2147,6 +2178,65 @@ uint32_t keyboard_buttons(const ntr::ButtonMap& m, const ntr::VehicleBinds* boat
         if (down(m.key[size_t(i)])) b |= ntr::ds_bit(i);
     if (down(m.select_key2)) b |= ntr::KeySelect;
     return b;
+}
+
+// The "Button names in text" setting (ph_dialogue.hpp): which controls the game's text names, and each token's name.
+// Touch without Button actions (the stylus's text is right); a controller's buttons when one is in use (the first
+// connected; on a phone without one, its on-screen DS buttons); else the keyboard's keys.
+const char* pad_text_name(SDL_Gamepad* pad, int button) {
+    if (pad && button >= SDL_GAMEPAD_BUTTON_SOUTH && button <= SDL_GAMEPAD_BUTTON_NORTH)
+        switch (SDL_GetGamepadButtonLabel(pad, SDL_GamepadButton(button))) {
+            case SDL_GAMEPAD_BUTTON_LABEL_A: return "A";
+            case SDL_GAMEPAD_BUTTON_LABEL_B: return "B";
+            case SDL_GAMEPAD_BUTTON_LABEL_X: return "X";
+            case SDL_GAMEPAD_BUTTON_LABEL_Y: return "Y";
+            case SDL_GAMEPAD_BUTTON_LABEL_CROSS: return "Cross";
+            case SDL_GAMEPAD_BUTTON_LABEL_CIRCLE: return "Circle";
+            case SDL_GAMEPAD_BUTTON_LABEL_SQUARE: return "Square";
+            case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: return "Triangle";
+            default: break;
+        }
+    return ntr::pad_short(button);
+}
+
+struct TextControls {
+    ntr::bmg::Scheme scheme = ntr::bmg::kTouch;
+    std::map<std::string, std::string> names;
+    bool operator==(const TextControls&) const = default;
+};
+
+TextControls text_controls(const ntr::ButtonMap& m, bool pad_play, bool stick, int pad_mode, SDL_Gamepad* pad) {
+    TextControls t;
+    if (!pad_play) return t;
+    static constexpr std::pair<const char*, int> kTokens[] = {{"A", ntr::kDsA}, {"B", ntr::kDsB}, {"X", ntr::kDsX}};
+#ifdef __ANDROID__
+    const bool use_pad = pad_mode != 2;  // (a controller, or the phone's own on-screen buttons)
+#else
+    const bool use_pad = pad && pad_mode != 2;
+#endif
+    if (use_pad) {
+        t.scheme = ntr::bmg::kPad;
+        for (const auto& [tok, ds] : kTokens) t.names[tok] = pad ? pad_text_name(pad, m.pad[size_t(ds)]) : ntr::kDsButtonNames[ds];
+        t.names["MOVE"] = pad && stick ? "the left stick" : pad ? "the D-pad" : "the stick";
+        return t;
+    }
+    t.scheme = ntr::bmg::kKeyboard;
+    const auto key = [&](int ds) {
+        const int sc = m.key[size_t(ds)];
+        const char* n = sc > 0 && sc < SDL_SCANCODE_COUNT ? SDL_GetScancodeName(SDL_Scancode(sc)) : "";
+        return std::string(n && *n ? n : "?");
+    };
+    for (const auto& [tok, ds] : kTokens) t.names[tok] = key(ds);
+    if (m.key[ntr::kDsUp] == SDL_SCANCODE_UP && m.key[ntr::kDsDown] == SDL_SCANCODE_DOWN &&
+        m.key[ntr::kDsLeft] == SDL_SCANCODE_LEFT && m.key[ntr::kDsRight] == SDL_SCANCODE_RIGHT)
+        t.names["MOVE"] = "the arrow keys";
+    else {  // ("WASD"; "I/J/K/Numpad 5" when a name is longer than a letter)
+        const std::string k[4] = {key(ntr::kDsUp), key(ntr::kDsLeft), key(ntr::kDsDown), key(ntr::kDsRight)};
+        const bool letters = std::all_of(std::begin(k), std::end(k), [](const std::string& s) { return s.size() == 1; });
+        std::string& move = t.names["MOVE"];
+        for (int i = 0; i < 4; ++i) move += (i && !letters ? "/" : "") + k[i];
+    }
+    return t;
 }
 
 uint32_t key_bit(const ntr::ButtonMap& m, SDL_Scancode sc) { return ntr::key_bits(m, int(sc)); }
@@ -3085,6 +3175,7 @@ int main(int argc, char** argv) {
 
     // ---- main loop: events, input, the menu, saving (and on Android, drawing) ----
     std::vector<SDL_Gamepad*> pads;
+    TextControls text_shown = {ntr::bmg::kPad, {{"", ""}}};  // (none yet: the first frame sets them)
     auto open_pad = [&](SDL_JoystickID id) {
         for (SDL_Gamepad* p : pads)
             if (SDL_GetGamepadID(p) == id) return;
@@ -3187,6 +3278,7 @@ int main(int argc, char** argv) {
         ms.free_cam = settings.free_cam;
         ms.rumble = settings.rumble;
         ms.action_prompt = settings.action_prompt;
+        ms.button_text = settings.button_text;
         ms.compute = settings.compute;
         ms.language = settings.language;
         ms.europe = is_europe;
@@ -3269,6 +3361,7 @@ int main(int argc, char** argv) {
         settings.free_cam = ms.free_cam;
         settings.rumble = ms.rumble;
         settings.action_prompt = ms.action_prompt;
+        settings.button_text = ms.button_text;
         settings.compute = ms.compute;
         settings.language = ms.language;
         ntr::pad::unpaced = ms.unpaced;  // (not saved: every start is paced again)
@@ -3762,6 +3855,12 @@ int main(int argc, char** argv) {
         if (const int want = ntr::pad::stick_mode.exchange(-1); want >= 0) settings.stick = want != 0;
         shared.stick_on = settings.stick && !menu_open;
         shared.pad_play = settings.pad_play && !rom_patched && !menu_open;
+        {  // "Button names in text": the controls the game's text names (ph_dialogue.hpp)
+            ph::dialogue::set_enabled(settings.button_text && !rom_patched);
+            TextControls tc = text_controls(settings.buttons, settings.pad_play && !rom_patched, settings.stick,
+                                            settings.pad_mode, pads.empty() ? nullptr : pads.front());
+            if (!(tc == text_shown)) text_shown = tc, ph::dialogue::set_controls(tc.scheme, tc.names);
+        }
         shared.boat = settings.boat;
         {
             float sx = float(ntr::pad::stick_x.load()) / 1000.0f, sy = float(ntr::pad::stick_y.load()) / 1000.0f;
@@ -4015,6 +4114,8 @@ int main(int argc, char** argv) {
             settings.rumble = want != 0, changed = true;
         if (const int want = ntr::pad::action_prompt.exchange(-1); want >= 0 && (want != 0) != settings.action_prompt)
             settings.action_prompt = want != 0, changed = true;
+        if (const int want = ntr::pad::button_text.exchange(-1); want >= 0 && (want != 0) != settings.button_text)
+            settings.button_text = want != 0, changed = true;
         if (const int want = ntr::pad::compute.exchange(-1); want >= 0 && (want != 0) != settings.compute)
             settings.compute = want != 0, changed = video = true;
         ntr::pad::compute_failed = shared.compute_failed.load();
@@ -4100,7 +4201,8 @@ int main(int argc, char** argv) {
         mx *= density, my *= density;  // (window coordinates to pixels)
         const float hover_x = mx, hover_y = my;
         if (finger_down && !menu_open && !map_capture && !zones_on) down = true, mx = finger_x, my = finger_y;
-        const int wide_extra = settings.wide ? shared.wide_extra.load() : 0, wide_layer = shared.wide_layer.load();
+        const bool story = shared.story_view.load() && !ntr::second::active();
+        const int wide_extra = settings.wide && !story ? shared.wide_extra.load() : 0, wide_layer = shared.wide_layer.load();
         ntr::Views views;
         ntr::Rect touch_rect;  // the touch screen where the stylus is on it
         bool on_touch = false;
@@ -4113,6 +4215,8 @@ int main(int argc, char** argv) {
             float sx = 0, sy = 0;  // a finger on the second display, when it shows the touch screen (the AYN Thor)
             if (d.second_layer == 1 && !menu_open && ntr::second::finger(sx, sy) && d.second.w > 0 && d.second.contains(sx, sy))
                 on_touch = true, touch_rect = d.second, mx = sx, my = sy;
+        } else if (story) {  // (the story view: the picture is the touch screen's 256 pixels, no widescreen sides)
+            views = ntr::compute_story_views(float(win_pw), float(win_ph));
         } else {
             const Layout shown = settings.layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : settings.layout;
             views = ntr::compute_views(float(win_pw), float(win_ph), shown, false, wide_extra, wide_layer);
@@ -4201,7 +4305,8 @@ int main(int argc, char** argv) {
         const SDL_FRect top{0, 0, float(kW), float(kH)}, bottom{0, float(kH), float(kW), float(kH)};
         const SDL_FRect top_at{views.top.x, views.top.y, views.top.w, views.top.h};
         const SDL_FRect bottom_at{views.bottom.x, views.bottom.y, views.bottom.w, views.bottom.h};
-        if (views.top_shown) SDL_RenderTexture(renderer, texture, &top, &top_at);
+        const SDL_FRect band{0, float(ntr::kStoryBandY0), float(kW), float(ntr::kStoryBandY1 - ntr::kStoryBandY0)};
+        if (views.top_shown) SDL_RenderTexture(renderer, texture, story ? &band : &top, &top_at);  // (the story view's band)
         if (views.bottom_shown) SDL_RenderTexture(renderer, texture, &bottom, &bottom_at);
         // Frames per second: the game's frames that reached the screen, counted over a second.
         if (fresh) fps_frames++;

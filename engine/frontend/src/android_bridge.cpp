@@ -202,6 +202,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetActionPrompt
     ntr::pad::action_prompt.store(on != JNI_FALSE ? 1 : 0);
 }
 
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetButtonText)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::button_text.store(on != JNI_FALSE ? 1 : 0);
+}
+
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetWide)(JNIEnv*, jclass, jint mode) {
     ntr::pad::wide_mode.store(std::clamp(int(mode), 0, 3));
 }
@@ -401,6 +405,18 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeWarpArm)(JNIEnv
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeWarpCancel)(JNIEnv*, jclass) {
     ntr::pad::warp_cancel_req.store(true);
+}
+
+// "Go now": the game's own warp at once (a game whose adapter can, nativeWarpNowSupported). The flag is stored before
+// the course, which the game thread takes first.
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeWarpGo)(JNIEnv*, jclass, jint course, jint exitIdx) {
+    ntr::pad::warp_now_req.store(true);
+    ntr::pad::warp_arm_exit_req.store(int(exitIdx));
+    ntr::pad::warp_arm_course_req.store(int(course));
+}
+
+extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeWarpNowSupported)(JNIEnv*, jclass) {
+    return ntr::pad::warp_now_supported.load() ? JNI_TRUE : JNI_FALSE;
 }
 
 #endif

@@ -1,6 +1,7 @@
 // Phantom Hourglass's hooks (frontend/config/<code>/hooks.txt): the NitroSDK routines the runtime replaces.
 #include "ph_hooks.hpp"
 #include "game.hpp"
+#include "ph_dialogue.hpp"
 #include "ph_pad_hooks.hpp"
 #include "ph_text.hpp"
 
@@ -112,6 +113,8 @@ void* find_hook(const char* name) {
         {"ph_keys_collection", reinterpret_cast<void*>(&ph_keys_collection)},
         {"ph_keys_screens2_load", reinterpret_cast<void*>(&ph_keys_screens2_load)},
         {"ph_keys_screens2_right", reinterpret_cast<void*>(&ph_keys_screens2_right)},
+        {"ph_bmg_load", reinterpret_cast<void*>(&ph_bmg_load)},
+        {"ph_bmg_entry", reinterpret_cast<void*>(&ph_bmg_entry)},
     };
     for (const auto& h : kHooks)
         if (std::strcmp(h.name, name) == 0) return h.fn;

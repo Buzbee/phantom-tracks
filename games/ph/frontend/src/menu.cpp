@@ -28,7 +28,7 @@ std::vector<const AchievementView*> filtered_achievements(const AchievementsSnap
 // The Settings page shows one category at a time (kCategory, the line of chips at its top); the buttons at the end
 // (Continue, Report a bug, Quit) are on every one.
 enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kWide, kFps, kFullscreen, kMinimap, kMinimapEdit, kStick, kLanguage, kLid, kShip,
-             kSailSpeed, kSeaCam, kFreeCam, kRumble, kActionPrompt,
+             kSailSpeed, kSeaCam, kFreeCam, kRumble, kActionPrompt, kButtonText,
              kPadPlay, kPadMode, kPointerSpeed, kChoiceSelect, kAimMode, kAimSpeed, kItemHold, kPadLayout, kBindFace, kBindMove, kBindReset,
              kKeyLayout, kKeyFace, kKeyMove, kKeyExtra, kKeyReset,
              kDev, kDevFirst, kDevLast = kDevFirst + ntr::dev::kRowCount - 1,  // (the shared rows, dev_menu.hpp)
@@ -50,7 +50,7 @@ int row_category(int row) {
         case kScreen: case kPicture: case kHdText: case kSubtitles: case kFps: case kFullscreen: case kMinimap: case kMinimapEdit: return 0;
         case kRenderer: case kResolution: case kTextures: case kFixes: case kFrameRate: case kWide: return 1;
         case kStick: case kLanguage: case kLid: case kShip:
-        case kSailSpeed: case kSeaCam: case kFreeCam: case kRumble: case kActionPrompt: return 2;
+        case kSailSpeed: case kSeaCam: case kFreeCam: case kRumble: case kActionPrompt: case kButtonText: return 2;
         case kPadPlay: case kPadMode: case kPointerSpeed: case kChoiceSelect: case kAimMode: case kAimSpeed: case kItemHold: case kPadLayout: case kBindFace: case kBindMove: case kBindReset: return kButtonsCategory;
         case kKeyLayout: case kKeyFace: case kKeyMove: case kKeyExtra: case kKeyReset: return kKeyboardCategory;
         case kDev: return kDevCategory;
@@ -173,6 +173,8 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     r[kFreeCam] = {"Free camera", {"Off", "On"}, s.free_cam ? 1 : 0, {true, true}, {}, {}};
     r[kRumble] = {"Rumble", {"Off", "On"}, s.rumble ? 1 : 0, {true, true}, {}, {}};
     r[kActionPrompt] = {"Action prompt", {"Off", "On"}, s.action_prompt ? 1 : 0, {true, true}, {}, {}};
+    // The game's stylus instructions name the keys or buttons that do it with Button actions (ph_dialogue.hpp).
+    r[kButtonText] = {"Button names in text", {"Off", "On"}, s.button_text ? 1 : 0, {true, true}, {}, {}};
     // Button actions: Link's sword, roll and talk on the buttons (ph_actions.hpp); a patched ROM has its own.
     r[kPadPlay] = {"Button actions (sword, roll, talk)", {"Off", "On"}, s.pad_play && !s.rom_patched ? 1 : 0,
                    {true, !s.rom_patched}, {}, {}};
@@ -398,6 +400,7 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
         case kFreeCam: s.free_cam = choice == 1; break;
         case kRumble: s.rumble = choice == 1; break;
         case kActionPrompt: s.action_prompt = choice == 1; break;
+        case kButtonText: s.button_text = choice == 1; break;
         case kPointerSpeed: s.pointer_speed = choice; break;
         case kChoiceSelect: s.choice_select = choice == 1; break;
         case kAimMode: s.aim_mode = choice; break;

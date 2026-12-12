@@ -140,6 +140,12 @@ void warp_rows() {
     CHECK(v.label == "Warp to (armed: take any exit)" && v.choices[3] == "Cancel" && v.chosen == 3);
     CHECK(choose(kWarp, 3, s) == Action::WarpCancel);
     CHECK(row(kWarpPlace, s).choices[1] == "Map 0");
+    // "Go now" only for a game that can warp at once.
+    CHECK(row(kWarp, s).choices.size() == 4 && choose(kWarp, 4, s) == Action::None);
+    s.warp_now = true;
+    v = row(kWarp, s);
+    CHECK(v.choices.size() == 5 && v.choices[4] == "Go now" && v.enabled.size() == 5 && v.enabled[4]);
+    CHECK(choose(kWarp, 4, s) == Action::WarpNow);
 }
 
 void library() {
