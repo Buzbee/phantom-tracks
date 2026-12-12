@@ -130,3 +130,7 @@ add_executable(test_boat test_boat.cpp ${NTR_GAME_DIR}/frontend/src/ph_boat.cpp 
                          ${NTR_ENGINE_DIR}/frontend/src/vehicle_input.cpp)
 target_include_directories(test_boat PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME boat COMMAND test_boat)
+# The RUB! prompt of a sword clash (frontend/src/ph_rub.hpp): the buttons' rub, through the game's own count.
+add_executable(test_rub test_rub.cpp)
+target_include_directories(test_rub PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME rub COMMAND test_rub)

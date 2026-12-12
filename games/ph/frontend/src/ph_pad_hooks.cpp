@@ -71,6 +71,7 @@ int g_link_x = -1, g_link_y = -1;  // Link on the touch screen, each frame he ca
 int g_facing = -1;                 // ... and the way he faces there (0 down the screen, 0x4000 right); -1 not known
 uint64_t g_pressed_at[16] = {};  // frame each button was last pressed
 uint64_t g_grab_frame = 0;       // the last frame Link held a block (A does not tap then: a tap away from it lets go)
+uint64_t g_rub_frame = 0;        // the last frame a RUB! clash counted the stylus's turns
 bool g_pad_grip = false;         // the last push or pull was the buttons': Link keeps hold after the step
 
 // The shop's wares (ph_shop_ware), as each was last seen: the frame (g_frame) it was seen on.
@@ -246,6 +247,7 @@ bool link_facing(float& x, float& y) {
     return true;
 }
 
+bool rub_clash() { return g_rub_frame != 0 && g_frame - g_rub_frame <= 4; }  // (a tick every second frame)
 bool holding_block() { return g_grab_frame != 0 && g_frame - g_grab_frame <= 2; }
 
 bool tap(int& x, int& y) {
@@ -281,6 +283,9 @@ void set_buttons(uint32_t held, uint32_t pressed) {
 }  // namespace ph::padhooks
 
 using namespace ph::padhooks;
+
+// A RUB! clash's own state, before each tick of it (rub_clash()). Only looks.
+extern "C" void ph_rub_clash(NtrCpu*) { g_rub_frame = g_frame; }
 
 // The movement: after InitTouchMovement, the D-pad holds the stylus far that way (a run), or near with Y (a walk), as
 // the screen shows it (the camera's angle added). Select held: the D-pad is the screens'.
