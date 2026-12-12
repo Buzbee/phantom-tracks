@@ -87,6 +87,7 @@ if(ANDROID)
     ${PH_DIR}/frontend/src/ph_dev.cpp ${NTR_ENGINE_SRC}/dev_menu.cpp ${NTR_ENGINE_SRC}/save_sink.cpp ${NTR_ENGINE_SRC}/dev_save.cpp ${NTR_ENGINE_SRC}/dev_states.cpp
     ${PH_DIR}/frontend/src/ph_text.cpp ${PH_DIR}/frontend/src/achievements.cpp ${PH_DIR}/frontend/src/ph_actions.cpp ${PH_DIR}/frontend/src/ph_aim.cpp ${PH_DIR}/frontend/src/ph_boat.cpp
     ${PH_DIR}/frontend/src/ph_pad_hooks.cpp ${PH_DIR}/frontend/src/ph_freecam.cpp
+    ${PH_DIR}/frontend/src/ph_mapobj.cpp ${PH_DIR}/frontend/src/ph_prompt.cpp
     ${PH_HD_FONT_SRC}
     ${NTR_ENGINE_SRC}/game_module.cpp ${NTR_ENGINE_SRC}/png.cpp ${NTR_ENGINE_SRC}/android_bridge.cpp
     ${NTR_ENGINE_SRC}/pad_input.cpp ${NTR_ENGINE_SRC}/second_display.cpp ${NTR_ENGINE_SRC}/gl_present.cpp

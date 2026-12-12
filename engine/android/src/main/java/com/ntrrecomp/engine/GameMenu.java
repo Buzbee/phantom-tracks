@@ -349,7 +349,8 @@ final class GameMenu {
                             prefs.edit().putBoolean("rumble", on).apply();
                             NativeInput.nativeSetRumble(on);
                         });
-                toggle(list, "Action prompt", "Show context action prompt on HUD.",
+                toggle(list, "Action prompt", eur ? "USA release only: off on this Europe ROM."
+                                                  : "Speak / Read / Lift / Open above what is in front of Link.",
                         prefs.getBoolean("action_prompt", false), on -> {
                             prefs.edit().putBoolean("action_prompt", on).apply();
                             NativeInput.nativeSetActionPrompt(on);

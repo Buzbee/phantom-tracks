@@ -173,7 +173,8 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     // (the free camera: the USA release only, ph_freecam.hpp)
     r[kFreeCam] = {"Free camera", {"Off", "On"}, s.free_cam && !s.europe ? 1 : 0, {true, !s.europe}, {}, {}};
     r[kRumble] = {"Rumble", {"Off", "On"}, s.rumble ? 1 : 0, {true, true}, {}, {}};
-    r[kActionPrompt] = {"Action prompt", {"Off", "On"}, s.action_prompt ? 1 : 0, {true, true}, {}, {}};
+    // (the action prompt: the USA release only, ph_prompt.hpp)
+    r[kActionPrompt] = {"Action prompt", {"Off", "On"}, s.action_prompt && !s.europe ? 1 : 0, {true, !s.europe}, {}, {}};
     // Button actions: Link's sword, roll and talk on the buttons (ph_actions.hpp); a patched ROM has its own.
     r[kPadPlay] = {"Button actions (sword, roll, talk)", {"Off", "On"}, s.pad_play && !s.rom_patched ? 1 : 0,
                    {true, !s.rom_patched}, {}, {}};

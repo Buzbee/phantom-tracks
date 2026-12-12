@@ -89,6 +89,8 @@
 #endif
 #include "ph_hooks.hpp"
 #include "ph_freecam.hpp"
+#include "ph_mapobj.hpp"
+#include "ph_prompt.hpp"
 #include "ph_crest.hpp"
 #include "ph_temple.hpp"
 #include "ph_warp.hpp"  // (the Android menu's warp rows)
@@ -625,6 +627,7 @@ struct Shared {
     std::atomic<bool> sea_cam_invert{false};      // Settings::sea_cam_invert (ph_boat.hpp)
     std::atomic<int> sail_speed{0};               // Settings::sail_speed (ph_assist.hpp)
     std::atomic<bool> free_cam{false};            // Settings::free_cam (ph_freecam.hpp)
+    std::atomic<bool> action_prompt{false};       // Settings::action_prompt (ph_prompt.hpp)
     std::atomic<uint64_t> rumble{0};  // a pulse for the controllers: lo | hi << 16 | ms << 32 (ph_assist.hpp)
     std::atomic<uint32_t> boat_buttons{0};        // the ship's actions held (VehicleButton bits; the main loop, by boat_map)
     // Button actions' pointer is up (ph_actions.hpp): with the top screen alone shown, the touch screen is shown
@@ -767,6 +770,8 @@ public:
         : s_(s), window_(window), audio_(audio), script_(std::move(script)), exit_after_(exit_after), unpaced_(unpaced) {}
 
     void attach(ntr::Runtime* rt) { rt_ = rt; }
+    // The course's map files' objects (ph_mapobj.hpp), read from the ROM once at start (the USA release only).
+    void set_map_library(ph::mapobj::Library lib) { maplib_ = std::move(lib), types_.set_library(&maplib_); }
     // Continue: load the resume state as soon as the game runs. `resume`: write one when the app quits or goes to the
     // background (not in scripted test runs).
     void set_resume(bool continue_at_start, bool resume) { continue_ = continue_at_start, resume_ = resume; }
@@ -955,6 +960,22 @@ public:
             ph::freecam::set_enabled(enabled);
             ph::freecam::state().frame(enabled, on, cam != 0, float(s_.right_x.load()) / 1000.0f,
                                        float(s_.right_y.load()) / 1000.0f, cam ? rt_->peek32(cam + 0x160) : 0);
+        }
+        // The action prompt (ph_prompt.hpp, ph_mapobj.hpp): the USA release's addresses, so nothing on the Europe one.
+        prompt_ = {};
+        if (!s_.europe) {
+            const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
+            types_.frame(peek);
+            const bool plain = rt_->peek32(ph::freecam::kGameMode) == 2 && !message && !cutscene && link_free &&
+                               !boat_on && !aiming;
+            if (plain && s_.action_prompt.load()) {
+                const ph::prompt::Shown sh = chooser_.frame(peek, types_, float(s_.pointer_stick_x.load()) / 1000.0f,
+                                                            float(s_.pointer_stick_y.load()) / 1000.0f,
+                                                            ph::freecam::active_camera(peek));
+                if (sh.on) prompt_ = sh;
+            } else {
+                chooser_.reset();
+            }
         }
         const float stick_x = live ? float(s_.pointer_stick_x.load()) / 1000.0f : 0.0f;
         const float stick_y = live ? float(s_.pointer_stick_y.load()) / 1000.0f : 0.0f;
@@ -1626,6 +1647,20 @@ private:
             } else if (s_.pointer_shown.load()) {
                 ntr::draw_reticle(*gl_, v.bottom, bot_extra, pointer_.x(), pointer_.y());
             }
+            // The action prompt (ph_prompt.hpp): a label above its target, pointing down at it; "A" in front of it
+            // with Button actions (A acts in front of Link), else a touch on it does.
+            const float px = v.bottom.w / (256.0f + 2.0f * float(bot_extra)), py = v.bottom.h / 192.0f;
+            if (prompt_.on && !s_.pointer_shown.load()) {
+                const float X = v.bottom.x + (prompt_.x + float(bot_extra)) * px, Y = v.bottom.y + prompt_.y * py;
+                const std::string label =
+                    std::string(s_.pad_play.load() ? "A " : "") + ph::prompt::verb_name(prompt_.verb);
+                const float size = 10 * ui, bw = size * float(label.size()) + 10 * ui, bh = size + 8 * ui;
+                const float x = std::clamp(X - bw / 2, v.bottom.x, std::max(v.bottom.x, v.bottom.x + v.bottom.w - bw));
+                const float y = std::clamp(Y - bh - 5 * ui, v.bottom.y, std::max(v.bottom.y, v.bottom.y + v.bottom.h - bh));
+                gl_->fill({x, y, bw, bh}, 0xE01B1D24u);
+                gl_->fill({std::clamp(X, x + 3 * ui, x + bw - 3 * ui) - 3 * ui, y + bh, 6 * ui, 4 * ui}, 0xE01B1D24u);
+                gl_->text(x + 5 * ui, y + 4 * ui, size, label, 0xFFF6F1E4u);
+            }
         }
         // The minimap: the screen not shown, small, where the phone's pad put it (ntr::pad::map_*), like a game's
         // corner map. The same picture as that screen would show, kept to its own shape inside the rectangle.
@@ -1905,6 +1940,10 @@ private:
     ph::boat::Boat boat_;           // the ship's controls (ph_boat.hpp)
     ph::assist::SailBoost sail_;    // the Sailing speed setting (ph_assist.hpp)
     ph::assist::HurtRumble hurt_;   // the Rumble setting: Link hurt
+    ph::mapobj::Library maplib_;    // the map files' objects (set_map_library)
+    ph::mapobj::Typer types_;       // ... matched to the objects in play
+    ph::prompt::Chooser chooser_;   // the Action prompt's target (ph_prompt.hpp)
+    ph::prompt::Shown prompt_;      // ... shown this frame
     void pulse(const ph::assist::Pulse& p) {  // (for the main loop's controllers)
         s_.rumble.store(uint64_t(p.lo) | uint64_t(p.hi) << 16 | uint64_t(p.ms) << 32);
     }
@@ -2069,6 +2108,20 @@ int SDLCALL game_thread(void* p) {
         a->shared->game_done = true;
         return 0;
 #endif
+    }
+    // The action prompt's map objects (ph_mapobj.hpp): each course's map files' object lists, read from the ROM once
+    // (only their types and tiles are kept). The USA release only: its addresses.
+    if (!a->shared->europe && !a->rom.empty()) {
+        try {
+            const ntr::Rom r = ntr::Rom::from_bytes(a->rom);
+            std::vector<std::string> paths;
+            for (const ntr::NitroFile& nf : r.files()) paths.push_back(nf.path);
+            a->host->set_map_library(ph::mapobj::build_library(paths, [&r](size_t i) {
+                return r.fat_file(r.files()[i].id);
+            }));
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "action prompt: the ROM's map files could not be read (%s)\n", e.what());
+        }
     }
     // (More than once only for the dev sandbox, which starts the game again on another save: Shared::restart.)
     for (;;) {
@@ -3749,6 +3802,7 @@ int main(int argc, char** argv) {
         shared.sea_cam_invert = settings.sea_cam_invert;
         shared.sail_speed = settings.sail_speed;
         shared.free_cam = settings.free_cam;
+        shared.action_prompt = settings.action_prompt;
         // The Rumble setting: the game thread's pulse, on every controller (PC and Android alike, through SDL).
         if (const uint64_t r = shared.rumble.exchange(0); r && settings.rumble)
             for (SDL_Gamepad* p : pads) SDL_RumbleGamepad(p, uint16_t(r), uint16_t(r >> 16), uint32_t(r >> 32));
