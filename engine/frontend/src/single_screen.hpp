@@ -21,6 +21,7 @@ enum class SingleScene {
     Field,     // the 3D on the touch screen (land, sea, dungeons): it fills the picture, wide; the top screen a minimap
     Map,       // the 3D on the top screen, the touch screen 2D (a map to draw on): the map at full height, the 3D beside
     Panels,    // no game being played (title, file select) or menus: both screens side by side, the touch screen right
+    Stitched,  // 3D on both screens (one tall view the game splits between them): the two joined, top above bottom
     Touch,     // a vehicle with its own touch controls (Spirit Tracks' train): the Touch layout, unchanged
 };
 
@@ -28,13 +29,14 @@ enum class SingleScene {
 // release whose game-mode address is not known: the screens decide alone).
 struct SingleFrame {
     bool vehicle = false;   // a vehicle's touch controls are in use (ntr::pad::vehicle_mode)
-    bool dual_3d = false;   // engine A alternates between the screens (3D on both): the touch screen alone for now
+    bool dual_3d = false;   // engine A alternates between the screens (3D on both)
     int playing = -1;
     int wide_layer = 1;     // the screen engine A (the 3D) is on: 0 top, 1 touch
 };
 
 inline SingleScene single_scene(const SingleFrame& f) {
-    if (f.vehicle || f.dual_3d) return SingleScene::Touch;
+    if (f.vehicle) return SingleScene::Touch;
+    if (f.dual_3d) return SingleScene::Stitched;
     if (f.playing == 0) return SingleScene::Panels;
     if (f.wide_layer == 1) return SingleScene::Field;
     // (3D on the top screen while playing: the touch screen holds a map. Not known to be playing: the title's 3D
@@ -47,6 +49,7 @@ inline const char* single_scene_name(SingleScene s) {
         case SingleScene::Field: return "field";
         case SingleScene::Map: return "map";
         case SingleScene::Panels: return "panels";
+        case SingleScene::Stitched: return "stitched";
         case SingleScene::Touch: return "touch";
     }
     return "?";
@@ -90,6 +93,11 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
             }
             break;
         }
+        case SingleScene::Stitched:
+            s.views = compute_views(win_w, win_h, Layout::Both, false, wide_extra, 2);
+            s.picture = {s.views.top.x, s.views.top.y, std::max(s.views.top.w, s.views.bottom.w),
+                         s.views.top.h + s.views.bottom.h};
+            break;
         case SingleScene::Map: {
             // The map at full height on the left (at least a quarter of the width left for the column); the 3D framed
             // in the column to its right, centred.

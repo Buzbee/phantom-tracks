@@ -41,6 +41,11 @@ static void test_scenes() {
     CHECK(single_scene(f) == SingleScene::Field);
     f.wide_layer = 0;
     CHECK(single_scene(f) == SingleScene::Panels);
+    // 3D on both screens, whatever else.
+    f.dual_3d = true;
+    CHECK(single_scene(f) == SingleScene::Stitched);
+    f.playing = 1;
+    CHECK(single_scene(f) == SingleScene::Stitched);
     // A vehicle's own touch controls win.
     f.vehicle = true;
     CHECK(single_scene(f) == SingleScene::Touch);
@@ -115,6 +120,18 @@ static void test_panels() {
     CHECK(t.views.top.w > t.views.bottom.w && inside(t.views.top, W, H) && inside(t.views.bottom, W, H));
 }
 
+static void test_stitched() {
+    const float W = 1920, H = 1080;
+    const SingleViews s = compute_single_views(W, H, SingleScene::Stitched, k169, 2);
+    CHECK(s.views.top_shown && s.views.bottom_shown);
+    CHECK(close_to(s.views.top.y + s.views.top.h, s.views.bottom.y));  // joined
+    CHECK(close_to(s.views.top.h + s.views.bottom.h, H));
+    CHECK(close_to(s.views.top.w, s.views.bottom.w));
+    // The same as the Both layout in two-screen 3D: nothing moves when the scene starts.
+    const Views b = compute_views(W, H, Layout::Both, false, k169, 2);
+    CHECK(close_to(b.bottom.x, s.views.bottom.x) && close_to(b.bottom.y, s.views.bottom.y));
+}
+
 static void test_layout_single_is_touch() {
     // Code that asks compute_views for Layout::Single gets the touch screen (the Field's main view).
     const Views a = compute_views(1280, 720, Layout::Single, false, k169, 1);
@@ -130,6 +147,7 @@ int main() {
     test_field();
     test_map();
     test_panels();
+    test_stitched();
     test_layout_single_is_touch();
     if (failures) {
         std::fprintf(stderr, "test_single_screen: %d failure(s)\n", failures);
