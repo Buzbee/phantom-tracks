@@ -216,6 +216,9 @@ public:
     // frontend changing the game's state (Phantom Hourglass's faster sailing). False, and nothing written, elsewhere.
     // From Host::on_frame.
     virtual bool poke32(uint32_t, uint32_t) { return false; }
+    // Engine A (the 3D one) shows on the top screen now (POWCNT1 bit 15), as the game last set it. Phantom Hourglass
+    // moves it there when the map comes down to the touch screen. From Host::on_frame.
+    virtual bool engine_a_on_top() const { return false; }
 };
 
 // A save state's marks (Runtime::set_state_flags).

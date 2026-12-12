@@ -939,6 +939,26 @@ public:
         if (dialogue != last_dialogue_ && ph::padhooks::debug())
             std::fprintf(stderr, "pad: dialogue %s (frame %llu)\n", dialogue ? "on" : "off", (unsigned long long)f);
         last_dialogue_ = dialogue;
+        // A map the player opened in the conversation (ph_assist.hpp, MapInTalk): B or A taps its back arrow and the
+        // talk goes on. Every input alike (a controller, the keyboard, the phone's on-screen buttons): the pointer
+        // stays away in a conversation, so nothing else would. (The map key as the game sees it: Select + Down with
+        // Button actions, Down or B without.)
+        {
+            ph::assist::MapInTalk::In mi;
+            mi.talking = dialogue;
+            mi.engine_a_top = rt_->engine_a_on_top();
+            mi.map_key = ((pressed & ntr::KeyDown) && (!pad_play || (held & ntr::KeySelect))) ||
+                         (!pad_play && (pressed & ntr::KeyB));
+            mi.busy = touching || choice_.active || shop_.active;  // (the selectors as of last frame)
+            mi.held = held, mi.pressed = pressed;
+            const bool was_open = map_talk_.opened();
+            map_talk_out_ = map_talk_.step(mi);
+            held &= ~map_talk_out_.keys, pressed &= ~map_talk_out_.keys;
+            if (ph::padhooks::debug() && (map_talk_.opened() != was_open || (map_talk_out_.touch && map_talk_out_.keys)))
+                std::fprintf(stderr, "pad: map in a conversation %s (frame %llu)\n",
+                             map_talk_out_.touch ? "closed (back arrow)" : map_talk_.opened() ? "opened" : "gone",
+                             (unsigned long long)f);
+        }
         // The selector for a conversation's choices (choice_select.hpp): with a controller, Up / Down (the D-pad or
         // the stick) highlight an answer and A chooses it - the game sees a tap on it. While a message box is open,
         // the answers on the touch screen. Its keys are neither the pointer's nor the game's meanwhile; the pointer
@@ -1144,6 +1164,8 @@ public:
         // (the pointer up: the game does not also see its buttons - Button actions' Layout already takes them away)
         if (pointing && !pad_play) held &= ~ntr::Pointer::kKeys, pressed &= ~ntr::Pointer::kKeys;
         s_.pointer_shown = pointer_.visible(pointer_on) || aiming;
+        if (map_talk_out_.touch && !touching)  // (the map opened in a conversation: its back arrow, DS pixels)
+            touching = true, tx = ph::assist::MapInTalk::kBackX, ty = ph::assist::MapInTalk::kBackY;
         if (choice_.touch && !touching) touching = true, tx = choice_.x, ty = choice_.y;  // (DS pixels already)
         if (shop_.touch && !touching) touching = true, tx = shop_.x, ty = shop_.y;        // (the game's own pixels)
         if (menu_.touch && !touching) touching = true, tx = menu_.x, ty = menu_.y;        // (DS pixels already)
@@ -1958,6 +1980,8 @@ private:
     ph::prompt::Chooser chooser_;   // the Action prompt's target (ph_prompt.hpp)
     ph::prompt::Shown prompt_;      // ... shown this frame
     bool draw_panel_ = false;       // the drawing panel is up (the Mercay number sign's): its guide is shown
+    ph::assist::MapInTalk map_talk_;           // the map opened in a conversation: B or A closes it
+    ph::assist::MapInTalk::Out map_talk_out_;  // ... this frame
     void pulse(const ph::assist::Pulse& p) {  // (for the main loop's controllers)
         s_.rumble.store(uint64_t(p.lo) | uint64_t(p.hi) << 16 | uint64_t(p.ms) << 32);
     }

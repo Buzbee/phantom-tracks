@@ -1,10 +1,12 @@
 // Phantom Hourglass's small helpers that read or change the game's state once a frame (game thread, Host::on_frame):
-// faster sailing (the "Sailing speed" setting) and the controller's rumble when Link is hurt (the "Rumble" setting).
-// Pure: the game's memory through `peek` / `poke` (tests/test_assist.cpp).
+// faster sailing (the "Sailing speed" setting), the controller's rumble when Link is hurt (the "Rumble" setting), and
+// closing a map the player opened in a conversation with B or A (MapInTalk). Pure: the game's memory through `peek` /
+// `poke` (tests/test_assist.cpp).
 //
-// Ported from LinkFarore's PH-PC-Recomp (commit 4797c2a): runtime/src/assist.c sail_boost, and
-// runtime/src/frontend_sdl.c rumble_frame's hearts. The addresses are its, for the USA release (AZEE); the Europe
-// release's are not known, so main.cpp runs neither there.
+// Ported from LinkFarore's PH-PC-Recomp (commit 4797c2a): runtime/src/assist.c sail_boost and the map opened in a
+// conversation (assist_frame), and runtime/src/frontend_sdl.c rumble_frame's hearts. The sailing and hearts addresses
+// are its, for the USA release (AZEE); the Europe release's are not known, so main.cpp runs neither there. MapInTalk
+// reads no address of its own (main.cpp gives it the conversation and the screens).
 #pragma once
 
 #include <cstdint>
@@ -77,6 +79,55 @@ public:
 private:
     static int half(const Peek& peek, uint32_t a) { return int((peek(a & ~3u) >> (8 * (a & 2))) & 0xFFFF); }
     int last_ = -1;
+};
+
+// The map opened by the player in the middle of a conversation (the DS's D-pad Down or B; the game allows it, e.g. at
+// a mailbox's question). The game keeps the conversation going under the map, and PT keeps the pointer away while
+// anyone talks, so B and A did nothing to the map (A only moved the talk on behind it): only the map's own button
+// closed it. Now B or A taps the map's back arrow, and the talk goes on.
+// Only a map the player opened: the touch screen's picture (engine A, the 3D) going up to the top screen within
+// kAskFrames of the player's map key, while talking. A map or a screen change the game makes itself is left alone.
+class MapInTalk {
+public:
+    static constexpr int kAskFrames = 90;  // (the map takes a moment to come up)
+    static constexpr int kTapFrames = 4;   // the back arrow's touch, as the pointer's B (pointer.hpp)
+    struct In {
+        bool talking = false;     // a message box is open
+        bool engine_a_top = false;  // the 3D on the top screen (the map came down to the touch screen)
+        bool map_key = false;     // the player's map key went down this frame (as the game sees it)
+        bool busy = false;        // answers to choose from, a shop's wares, or a finger on the touch screen
+        uint32_t held = 0, pressed = 0;  // the player's DS buttons
+    };
+    struct Out {
+        bool touch = false;  // touch the back arrow (kBackX, kBackY) this frame
+        uint32_t keys = 0;   // the buttons the game and the other selectors must not see this frame
+    };
+    static constexpr int kBackX = 16, kBackY = 180;  // the back arrow, bottom left (pointer.hpp's kBack)
+    static constexpr uint32_t kKeyA = 1u << 0, kKeyB = 1u << 1;  // (DS bits: ntr::KeyA, ntr::KeyB)
+
+    Out step(const In& in) {
+        Out o;
+        if (in.map_key && in.talking && !in.engine_a_top) asked_ = kAskFrames;
+        else if (!in.talking) asked_ = 0;  // (the talk over: a key from it is forgotten)
+        else if (asked_ > 0) asked_--;
+        if (!in.talking || !in.engine_a_top) opened_ = false;
+        else if (asked_ > 0) opened_ = true;
+        if (opened_ && !in.busy && tap_ == 0 && (in.pressed & (kKeyA | kKeyB))) {
+            tap_ = kTapFrames, opened_ = false, asked_ = 0;
+            swallow_ = in.pressed & (kKeyA | kKeyB);
+        }
+        if (tap_ > 0) tap_--, o.touch = true;
+        swallow_ &= in.held | in.pressed;  // (taken until let go: the press is not also the talk's next page)
+        o.keys = swallow_;
+        return o;
+    }
+    bool opened() const { return opened_; }
+    void reset() { asked_ = tap_ = 0, opened_ = false, swallow_ = 0; }
+
+private:
+    int asked_ = 0, tap_ = 0;
+    bool opened_ = false;
+    uint32_t swallow_ = 0;
 };
 
 }  // namespace ph::assist

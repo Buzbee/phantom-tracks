@@ -1206,6 +1206,8 @@ bool RuntimeImpl::poke32(uint32_t a, uint32_t v) {
     return true;
 }
 
+bool RuntimeImpl::engine_a_on_top() const { return nds && nds->GPU.ScreenSwap; }
+
 // ---------------------------------------------------------------------------------------------------------------
 // Coprocessor
 
