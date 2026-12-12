@@ -324,7 +324,8 @@ final class GameMenu {
             }, null);
             if (cfg.boatControls) {
                 section(list, "Enhancements");
-                list.addView(label("Sailing speed", "Ship speed multiplier while sailing."));
+                list.addView(label("Sailing speed", eur ? "USA release only: normal speed on this Europe ROM."
+                                                         : "Ship speed multiplier while sailing."));
                 final int sailSpeed = Math.max(0, Math.min(2, prefs.getInt("sail_speed", 0)));
                 chips(list, new String[] {"Normal", "1.5x", "2x"}, sailSpeed, i -> {
                     prefs.edit().putInt("sail_speed", i).apply();
@@ -338,7 +339,9 @@ final class GameMenu {
                     NativeInput.nativeSetSeaCamInvert(i == 1);
                     refresh();
                 }, null);
-                toggle(list, "Free camera", "Orbit the camera around Link on land.",
+                // (the free camera: the USA release's addresses only, games/ph/frontend/src/ph_freecam.hpp)
+                toggle(list, "Free camera", eur ? "USA release only: off on this Europe ROM."
+                                                : "Right stick orbits the camera around Link on land.",
                         prefs.getBoolean("free_cam", false), on -> {
                             prefs.edit().putBoolean("free_cam", on).apply();
                             NativeInput.nativeSetFreeCam(on);
@@ -348,7 +351,8 @@ final class GameMenu {
                             prefs.edit().putBoolean("rumble", on).apply();
                             NativeInput.nativeSetRumble(on);
                         });
-                toggle(list, "Action prompt", "Show context action prompt on HUD.",
+                toggle(list, "Action prompt", eur ? "USA release only: off on this Europe ROM."
+                                                  : "Speak / Read / Lift / Open above what is in front of Link.",
                         prefs.getBoolean("action_prompt", false), on -> {
                             prefs.edit().putBoolean("action_prompt", on).apply();
                             NativeInput.nativeSetActionPrompt(on);

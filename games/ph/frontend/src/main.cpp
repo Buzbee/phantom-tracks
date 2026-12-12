@@ -88,6 +88,9 @@
 #define PH_DATA_NAME "PhantomHourglass"
 #endif
 #include "ph_hooks.hpp"
+#include "ph_freecam.hpp"
+#include "ph_mapobj.hpp"
+#include "ph_prompt.hpp"
 #include "ph_crest.hpp"
 #include "ph_temple.hpp"
 #include "ph_warp.hpp"  // (the Android menu's warp rows)
@@ -109,6 +112,7 @@
 #include "item_aim.hpp"
 #include "ph_aim.hpp"
 #include "ph_boat.hpp"
+#include "ph_assist.hpp"
 #include "ph_pad_hooks.hpp"
 #ifndef __ANDROID__
 #include "bug_report.hpp"
@@ -626,6 +630,11 @@ struct Shared {
     ntr::VehicleTouchLink vtouch;                 // the vehicle's touch zones: the main loop's fingers (touch_zones.hpp)
     std::atomic<bool> mouse_right{false};         // the right mouse button held (the mouse turns the ship's view then)
     std::atomic<int> boat{1};                     // the Ship controls settings (Settings::boat)
+    std::atomic<bool> sea_cam_invert{false};      // Settings::sea_cam_invert (ph_boat.hpp)
+    std::atomic<int> sail_speed{0};               // Settings::sail_speed (ph_assist.hpp)
+    std::atomic<bool> free_cam{false};            // Settings::free_cam (ph_freecam.hpp)
+    std::atomic<bool> action_prompt{false};       // Settings::action_prompt (ph_prompt.hpp)
+    std::atomic<uint64_t> rumble{0};  // a pulse for the controllers: lo | hi << 16 | ms << 32 (ph_assist.hpp)
     std::atomic<uint32_t> boat_buttons{0};        // the ship's actions held (VehicleButton bits; the main loop, by boat_map)
     // Button actions' pointer is up (ph_actions.hpp): with the top screen alone shown, the touch screen is shown
     // instead meanwhile (the pointer is there), and the top one again after - one screen, a controller, the whole game.
@@ -768,6 +777,8 @@ public:
         : s_(s), window_(window), audio_(audio), script_(std::move(script)), exit_after_(exit_after), unpaced_(unpaced) {}
 
     void attach(ntr::Runtime* rt) { rt_ = rt; }
+    // The course's map files' objects (ph_mapobj.hpp), read from the ROM once at start (the USA release only).
+    void set_map_library(ph::mapobj::Library lib) { maplib_ = std::move(lib), types_.set_library(&maplib_); }
     // Continue: load the resume state as soon as the game runs. `resume`: write one when the app quits or goes to the
     // background (not in scripted test runs).
     void set_resume(bool continue_at_start, bool resume) { continue_ = continue_at_start, resume_ = resume; }
@@ -935,12 +946,68 @@ public:
         if (dialogue != last_dialogue_ && ph::padhooks::debug())
             std::fprintf(stderr, "pad: dialogue %s (frame %llu)\n", dialogue ? "on" : "off", (unsigned long long)f);
         last_dialogue_ = dialogue;
+        // A map the player opened in the conversation (ph_assist.hpp, MapInTalk): B or A taps its back arrow and the
+        // talk goes on. Every input alike (a controller, the keyboard, the phone's on-screen buttons): the pointer
+        // stays away in a conversation, so nothing else would. (The map key as the game sees it: Select + Down with
+        // Button actions, Down or B without.)
+        {
+            ph::assist::MapInTalk::In mi;
+            mi.talking = dialogue;
+            mi.engine_a_top = rt_->engine_a_on_top();
+            mi.map_key = ((pressed & ntr::KeyDown) && (!pad_play || (held & ntr::KeySelect))) ||
+                         (!pad_play && (pressed & ntr::KeyB));
+            mi.busy = touching || choice_.active || shop_.active;  // (the selectors as of last frame)
+            mi.held = held, mi.pressed = pressed;
+            const bool was_open = map_talk_.opened();
+            map_talk_out_ = map_talk_.step(mi);
+            held &= ~map_talk_out_.keys, pressed &= ~map_talk_out_.keys;
+            if (ph::padhooks::debug() && (map_talk_.opened() != was_open || (map_talk_out_.touch && map_talk_out_.keys)))
+                std::fprintf(stderr, "pad: map in a conversation %s (frame %llu)\n",
+                             map_talk_out_.touch ? "closed (back arrow)" : map_talk_.opened() ? "opened" : "gone",
+                             (unsigned long long)f);
+        }
         // The selector for a conversation's choices (choice_select.hpp): with a controller, Up / Down (the D-pad or
         // the stick) highlight an answer and A chooses it - the game sees a tap on it. While a message box is open,
         // the answers on the touch screen. Its keys are neither the pointer's nor the game's meanwhile; the pointer
         // stays for the rest (B, the right stick). In a cutscene, where the pointer stays away, A also turns a
         // message's page (a tap on it: the same on every ROM). A finger or the mouse on the touch screen still comes
         // first.
+        // The free camera (the Free camera setting, ph_freecam.hpp): in plain play on land the right stick turns the
+        // camera round Link instead of bringing up the pointer. The USA release's addresses: off on the Europe one.
+        bool free_cam_steer = false;
+        {
+            const bool enabled = s_.free_cam.load() && !s_.europe;
+            const char* course = ph::warp::course_name(ph::warp::current_course());
+            const auto is = [course](const char* name) { return course && std::strcmp(course, name) == 0; };
+            const bool on = enabled && rt_->peek32(ph::freecam::kGameMode) == 2 && !is("sea") && !is("boss_last2") &&
+                            !is("demo_title") && !boat_on && rt_->peek32(ph::freecam::kUiMode) == 1;
+            free_cam_steer = on && live && !message && !cutscene && link_free && !aiming;
+            const uint32_t cam =
+                free_cam_steer ? ph::freecam::active_camera([this](uint32_t a) { return rt_->peek32(a); }) : 0;
+            ph::freecam::set_enabled(enabled);
+            ph::freecam::state().frame(enabled, on, cam != 0, float(s_.right_x.load()) / 1000.0f,
+                                       float(s_.right_y.load()) / 1000.0f, cam ? rt_->peek32(cam + 0x160) : 0);
+        }
+        // The action prompt and the Mercay number sign's "Read" (ph_prompt.hpp, ph_mapobj.hpp): the USA release's
+        // addresses, so nothing on the Europe one. The number sign is read whatever the setting; its drawing panel
+        // (touch-screen mode 54) gets a guide while the controller's pointer is up.
+        prompt_ = {};
+        draw_panel_ = false;
+        if (!s_.europe) {
+            const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
+            types_.frame(peek);
+            const bool plain = rt_->peek32(ph::freecam::kGameMode) == 2 && !message && !cutscene && link_free &&
+                               !boat_on && !aiming;
+            if (plain) {
+                const ph::prompt::Shown sh = chooser_.frame(peek, types_, float(s_.pointer_stick_x.load()) / 1000.0f,
+                                                            float(s_.pointer_stick_y.load()) / 1000.0f,
+                                                            ph::freecam::active_camera(peek));
+                if (sh.on && (s_.action_prompt.load() || sh.map_type == ph::prompt::kNumberSign)) prompt_ = sh;
+            } else {
+                chooser_.reset();
+            }
+            draw_panel_ = rt_->peek32(ph::freecam::kGameMode) == 2 && rt_->peek32(ph::freecam::kUiMode) == 54;
+        }
         const float stick_x = live ? float(s_.pointer_stick_x.load()) / 1000.0f : 0.0f;
         const float stick_y = live ? float(s_.pointer_stick_y.load()) / 1000.0f : 0.0f;
         {
@@ -1013,7 +1080,8 @@ public:
                 if (debug) log_menu(objs, seq, match, f);
             }
             ntr::MenuYield::In yi;
-            if (live && !boat_on)  // (at sea the right stick is the view's, and the pointer the cannon's sight)
+            if (live && !boat_on && !free_cam_steer)  // (at sea the right stick is the view's, and the pointer the
+                                                      // cannon's sight; the free camera's on land)
                 yi.right_x = float(s_.right_x.load()) / 1000.0f, yi.right_y = float(s_.right_y.load()) / 1000.0f;
             yi.pointer_up = pointer_.shown() && pointer_.summoned(), yi.looking = can, yi.bar = match.panel != nullptr;
             yi.select = (held & ntr::KeySelect) != 0;
@@ -1079,7 +1147,8 @@ public:
         if (boat_on) pin.held &= ~ntr::KeyA, pin.pressed &= ~ntr::KeyA;
         if (live) {
             if (!choice_.active && !shop_.active) pin.stick_x = stick_x, pin.stick_y = stick_y;
-            if (!boat_on) pin.right_x = float(s_.right_x.load()) / 1000.0f, pin.right_y = float(s_.right_y.load()) / 1000.0f;
+            if (!boat_on && !free_cam_steer)  // (the free camera's right stick is not the pointer's)
+                pin.right_x = float(s_.right_x.load()) / 1000.0f, pin.right_y = float(s_.right_y.load()) / 1000.0f;
         }
         pointer_.set_speed(s_.pointer_speed.load());
         const bool was_pointing = pointer_.shown();
@@ -1102,6 +1171,8 @@ public:
         // (the pointer up: the game does not also see its buttons - Button actions' Layout already takes them away)
         if (pointing && !pad_play) held &= ~ntr::Pointer::kKeys, pressed &= ~ntr::Pointer::kKeys;
         s_.pointer_shown = pointer_.visible(pointer_on) || aiming;
+        if (map_talk_out_.touch && !touching)  // (the map opened in a conversation: its back arrow, DS pixels)
+            touching = true, tx = ph::assist::MapInTalk::kBackX, ty = ph::assist::MapInTalk::kBackY;
         if (choice_.touch && !touching) touching = true, tx = choice_.x, ty = choice_.y;  // (DS pixels already)
         if (shop_.touch && !touching) touching = true, tx = shop_.x, ty = shop_.y;        // (the game's own pixels)
         if (menu_.touch && !touching) touching = true, tx = menu_.x, ty = menu_.y;        // (DS pixels already)
@@ -1149,7 +1220,9 @@ public:
             last_vb_ = vraw_.buttons;
             const ntr::VehicleIntent in = vehicle_.blend(vraw_, 1.0f / 60.0f);
             ntr::TouchPoint look;
+            boat_.set_invert_view(s_.sea_cam_invert.load());
             boat_.step(in, boat_rb, seq_, look);
+            if (boat_.fired()) pulse(ph::assist::kCannonPulse);  // (the Rumble setting: the cannon's shot)
             if (look.on && !touching) touching = true, tx = look.x, ty = look.y;
             if ((boat_rb.going != boat_going_ || !on_boat_) && ph::padhooks::debug())
                 std::fprintf(stderr, "pad: ship %s, lever %s (frame %llu)\n", boat_rb.valid ? "read back" : "not read",
@@ -1205,6 +1278,14 @@ public:
         ntr::set_mic_shout(shout);  // (a shout comes first: the engine plays nothing else with it)
         // (developer: where Link is, for the debug overlay and the warp; dev_menu.hpp)
         ntr::game::dev_tools()->frame([this](uint32_t a) { return rt_->peek32(a); });
+        // Faster sailing (the Sailing speed setting) and the rumble when Link is hurt (ph_assist.hpp): the USA
+        // release's addresses, so not on the Europe release. Sailing: the ship's lever on the touch screen.
+        if (!s_.europe) {
+            const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
+            sail_.step(boat_rb.valid && boat_rb.lever, ph::assist::sail_percent(s_.sail_speed.load()), peek,
+                       [this](uint32_t a, uint32_t v) { return rt_->poke32(a, v); });
+            if (const ph::assist::Pulse p = hurt_.step(peek); p.ms) pulse(p);
+        }
         // The temple's crest door: the Sea Chart up there takes the crest when the DS is closed (ph_crest.hpp), so the
         // lid is closed and opened for the player once a chart is fully in view.
         if (crest_.step(ph::crest::read([this](uint32_t a) { return rt_->peek32(a); }, ph::warp::current_course(),
@@ -1631,6 +1712,29 @@ private:
             } else if (s_.pointer_shown.load()) {
                 ntr::draw_reticle(*gl_, v.bottom, bot_extra, pointer_.x(), pointer_.y());
             }
+            // The action prompt (ph_prompt.hpp): a label above its target, pointing down at it; "A" in front of it
+            // with Button actions (A acts in front of Link), else a touch on it does.
+            const float px = v.bottom.w / (256.0f + 2.0f * float(bot_extra)), py = v.bottom.h / 192.0f;
+            if (prompt_.on && !s_.pointer_shown.load()) {
+                const float X = v.bottom.x + (prompt_.x + float(bot_extra)) * px, Y = v.bottom.y + prompt_.y * py;
+                const std::string label =
+                    std::string(s_.pad_play.load() ? "A " : "") + ph::prompt::verb_name(prompt_.verb);
+                const float size = 10 * ui, bw = size * float(label.size()) + 10 * ui, bh = size + 8 * ui;
+                const float x = std::clamp(X - bw / 2, v.bottom.x, std::max(v.bottom.x, v.bottom.x + v.bottom.w - bw));
+                const float y = std::clamp(Y - bh - 5 * ui, v.bottom.y, std::max(v.bottom.y, v.bottom.y + v.bottom.h - bh));
+                gl_->fill({x, y, bw, bh}, 0xE01B1D24u);
+                gl_->fill({std::clamp(X, x + 3 * ui, x + bw - 3 * ui) - 3 * ui, y + bh, 6 * ui, 4 * ui}, 0xE01B1D24u);
+                gl_->text(x + 5 * ui, y + 4 * ui, size, label, 0xFFF6F1E4u);
+            }
+            // The drawing panel (the Mercay number sign's; touch-screen mode 54) with the controller's pointer up:
+            // what its buttons do, along the top of the touch screen.
+            if (draw_panel_ && s_.pointer_shown.load()) {
+                const std::string guide = "D-pad / stick: pen   A (hold): draw   B: back";
+                const float size = 9 * ui, bw = size * float(guide.size()) + 12 * ui, bh = size + 8 * ui;
+                const float x = v.bottom.x + std::max(0.0f, (v.bottom.w - bw) / 2), y = v.bottom.y + 4 * ui;
+                gl_->fill({x, y, bw, bh}, 0xC0000000u);
+                gl_->text(x + 6 * ui, y + 4 * ui, size, guide, 0xFFFFFFFFu);
+            }
         }
         // The minimap: the screen not shown, small, where the phone's pad put it (ntr::pad::map_*), like a game's
         // corner map. The same picture as that screen would show, kept to its own shape inside the rectangle.
@@ -1954,6 +2058,18 @@ private:
     ntr::TouchSeq seq_;  // the vehicle controls' taps and drags, first in the touch chain (on_frame)
     ntr::VehicleInput vehicle_;     // ...blended into one intent a frame
     ph::boat::Boat boat_;           // the ship's controls (ph_boat.hpp)
+    ph::assist::SailBoost sail_;    // the Sailing speed setting (ph_assist.hpp)
+    ph::assist::HurtRumble hurt_;   // the Rumble setting: Link hurt
+    ph::mapobj::Library maplib_;    // the map files' objects (set_map_library)
+    ph::mapobj::Typer types_;       // ... matched to the objects in play
+    ph::prompt::Chooser chooser_;   // the Action prompt's target (ph_prompt.hpp)
+    ph::prompt::Shown prompt_;      // ... shown this frame
+    bool draw_panel_ = false;       // the drawing panel is up (the Mercay number sign's): its guide is shown
+    ph::assist::MapInTalk map_talk_;           // the map opened in a conversation: B or A closes it
+    ph::assist::MapInTalk::Out map_talk_out_;  // ... this frame
+    void pulse(const ph::assist::Pulse& p) {  // (for the main loop's controllers)
+        s_.rumble.store(uint64_t(p.lo) | uint64_t(p.hi) << 16 | uint64_t(p.ms) << 32);
+    }
     ph::crest::AutoLid crest_;      // the crest door's lid (ph_crest.hpp)
     bool on_boat_ = false;          // the ship's controls ran last frame
     bool boat_going_ = false;       // ...the lever as last read (for the debug log)
@@ -2115,6 +2231,20 @@ int SDLCALL game_thread(void* p) {
         a->shared->game_done = true;
         return 0;
 #endif
+    }
+    // The action prompt's map objects (ph_mapobj.hpp): each course's map files' object lists, read from the ROM once
+    // (only their types and tiles are kept). The USA release only: its addresses.
+    if (!a->shared->europe && !a->rom.empty()) {
+        try {
+            const ntr::Rom r = ntr::Rom::from_bytes(a->rom);
+            std::vector<std::string> paths;
+            for (const ntr::NitroFile& nf : r.files()) paths.push_back(nf.path);
+            a->host->set_map_library(ph::mapobj::build_library(paths, [&r](size_t i) {
+                return r.fat_file(r.files()[i].id);
+            }));
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "action prompt: the ROM's map files could not be read (%s)\n", e.what());
+        }
     }
     // (More than once only for the dev sandbox, which starts the game again on another save: Shared::restart.)
     for (;;) {
@@ -3862,6 +3992,13 @@ int main(int argc, char** argv) {
             if (!(tc == text_shown)) text_shown = tc, ph::dialogue::set_controls(tc.scheme, tc.names);
         }
         shared.boat = settings.boat;
+        shared.sea_cam_invert = settings.sea_cam_invert;
+        shared.sail_speed = settings.sail_speed;
+        shared.free_cam = settings.free_cam;
+        shared.action_prompt = settings.action_prompt;
+        // The Rumble setting: the game thread's pulse, on every controller (PC and Android alike, through SDL).
+        if (const uint64_t r = shared.rumble.exchange(0); r && settings.rumble)
+            for (SDL_Gamepad* p : pads) SDL_RumbleGamepad(p, uint16_t(r), uint16_t(r >> 16), uint32_t(r >> 32));
         {
             float sx = float(ntr::pad::stick_x.load()) / 1000.0f, sy = float(ntr::pad::stick_y.load()) / 1000.0f;
             if (settings.stick) {

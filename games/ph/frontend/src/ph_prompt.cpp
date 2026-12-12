@@ -1,0 +1,184 @@
+// The action prompt (ph_prompt.hpp). Ported from LinkFarore's PH-PC-Recomp (commit 4797c2a), runtime/src/assist.c.
+#include "ph_prompt.hpp"
+
+#include <cmath>
+#include <cstring>
+
+namespace ph::prompt {
+
+namespace {
+bool in_ram(uint32_t a) { return a >= 0x02000000u && a < 0x02400000u; }
+float q12(uint32_t v) { return float(int32_t(v)) / 4096.0f; }
+uint32_t byte_at(const Peek& peek, uint32_t a) { return (peek(a & ~3u) >> (8 * (a & 3))) & 0xFF; }
+uint32_t half_at(const Peek& peek, uint32_t a) { return (peek(a & ~3u) >> (8 * (a & 2))) & 0xFFFF; }
+
+bool skip_type(uint32_t t) {  // Link himself and the fairies that follow him
+    static const char* const kSkip[] = {"NAVI", "FCNV", "WSNV", "PLYR"};
+    const char s[5] = {char(t >> 24), char(t >> 16), char(t >> 8), char(t), 0};
+    for (const char* k : kSkip)
+        if (std::strcmp(s, k) == 0) return true;
+    return false;
+}
+
+Verb actor_verb(uint32_t type, uint32_t category, float& head) {
+    head = 1.5f;
+    if (type == 0x504F5354u) return head = 1.2f, Verb::Check;  // 'POST': a mailbox
+    switch (category) {
+    case 5: return Verb::Speak;
+    case 4: return head = 0.9f, Verb::Lift;
+    case 3: return head = 1.2f, Verb::Grab;
+    case 2: return head = 1.0f, Verb::Attack;
+    default: return Verb::None;
+    }
+}
+
+float verb_reach(Verb v) {
+    switch (v) {
+    case Verb::Speak: return 3.2f;
+    case Verb::Read: return 2.4f;
+    case Verb::Attack: return 2.6f;
+    case Verb::Check: return 2.6f;
+    case Verb::Blow: return 2.2f;  // (the game's breath reaches about that far, the way Link faces)
+    default: return 2.0f;
+    }
+}
+
+struct Cand {
+    Verb verb = Verb::None;
+    uint32_t ref = 0;
+    float x = 0, y = 0, z = 0, head = 0;
+    int map_type = -1;
+};
+
+float score(const Cand& c, float px, float pz, float dx, float dz) {
+    const float ox = c.x - px, oz = c.z - pz, d = std::sqrt(ox * ox + oz * oz);
+    if (d > verb_reach(c.verb)) return -1;
+    const float cosang = d > 0.01f ? (ox * dx + oz * dz) / d : 1;
+    if (cosang < 0.25f && d > 0.9f) return -1;  // behind or beside (unless touching)
+    float s = d * (1.7f - cosang);
+    if (c.verb == Verb::Attack) s += 0.6f;  // talking or lifting beats a nearby enemy
+    return s;
+}
+
+// Link's state (gLinkState among gLinkStates): 0 move, ... 6 scene; -1 not known.
+int link_state(const Peek& peek) {
+    const uint32_t cur = peek(kLinkState), tab = peek(kLinkStates);
+    if (!in_ram(cur) || !in_ram(tab)) return -1;
+    for (uint32_t i = 0; i < 7; i++)
+        if (peek(tab + 4 * i) == cur) return int(i);
+    return -1;
+}
+
+// Link holds something over his head (a pot, a rock, the Boss Key).
+bool carrying(const Peek& peek) {
+    const uint32_t pl = peek(kPlayerLink);
+    return (pl >> 24) == 0x02 && peek(pl + 0x3C) != 0xFFFFFFFFu;
+}
+}  // namespace
+
+const char* verb_name(Verb v) {
+    static const char* const kNames[] = {"", "Speak", "Read", "Lift", "Open", "Grab", "Check", "Throw", "Attack", "Blow"};
+    return kNames[int(v)];
+}
+
+Verb map_verb(int type, uint32_t state) {
+    switch (type) {
+    case 31: case 35: return Verb::Read;               // signs
+    case kNumberSign: return Verb::Read;               // the number sign (it opens the drawing panel, mode 54)
+    case 2: case 3: case 14: case 53: return Verb::Lift;  // rock, pots, barrel (type 1 is grass: cut, not lifted)
+    case 10: return Verb::Open;                        // a treasure chest
+    case 6: return state == 1 ? Verb::Blow : Verb::None;   // a candle, burning
+    case 18: return state != 2 ? Verb::Blow : Verb::None;  // a windmill not yet set turning for good
+    default: return Verb::None;
+    }
+}
+
+bool project(const Peek& peek, uint32_t cam, float wx, float wy, float wz, float& sx, float& sy) {
+    if (!in_ram(cam)) return false;
+    const float t = std::tan(float(int16_t(half_at(peek, cam + 4))) * (6.2831853f / 65536.0f));
+    const float asp = q12(peek(cam + 8));
+    if (t <= 0.01f || asp <= 0.01f) return false;
+    const float d[3] = {wx - q12(peek(cam + 0x260)), wy - q12(peek(cam + 0x264)), wz - q12(peek(cam + 0x268))};
+    float v[3];
+    for (int j = 0; j < 3; j++) {
+        v[j] = 0;
+        for (int i = 0; i < 3; i++) v[j] += q12(peek(cam + 0x1C + 12 * uint32_t(i) + 4 * uint32_t(j))) * d[i];
+    }
+    if (v[2] > -0.05f) return false;  // behind the camera
+    // (the half width is 96 * aspect DS pixels: a wide aspect's picture runs past 0 and 256)
+    sx = 128.0f - 96.0f * v[0] / v[2] / t;
+    sy = (v[1] / v[2] / t + 1.0f) * (4096.0f / 42.0f);
+    return true;
+}
+
+Shown Chooser::frame(const Peek& peek, const mapobj::Typer& types, float stick_x, float stick_y, uint32_t cam) {
+    Shown out;
+    const float px = q12(peek(kPlayerPos)), py = q12(peek(kPlayerPos + 4)), pz = q12(peek(kPlayerPos + 8));
+    if (carrying(peek)) {  // "Throw" above Link
+        reset();
+        if (project(peek, cam, px, py + 2.1f, pz, out.x, out.y)) out.on = true, out.verb = Verb::Throw;
+        return out;
+    }
+    const int state = link_state(peek);
+    if (state != 0 && state != 3) {  // (moving or following: not with an item out, rolling, hurt)
+        reset();
+        return out;
+    }
+    // the way the player steers (the stick), else the way Link faces
+    float dx, dz;
+    if (const float m = std::sqrt(stick_x * stick_x + stick_y * stick_y); m > 0.3f) {
+        dx = stick_x / m, dz = stick_y / m;
+    } else {
+        const float f = float(half_at(peek, kPlayerAngle)) * (6.2831853f / 65536.0f);
+        dx = std::sin(f), dz = std::cos(f);
+    }
+    Cand best;
+    float best_s = 1e9f;
+    const auto consider = [&](const Cand& c) {
+        if (std::fabs(c.y - py) > 2.0f) return;  // (another floor)
+        float s = score(c, px, pz, dx, dz);
+        if (s < 0) return;
+        if (verb_ != Verb::None && ref_ == c.ref) s *= 0.7f;  // (the target held: no flicker between neighbours)
+        if (s < best_s) best_s = s, best = c;
+    };
+    // actors
+    if (const uint32_t am = peek(kActorManager); in_ram(am)) {
+        const uint32_t n = half_at(peek, am), tab = peek(am + 0x10);
+        for (uint32_t i = 0; in_ram(tab) && i < n && i < 512; i++) {
+            const uint32_t a = peek(tab + 4 * i);
+            if (!in_ram(a) || !byte_at(peek, a + 0x118) || !byte_at(peek, a + 0x11A) || peek(a + 0x88) == 0)
+                continue;  // (alive, visible, with a hit cylinder: not scenery or effects)
+            const uint32_t t = peek(a + 4);
+            if (skip_type(t)) continue;
+            Cand c;
+            c.ref = a, c.verb = actor_verb(t, peek(a + 0x12C), c.head);
+            if (c.verb == Verb::None) continue;
+            c.x = q12(peek(a + 0x48)), c.y = q12(peek(a + 0x4C)), c.z = q12(peek(a + 0x50));
+            consider(c);
+        }
+    }
+    // map objects
+    if (const uint32_t mgr = peek(mapobj::kObjManager); in_ram(mgr)) {
+        const uint32_t arr = peek(mgr + 0xC), n = peek(mgr + 0x10);
+        for (uint32_t i = 0; in_ram(arr) && i < n && i < 512; i++) {
+            const uint32_t o = peek(arr + 4 * i);
+            if (!in_ram(o)) continue;
+            const int mt = types.type(o, peek);
+            Cand c;
+            c.ref = o, c.map_type = mt, c.verb = map_verb(mt, peek(o + 8));
+            if (c.verb == Verb::None) continue;
+            c.x = q12(peek(o + 0x18)), c.y = q12(peek(o + 0x1C)), c.z = q12(peek(o + 0x20));
+            c.head = c.verb == Verb::Read ? 1.3f : c.verb == Verb::Open ? 1.1f : c.verb == Verb::Blow ? 1.9f : 0.9f;
+            consider(c);
+        }
+    }
+    frames_ = best.verb != Verb::None && best.ref == ref_ ? frames_ + 1 : 0;
+    verb_ = best.verb, ref_ = best.ref;
+    // the prompt: held two frames, never for an enemy (A attacks anyway)
+    if (best.verb != Verb::None && best.verb != Verb::Attack && frames_ >= 2 &&
+        project(peek, cam, best.x, best.y + best.head, best.z, out.x, out.y))
+        out.on = true, out.verb = best.verb, out.map_type = best.map_type;
+    return out;
+}
+
+}  // namespace ph::prompt

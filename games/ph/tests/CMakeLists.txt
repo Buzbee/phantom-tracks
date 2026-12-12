@@ -141,3 +141,18 @@ add_test(NAME boat COMMAND test_boat)
 add_executable(test_texfilter ${NTR_ENGINE_DIR}/tests/test_texfilter.cpp)
 target_link_libraries(test_texfilter PRIVATE ntr_texfilter)
 add_test(NAME texfilter COMMAND test_texfilter)
+
+# Faster sailing, the hurt rumble and the map closed in a conversation (frontend/src/ph_assist.hpp): a made-up memory.
+add_executable(test_assist test_assist.cpp)
+target_include_directories(test_assist PRIVATE ${NTR_GAME_DIR}/frontend/src)
+add_test(NAME assist COMMAND test_assist)
+
+# The free camera (frontend/src/ph_freecam.hpp): the camera found, the orbit round the look-at point, the easing.
+add_executable(test_freecam test_freecam.cpp)
+target_include_directories(test_freecam PRIVATE ${NTR_GAME_DIR}/frontend/src)
+add_test(NAME freecam COMMAND test_freecam)
+
+# The action prompt and map objects (frontend/src/ph_prompt.hpp, ph_mapobj.hpp): made-up map files and memory.
+add_executable(test_prompt test_prompt.cpp ${NTR_GAME_DIR}/frontend/src/ph_prompt.cpp ${NTR_GAME_DIR}/frontend/src/ph_mapobj.cpp)
+target_include_directories(test_prompt PRIVATE ${NTR_GAME_DIR}/frontend/src)
+add_test(NAME prompt COMMAND test_prompt)

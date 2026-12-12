@@ -156,7 +156,9 @@ Config load_config(const Program& program, const std::filesystem::path& dir) {
         std::string mod, addr, kind, repl, expect;
         ss >> mod >> addr >> kind >> repl;
         const Module* m = program.module_by_name(mod);
-        bool bad = !m || (kind != "replace" && kind != "before" && kind != "instead" && kind != "at") || repl.empty();
+        bool bad = !m ||
+                   (kind != "replace" && kind != "before" && kind != "instead" && kind != "at" && kind != "after") ||
+                   repl.empty();
         Hook hk{};
         if (!bad && ss >> expect) {  // optional "=<instruction word>": the hook applies only where the code is that
             bad = expect.size() < 2 || expect[0] != '=' || kind == "replace";
@@ -164,9 +166,9 @@ Config load_config(const Program& program, const std::filesystem::path& dir) {
         }
         if (bad)
             throw std::runtime_error("hooks.txt:" + std::to_string(lineno) +
-                                     ": expected '<module> <addr> replace|before|instead|at <c_function> [=<word>]'");
+                                     ": expected '<module> <addr> replace|before|instead|after|at <c_function> [=<word>]'");
         hk.module = m->id, hk.addr = uint32_t(std::stoul(addr, nullptr, 16)), hk.replacement = repl;
-        hk.before = kind == "before", hk.instead = kind == "instead", hk.at = kind == "at";
+        hk.before = kind == "before", hk.instead = kind == "instead", hk.at = kind == "at", hk.after = kind == "after";
         cfg.hooks.push_back(hk);
     }
     return cfg;

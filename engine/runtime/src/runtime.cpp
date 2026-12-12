@@ -1203,6 +1203,16 @@ uint32_t RuntimeImpl::peek32(uint32_t a) const {
     return v;
 }
 
+bool RuntimeImpl::poke32(uint32_t a, uint32_t v) {
+    if (a < 0x02000000u || a >= 0x02400000u) return false;
+    const size_t page = a >> 12;
+    if (page >= write_pages_.size() || !write_pages_[page]) return false;
+    std::memcpy(write_pages_[page] + (a & 0xFFCu), &v, 4);
+    return true;
+}
+
+bool RuntimeImpl::engine_a_on_top() const { return nds && nds->GPU.ScreenSwap; }
+
 // ---------------------------------------------------------------------------------------------------------------
 // Coprocessor
 
