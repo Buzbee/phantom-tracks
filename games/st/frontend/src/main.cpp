@@ -487,6 +487,7 @@ ntr::VideoSettings video_for(const Settings& s) {
     v.better_polygons = (s.fixes & 1) != 0;  // (seams between polygons in upscaled 3D)
     v.stable_textures = (s.fixes & 2) != 0;  // (textures the DS bends with the view, smeared)
     v.interpolate = s.frame_rate > 0;  // (all renderers: the 3D's matrices are blended before it is drawn)
+    v.display_rate = s.frame_rate >= 2;  // 120-240 Hz: a picture for each of the display's frames (GL renderers; render_between)
     return v;
 }
 
@@ -776,7 +777,7 @@ public:
         perf_cutscene_ = frame.gl_texture && frame.hud_absent > 20;  // (the HUD gone: a cutscene)
         if (gl_ && !s_.paused.load()) {
             const uint64_t draw_start = SDL_GetTicksNS();
-            draw(frame);  // (in the background the window may be gone)
+            present(frame, frame_x(), true);  // (in the background the window may be gone)
             perf_.swap = gl_->last_swap_ms();
             perf_.draw = std::max(0.0, double(SDL_GetTicksNS() - draw_start) / 1e6 - perf_.swap);
         }
@@ -1514,7 +1515,7 @@ private:
         }
         {  // The frame timing log's context: what draws, and whether a cutscene plays (perf_log.hpp).
             std::string r = !frame.gl_texture ? std::string("Software") : std::string(view.compute ? "Compute " : "OpenGL ") +
-                            std::to_string(frame.scale) + "x" + (frame.wide_extra ? " wide" : "") + (view.frame_rate > 0 || view.interp ? " 60fps-3D" : "");
+                            std::to_string(frame.scale) + "x" + (frame.wide_extra ? " wide" : "") + (display_hz_ > 0 ? " " + std::to_string(int(display_hz_)) + "fps-3D" : view.frame_rate > 0 || view.interp ? " 60fps-3D" : "");
             if (r != perf_renderer_ || perf_cutscene_ != perf_context_cutscene_) {
                 perf_renderer_ = r, perf_context_cutscene_ = perf_cutscene_;
                 ntr::perf::set_context(r, perf_cutscene_);
@@ -1547,14 +1548,21 @@ private:
         // While engine A changes screens every frame, each screen shows engine A's own (wide) picture from the frame
         // it was last there, kept by the presenter, and both screens are wide.
         const int extra = view.wide ? frame.wide_extra : 0;  // (0 until the renderer has made the change)
-        const bool moved = last_wide_layer_ >= 0 && frame.wide_layer != last_wide_layer_;
-        last_wide_layer_ = frame.wide_layer;
-        dual_run_ = moved ? std::min(dual_run_ + 1, 1000) : 0;
-        dual_still_ = moved ? 0 : std::min(dual_still_ + 1, 1000);
-        dual_3d_ = extra > 0 && frame.gl_texture && (dual_run_ >= 4 || (dual_3d_ && dual_still_ < 3));
+        // (Once per emulated frame: the pictures between frames at 120-240 Hz show the same screens.)
+        const bool moved = count_game_frame && last_wide_layer_ >= 0 && frame.wide_layer != last_wide_layer_;
+        if (count_game_frame) {
+            last_wide_layer_ = frame.wide_layer;
+            dual_run_ = moved ? std::min(dual_run_ + 1, 1000) : 0;
+            dual_still_ = moved ? 0 : std::min(dual_still_ + 1, 1000);
+            dual_3d_ = extra > 0 && frame.gl_texture && (dual_run_ >= 4 || (dual_3d_ && dual_still_ < 3));
+            // 3D at the display's rate (frame_rate 2..5) when the renderer took it (a GL renderer; the software one
+            // stays at 60 fps interpolation).
+            static constexpr double kDisplayHz[6] = {0, 0, 120, 144, 165, 240};
+            display_hz_ = rt_->video().display_rate ? kDisplayHz[std::clamp(view.frame_rate, 0, 5)] : 0;
+        }
         st::set_dual_screen_3d(dual_3d_);
         ffcc_join_screens = dual_3d_ ? 1 : 0;  // (closes the gap the game leaves between the two halves: third_party)
-        if (extra > 0 && frame.gl_texture && (moved || dual_3d_)) gl_->hold_wide(frame);
+        if (count_game_frame && extra > 0 && frame.gl_texture && (moved || dual_3d_)) gl_->hold_wide(frame);
         const auto layer_wide = [&](int layer) { return extra > 0 && (dual_3d_ || layer == frame.wide_layer); };
         const auto layer_held = [&](int layer) { return dual_3d_ && layer != frame.wide_layer; };
 
@@ -1836,9 +1844,12 @@ private:
         const int speed = s_.debug_speed.load() == 2 ? 4 : s_.debug_speed.load() == 1 ? 2 : 1;  // (developer: 2x, 4x)
         const auto period = std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(kFrameSeconds / speed));
         if (next_.time_since_epoch().count() == 0 || now - next_ > std::chrono::milliseconds(100)) next_ = now;
+        const auto frame_start = next_;
         next_ += period;
         const bool late = next_ <= now;
-        if (next_ > now) SDL_DelayPrecise(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(next_ - now).count()));
+        if (display_hz_ > 0 && speed == 1 && gl_ && have_last_ && !s_.paused.load()) present_between(frame_start, now);
+        const auto wake = clock::now();
+        if (next_ > wake) SDL_DelayPrecise(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(next_ - wake).count()));
         work_start_ = clock::now();
         // The frame timing log: this frame from the end of the last one's wait to the end of its own.
         if (perf_end_.time_since_epoch().count() != 0 && !s_.paused.load()) {
@@ -1855,6 +1866,48 @@ private:
             next_ = {}, perf_end_ = {};  // (the time paused is not a slow frame)
         }
     }
+
+    // How far into the emulated frame being shown it is now (0 to 1): the moment of a picture, for render_between().
+    double frame_x() const {
+        if (next_.time_since_epoch().count() == 0) return 0;
+        const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - next_).count();
+        return std::clamp(s / kFrameSeconds, 0.0, 1.0);
+    }
+
+    // Draws a picture of the frame `x` (0 to 1) of a frame after it began. At 120-240 Hz (VideoSettings::display_rate)
+    // every picture, the first of a frame too, has its 3D from render_between(), so the 3D is always the same time
+    // behind; otherwise the frame as it is.
+    void present(const ntr::Frame& frame, double x, bool game_frame) {
+        const unsigned tex = rt_ && !dual_3d_ && rt_->video().display_rate ? rt_->render_between(x) : 0;
+        if (!tex) {
+            draw(frame, game_frame);
+            return;
+        }
+        ntr::Frame between = frame;
+        between.gl_texture = tex;
+        draw(between, game_frame);
+    }
+
+    // 3D at 120-240 Hz: the pictures between this emulated frame and the next, while pace() waits. They are drawn on a
+    // clock of their own at the display's rate (144 and 165 are not multiples of the DS's rate, so a frame gets two
+    // or three); a moment that passed while the game ran is skipped. The swap does not wait for the display
+    // (gl_present.cpp: swap interval 0), so the clock is what paces them. Off and 60 never come here.
+    void present_between(std::chrono::steady_clock::time_point frame_start, std::chrono::steady_clock::time_point now) {
+        using clock = std::chrono::steady_clock;
+        const auto sub = std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(1.0 / display_hz_));
+        if (next_sub_ < frame_start || next_sub_ > next_ + sub) next_sub_ = frame_start + sub;
+        while (next_sub_ <= now) next_sub_ += sub;
+        while (next_sub_ + sub / 4 < next_ && !s_.quit.load()) {  // (not just before the next frame's own picture)
+            const auto t = clock::now();
+            if (next_sub_ > t) SDL_DelayPrecise(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(next_sub_ - t).count()));
+            const double x = std::chrono::duration<double>(next_sub_ - frame_start).count() / kFrameSeconds;
+            present(last_, std::clamp(x, 0.0, 1.0), false);
+            next_sub_ += sub;
+        }
+    }
+
+    double display_hz_ = 0;  // 3D at the display's rate: 120, 144, 165 or 240 pictures a second (0: off, or 60)
+    std::chrono::steady_clock::time_point next_sub_{};  // the next picture between frames (present_between)
 
     ntr::perf::Frame perf_;  // this frame's times so far (the frame timing log)
     double debug_total_ms_ = 0, debug_game_ms_ = 0;  // the last paced frame's times (the debug overlay)

@@ -261,6 +261,7 @@ final class GameMenu {
             chipsGrid(list, ScopedPrefs.FRAME_RATE_NAMES, frameRate, i -> {
                 prefs.edit().putInt("frame_rate", i).remove("interpolate").apply();
                 NativeInput.nativeSetFrameRate(i);
+                activity.preferDisplayRate(i);  // (120-240: the display's mode of that rate)
                 refresh();
             }, null, 3);
             final boolean wideAvailable = prefs.getBoolean("gpu", cfg.gpuDefault) && !NativeInput.nativeGpuFailed();

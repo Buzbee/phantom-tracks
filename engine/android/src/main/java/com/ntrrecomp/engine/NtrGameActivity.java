@@ -147,22 +147,30 @@ public class NtrGameActivity extends SDLActivity {
         runOnUiThread(this::applyOrientation);
     }
 
-    /** Ask for a display mode that is a whole multiple of 60 Hz while the game is on screen. The DS runs at ~60 fps;
-     *  on a 90 Hz panel (adaptive phones go there while the screen is touched) a 60 fps game judders. The highest
+    /** The display rate the 3D frame rate setting asks for: 120, 144, 165 or 240 Hz (frame_rate 2..5), else 0. */
+    static final int[] DISPLAY_HZ = {0, 0, 120, 144, 165, 240};
+
+    /** Ask for a display mode that suits the game while it is on screen. With the 3D frame rate at 120 to 240 (the
+     *  game draws a picture for each of the display's frames, render_between) the mode of that rate, else the fastest
+     *  one below it. Otherwise, and when no mode is fast enough, a whole multiple of 60 Hz: the DS runs at ~60 fps; on
+     *  a 90 Hz panel (adaptive phones go there while the screen is touched) a 60 fps game judders. The highest
      *  multiple of 60 is preferred (120 Hz: every frame shows for exactly two refreshes, and a frame that runs late
      *  waits only 8.3 ms, where a plain 60 Hz mode makes it wait a whole 16.7 ms); without one, the mode closest to
      *  60 Hz. Same resolution as the current mode; Android switches back when the game leaves the screen. */
-    private void prefer60Hz() {
+    void preferDisplayRate(int frameRate) {
         if (Build.VERSION.SDK_INT < 23) return;
+        final int want = DISPLAY_HZ[Math.max(0, Math.min(5, frameRate))];
         android.view.Display display = getWindowManager().getDefaultDisplay();
-        android.view.Display.Mode current = display.getMode(), best = null, closest = null;
+        android.view.Display.Mode current = display.getMode(), best = null, closest = null, fast = null;
         for (android.view.Display.Mode m : display.getSupportedModes()) {
             if (m.getPhysicalWidth() != current.getPhysicalWidth() || m.getPhysicalHeight() != current.getPhysicalHeight()) continue;
             float hz = m.getRefreshRate(), multiple = hz / 60f;
             boolean of60 = multiple >= 0.99f && Math.abs(multiple - Math.round(multiple)) < 0.01f;
             if (of60 && (best == null || hz > best.getRefreshRate())) best = m;
             if (closest == null || Math.abs(hz - 60f) < Math.abs(closest.getRefreshRate() - 60f)) closest = m;
+            if (want > 0 && hz > 100f && hz <= want + 1f && (fast == null || hz > fast.getRefreshRate())) fast = m;
         }
+        if (fast != null) best = fast;
         if (best == null) best = closest;
         if (best == null) return;
         WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -176,7 +184,7 @@ public class NtrGameActivity extends SDLActivity {
         setRequestedOrientation(portrait() ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                                            : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        prefer60Hz();
+        preferDisplayRate(ScopedPrefs.getFrameRate(getSharedPreferences(c.prefsName, MODE_PRIVATE)));
         if (Build.VERSION.SDK_INT >= 28) {
             getWindow().getAttributes().layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
