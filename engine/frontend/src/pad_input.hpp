@@ -113,5 +113,7 @@ extern std::string warp_armed_text;
 extern std::atomic<int> warp_arm_course_req;  // -1: none
 extern std::atomic<int> warp_arm_exit_req;    // -1: none
 extern std::atomic<bool> warp_cancel_req;
+extern std::atomic<bool> warp_now_req;        // set with warp_arm_*_req: go there at once (the phone's "Go now")
+extern std::atomic<bool> warp_now_supported;  // the game can (ntr::dev::Adapter::can_warp_now; set by the game)
 
 }  // namespace ntr::pad

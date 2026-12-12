@@ -3216,6 +3216,7 @@ int main(int argc, char** argv) {
             ms.dev.warps = ntr::dev::warp_labels(ntr::game::dev_tools()->warps());
             ms.dev.warp = dev_pick.warp, ms.dev.warp_room = dev_pick.warp_room, ms.dev.warp_entrance = dev_pick.warp_entrance;
             ms.dev.warp_armed = ntr::game::dev_tools()->warp_armed();
+            ms.dev.warp_now = ntr::game::dev_tools()->can_warp_now();
             ms.dev.flag_diff = ntr::game::dev_tools()->has_flag_diff();
             ms.dev.flag_changes = dev_pick.flag_changes;
             std::lock_guard<std::mutex> lock(shared.dev_menu_mutex);  // (for the game thread, which draws the menu)
@@ -3322,6 +3323,14 @@ int main(int argc, char** argv) {
             if (ntr::game::dev_tools()->warp(dev_pick.warp, dev_pick.warp_room, dev_pick.warp_entrance,
                                              ntr::dev::WarpMode::Armed, why))
                 menu.open = false;  // (back to the game: take any exit)
+            else
+                shared.say("Warp: " + why);
+        }
+        if (act == ntr::dev::Action::WarpNow) {  // (the game's own warp at once, as a door: st_warp.hpp's go)
+            std::string why;
+            if (ntr::game::dev_tools()->warp(dev_pick.warp, dev_pick.warp_room, dev_pick.warp_entrance,
+                                             ntr::dev::WarpMode::Now, why))
+                menu.open = false;
             else
                 shared.say("Warp: " + why);
         }
@@ -3922,8 +3931,13 @@ int main(int argc, char** argv) {
             if (ntr::pad::warp_cancel_req.exchange(false)) st::warp::disarm();
             if (const int wc = ntr::pad::warp_arm_course_req.exchange(-1); wc >= 0) {
                 const int we = std::max(0, ntr::pad::warp_arm_exit_req.exchange(-1));
-                st::warp::arm(wc, we >> 8, we & 0xFF);
+                // (the phone's "Go now": the game's own warp at once, when Link is in a scene; else armed)
+                if (ntr::pad::warp_now_req.exchange(false) && st::warp::current_course() >= 0)
+                    st::warp::go(wc, we >> 8, we & 0xFF);
+                else
+                    st::warp::arm(wc, we >> 8, we & 0xFF);
             }
+            ntr::pad::warp_now_supported.store(true);
             {
                 std::lock_guard<std::mutex> lock(ntr::pad::dev_data_mutex);
                 // The phone's story saves (dev/saves/): the list for its Dev page, and the one it asks to start on.

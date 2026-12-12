@@ -24,6 +24,22 @@ Addresses (overlay 1; each release's `functions.txt`):
 
 Upstream's USA rev 1 addresses (`hle_st_usa1.txt`: `020b6944` / `020b6778`) have no config here (there is no `bkie1`).
 
+| Upstream | Here | Notes |
+|---|---|---|
+| `st_goto` in `hle_st_adv_update` (`assist_st.c`): the immediate warp | `st::warp::go` / `go_now` (`st_warp.hpp`, `st_dev.cpp`), the hook `st_warp_adv_update`, the Dev menu's "Go now" (PC: the Warp row's chip; phone: the Dev page's chip) | The same call: the game's warp handler `func_ov000_02071000(mpWarpUnk1, EntranceInfo*, 7)` with the scene's `UnkStruct_WarpUnk1` (`data_027e09a4` +0x58), from a guest call (`ntr_call`, as `st_pad.cpp` calls the game). Hooked `before` the adventure update instead of after it (the recompiler has no "after" kind): the update then runs the actors (where a door calls the same handler) and finishes the frame as usual. Developer mode only. |
+
+| | adventure update `func_ov017_020bb660` | warp handler `func_ov000_02071000` |
+|---|---|---|
+| `bkie` (USA) | `020bb640` | `02070fe0` |
+| `bkip` (Europe rev 0) | `020bb660` | `02071000` |
+| `bkip1` (Europe rev 1) | `020bb6a0` | `02071034` |
+
+(From zeldaret/st's `config/{usa,eur,eur1}` symbols; the adventure update also by name in each `functions.txt`. Upstream's
+Rev 1 handler `02071014` is USA rev 1, which has no config here.)
+
+**Go now, not yet run in the game.** Per release: in a scene, Dev > Warp to > a scene > Go now; Link arrives there
+without a cutscene, on foot and on the train; Go now from the title screen says "not in a scene yet".
+
 **Not yet run in the game.** The unit test (`games/st/tests/test_warp.cpp`) covers the lookup and the rewrite; the
 hooks themselves need a play check per release: arm a warp, take a door, arrive; and `--warp` from a cold start (the
 warp must wait for the first exit Link takes, not fire on the title or the file select).
@@ -46,7 +62,6 @@ warp must wait for the first exit Link takes, not fire on the title or the file 
 
 | Upstream | What it does | Why not now | Phase |
 |---|---|---|---|
-| `st_goto` in `hle_st_adv_update` (ov017 `020bb640`; the door's warp handler ov000 `02070fe0`) | an immediate warp: calls the game's own warp handler with a built `EntranceInfo` | needs a call into recompiled code from a hook, and a live check of the handler's arguments; the armed warp covers testing | with the immediate warp for PH (ENGINE-PLAN F2b) |
 | the map view's exit (`g_st_map_exit_req`, `UnkStruct_0204a088` at `0204a068`) | leaves the map the way its own exit does | belongs with one-screen presentation | 4 |
 | `hle_st_zelda_step` (ov093 `0216b040`; rev 1 `0216b1c0`), `zelda_frame` | Phantom Zelda walked with the stick instead of a drawn path | gameplay change, needs her path record checked live in each release | 5 |
 | `st_choose_target`, `st_actor_verb`, `st_obj_verb`, `assist_st_prompt` (`SV_*` verbs) | the Action prompt: what the action button would do here (Speak, Read, Grab...) | the prompt's HUD is Phase 5; only its setting exists (Phase 0, PH only) | 5 |

@@ -196,4 +196,6 @@ public final class NativeInput {
     public static native String nativeWarpArmed();
     public static native void nativeWarpArm(int course, int exitIdx);
     public static native void nativeWarpCancel();
+    public static native void nativeWarpGo(int course, int exitIdx);
+    public static native boolean nativeWarpNowSupported();
 }

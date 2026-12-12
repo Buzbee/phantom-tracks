@@ -1,5 +1,5 @@
 // Spirit Tracks's developer warp (frontend/src/st_warp.cpp): the scene lookup over the whole scene table, the
-// EntranceInfo rewrite, and that nothing changes unless a warp is armed and Link is in a scene.
+// EntranceInfo rewrite, and that nothing changes unless a warp is armed and Link is in a scene; the Go now queue.
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -108,6 +108,23 @@ int main() {
     w::disarm();
     w::Entrance c{40, 1, 3, 0, 0xFF};
     CHECK(!w::armed() && !w::rewrite(c, true) && c.scene == 40);
+
+    // Go now: queued once, taken once (no cutscene), disarming an armed warp; dropped out of a scene.
+    CHECK(!w::go_pending());
+    w::Entrance g{1, 2, 3, 1, 5};
+    CHECK(!w::take_go(g) && g.scene == 1);
+    w::go(-1, 0, 0);
+    CHECK(!w::go_pending());
+    w::arm(19, 0, 0);
+    w::go(47, 3, 300);
+    CHECK(w::go_pending() && !w::armed());
+    CHECK(w::take_go(g) && g.scene == 47 && g.room == 3 && g.spawn == 255 && g.cutscene == 0 && g.cutscene_index == 0xFF);
+    CHECK(!w::go_pending() && !w::take_go(g));
+    w::go(41, 0, 0);
+    in_no_scene();
+    CHECK(!w::take_go(g) && !w::go_pending());
+    in_scene(41, 0);
+    CHECK(w::kGoTransition == 7);
 
     if (failures) return std::fprintf(stderr, "%d failure(s)\n", failures), 1;
     std::printf("st warp: ok\n");

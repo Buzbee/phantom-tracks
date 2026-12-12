@@ -92,4 +92,6 @@ std::string warp_armed_text;
 std::atomic<int> warp_arm_course_req{-1};
 std::atomic<int> warp_arm_exit_req{-1};
 std::atomic<bool> warp_cancel_req{false};
+std::atomic<bool> warp_now_req{false};
+std::atomic<bool> warp_now_supported{false};
 }  // namespace ntr::pad

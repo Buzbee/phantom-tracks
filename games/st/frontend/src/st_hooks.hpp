@@ -32,6 +32,9 @@ struct Addresses {
     // PlayerSceneChange and PlayerSceneChange2 states (overlay 112: walked out of the scene, to the next).
     uint32_t player_demo[4];
     uint32_t player_scene_change[2];
+    // The developer warp's "Go now" (st_warp.hpp): the warp handler a door calls, func_ov000_02071000 (zeldaret/st
+    // config/<release>/arm9/overlays/ov000/symbols.txt).
+    uint32_t warp_handler;
 };
 
 // The same in every release (DTCM; zeldaret/st include/Unknown): pointers to the game's state, for the inspector.

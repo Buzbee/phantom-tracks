@@ -74,3 +74,6 @@ ov000 02070ad0 before st_dev_warp_request    # func_ov000_02070a9c
 # it (the EntranceInfo in r1 is rewritten). Nothing otherwise. UnkStruct_027e09a4's request and loader.
 ov001 020b6964 before st_warp_scene_request  # func_ov001_020b6924(const EntranceInfo*, bool)
 ov001 020b6798 before st_warp_scene_load     # func_ov001_020b6758(const EntranceInfo*, bool)
+# ...and its "Go now" (st_warp.hpp, LinkFarore's st_goto): a queued warp calls the door's warp handler
+# (func_ov000_02071000) at the start of the adventure update. Nothing otherwise.
+ov017 020bb6a0 before st_warp_adv_update     # UnkStruct_027e09a4::func_ov017_020bb660

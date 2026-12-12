@@ -497,8 +497,14 @@ final class GameMenu {
                 refresh();
             }, null);
             final boolean isArmed = armed != null && !armed.isEmpty();
-            chips(list, new String[] {isArmed ? "Cancel warp" : "Arm warp"}, -1, i -> {
-                if (isArmed) NativeInput.nativeWarpCancel();
+            // A game that can warp at once (Spirit Tracks): "Go now" starts the game's own warp there.
+            final boolean canGo = NativeInput.nativeWarpNowSupported();
+            final String armLabel = isArmed ? "Cancel warp" : "Arm warp";
+            chips(list, canGo ? new String[] {armLabel, "Go now"} : new String[] {armLabel}, -1, i -> {
+                if (i == 1) {
+                    NativeInput.nativeWarpGo(devWarpCourse, devWarpMap << 8);
+                    close();
+                } else if (isArmed) NativeInput.nativeWarpCancel();
                 else {
                     NativeInput.nativeWarpArm(devWarpCourse, devWarpMap << 8);
                     close();

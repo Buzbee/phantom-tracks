@@ -407,4 +407,16 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeWarpCancel)(JNI
     ntr::pad::warp_cancel_req.store(true);
 }
 
+// "Go now": the game's own warp at once (a game whose adapter can, nativeWarpNowSupported). The flag is stored before
+// the course, which the game thread takes first.
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeWarpGo)(JNIEnv*, jclass, jint course, jint exitIdx) {
+    ntr::pad::warp_now_req.store(true);
+    ntr::pad::warp_arm_exit_req.store(int(exitIdx));
+    ntr::pad::warp_arm_course_req.store(int(course));
+}
+
+extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeWarpNowSupported)(JNIEnv*, jclass) {
+    return ntr::pad::warp_now_supported.load() ? JNI_TRUE : JNI_FALSE;
+}
+
 #endif

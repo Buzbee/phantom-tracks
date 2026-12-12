@@ -15,6 +15,7 @@
 #include <array>
 #include <atomic>
 #include <cstdio>
+#include <cstring>
 #include <mutex>
 
 #include "ntr/recomp.h"
@@ -185,16 +186,25 @@ public:
     // The warps: every scene (st_scenes.cpp), index = scene.
     std::span<const ntr::dev::WarpEntry> warps() const override { return warps_; }
     int find_warp(const std::string& text) const override { return warp::parse_course(text); }
-    bool warp(int index, int room, int entrance, ntr::dev::WarpMode, std::string& why_not) override {
+    bool warp(int index, int room, int entrance, ntr::dev::WarpMode mode, std::string& why_not) override {
         if (index < 0 || index >= int(warps_.size())) {
             why_not = "no such scene";
             return false;
+        }
+        if (mode == ntr::dev::WarpMode::Now) {
+            if (warp::current_course() < 0) {
+                why_not = "not in a scene yet";
+                return false;
+            }
+            warp::go(warps_[size_t(index)].scene, room, entrance);  // (the next adventure update)
+            return true;
         }
         warp::arm(warps_[size_t(index)].scene, room, entrance);  // (armed: the next scene change)
         return true;
     }
     void cancel_warp() override { warp::disarm(); }
     bool warp_armed() const override { return warp::armed(); }
+    bool can_warp_now() const override { return true; }
 
     bool has_flag_diff() const override { return true; }
 
@@ -303,11 +313,44 @@ bool take(NtrCpu* c, uint32_t entrance, bool load) {
     return true;
 }
 
+// Go now (LinkFarore's st_goto, PH-PC-Recomp runtime/src/assist_st.c): as a door does, the game's warp handler
+// func_ov000_02071000(UnkStruct_WarpUnk1* warp, const EntranceInfo* next, transition 7), with the scene's warp record
+// (data_027e09a4 -> UnkStruct_027e09a4 +0x58 mpWarpUnk1). The EntranceInfo is built on the guest stack below the
+// hook's sp; the registers are put back after the call, so the adventure update then runs as it would have.
+bool go_now(NtrCpu* c, uint32_t handler) {
+    if (!handler) return false;
+    const uint32_t obj = ntr_rd32(c, st::kSceneState);
+    const uint32_t warp = st::in_ram(obj) ? ntr_rd32(c, obj + 0x58u) : 0;
+    if (!st::in_ram(warp)) return false;  // (checked before the queue is taken: a go waits for a scene's update)
+    Entrance e;
+    if (!take_go(e)) return false;
+    uint32_t saved[16];
+    std::memcpy(saved, c->r, sizeof saved);
+    const uint32_t sp = (saved[13] - 0x100u) & ~7u, entrance = sp + 0x40u;
+    for (uint32_t i = 0; i < 0x14u; i += 4) ntr_wr32(c, entrance + i, 0);
+    ntr_wr32(c, entrance, uint32_t(e.scene));
+    ntr_wr8(c, entrance + 0x0Au, e.room);
+    ntr_wr8(c, entrance + 0x0Bu, e.spawn);
+    ntr_wr8(c, entrance + 0x0Cu, e.cutscene);
+    ntr_wr8(c, entrance + 0x0Eu, e.cutscene_index);
+    std::fprintf(stderr, "warp: go: scene %d %s room %d spawn %d (handler %08X, warp record %08X)\n", int(e.scene),
+                 st::scene_name(e.scene), int(e.room), int(e.spawn), unsigned(handler), unsigned(warp));
+    c->r[13] = sp, c->r[0] = warp, c->r[1] = entrance, c->r[2] = kGoTransition;
+    ntr_call(c, handler);
+    std::memcpy(c->r, saved, sizeof saved);
+    return true;
+}
+
 }  // namespace st::warp
 
 // Hooks (hooks.txt, before the game's function; r1 = const EntranceInfo* next). They do nothing unless a warp is armed.
 extern "C" void st_warp_scene_request(NtrCpu* c) { st::warp::take(c, c->r[1], false); }
 extern "C" void st_warp_scene_load(NtrCpu* c) { st::warp::take(c, c->r[1], true); }
+// Hook (hooks.txt, before UnkStruct_027e09a4::func_ov017_020bb660, the adventure update, once a game frame while
+// playing): a queued go now (st_warp.hpp). Nothing otherwise.
+extern "C" void st_warp_adv_update(NtrCpu* c) {
+    if (st::warp::go_pending()) st::warp::go_now(c, st::addresses().warp_handler);
+}
 
 namespace ntr::game {
 
