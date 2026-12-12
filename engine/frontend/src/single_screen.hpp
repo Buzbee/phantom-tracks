@@ -20,6 +20,7 @@ namespace ntr {
 enum class SingleScene {
     Field,     // the 3D on the touch screen (land, sea, dungeons): it fills the picture, wide; the top screen a minimap
     Map,       // the 3D on the top screen, the touch screen 2D (a map to draw on): the map at full height, the 3D beside
+    Panels,    // no game being played (title, file select) or menus: both screens side by side, the touch screen right
     Touch,     // a vehicle with its own touch controls (Spirit Tracks' train): the Touch layout, unchanged
 };
 
@@ -34,17 +35,18 @@ struct SingleFrame {
 
 inline SingleScene single_scene(const SingleFrame& f) {
     if (f.vehicle || f.dual_3d) return SingleScene::Touch;
-    if (f.playing == 0) return SingleScene::Touch;  // (menus: the touch screen for now)
+    if (f.playing == 0) return SingleScene::Panels;
     if (f.wide_layer == 1) return SingleScene::Field;
     // (3D on the top screen while playing: the touch screen holds a map. Not known to be playing: the title's 3D
     // is on top too, so it is shown as panels.)
-    return f.playing == 1 ? SingleScene::Map : SingleScene::Touch;
+    return f.playing == 1 ? SingleScene::Map : SingleScene::Panels;
 }
 
 inline const char* single_scene_name(SingleScene s) {
     switch (s) {
         case SingleScene::Field: return "field";
         case SingleScene::Map: return "map";
+        case SingleScene::Panels: return "panels";
         case SingleScene::Touch: return "touch";
     }
     return "?";
@@ -101,6 +103,20 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
             const float tw = top_w * cs, th = 192.0f * cs;
             v.top = {mw + (col - tw) / 2, (win_h - th) / 2, tw, th};
             s.picture = {0, 0, win_w, win_h};
+            s.framed = true;
+            break;
+        }
+        case SingleScene::Panels: {
+            // The other screen on the left, the touch screen on the right, each as large as fits, a small gap between.
+            const float gap = win_h * 0.03f;
+            const float sc = std::max(0.0f, std::min((win_w - 3 * gap) / (top_w + touch_w), (win_h - 2 * gap) / 192.0f));
+            const float h = 192.0f * sc, lw = top_w * sc, rw = touch_w * sc;
+            const float x = (win_w - lw - rw - gap) / 2, y = (win_h - h) / 2;
+            Views& v = s.views;
+            v.top_shown = v.bottom_shown = true;
+            v.top = {x, y, lw, h};
+            v.bottom = {x + lw + gap, y, rw, h};
+            s.picture = {x, y, lw + gap + rw, h};
             s.framed = true;
             break;
         }

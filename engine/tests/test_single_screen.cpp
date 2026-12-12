@@ -33,12 +33,14 @@ static void test_scenes() {
     f.wide_layer = 0;
     CHECK(single_scene(f) == SingleScene::Map);
     f.playing = 0;
-    CHECK(single_scene(f) == SingleScene::Touch);
+    CHECK(single_scene(f) == SingleScene::Panels);
+    f.wide_layer = 1;
+    CHECK(single_scene(f) == SingleScene::Panels);  // (the file select: 2D, whichever screen engine A is on)
     // Not known: the screens decide (3D on the touch screen is the field; on top it may be the title).
     f.playing = -1, f.wide_layer = 1;
     CHECK(single_scene(f) == SingleScene::Field);
     f.wide_layer = 0;
-    CHECK(single_scene(f) == SingleScene::Touch);
+    CHECK(single_scene(f) == SingleScene::Panels);
     // A vehicle's own touch controls win.
     f.vehicle = true;
     CHECK(single_scene(f) == SingleScene::Touch);
@@ -96,6 +98,23 @@ static void test_map() {
     CHECK(close_to(q.views.bottom.w, 768) && q.views.top.w > 0 && inside(q.views.top, 1024, 768));
 }
 
+static void test_panels() {
+    const float W = 1920, H = 1080;
+    const SingleViews s = compute_single_views(W, H, SingleScene::Panels, 0, 1);
+    // Both 4:3, the same height, side by side, the touch screen on the right, centred, in the window.
+    CHECK(s.views.top_shown && s.views.bottom_shown);
+    CHECK(close_to(s.views.top.h, s.views.bottom.h) && close_to(s.views.top.w, s.views.bottom.w));
+    CHECK(s.views.bottom.x > s.views.top.x + s.views.top.w);
+    CHECK(inside(s.views.top, W, H) && inside(s.views.bottom, W, H));
+    CHECK(close_to(s.views.top.x, W - (s.views.bottom.x + s.views.bottom.w)));
+    int x = 0, y = 0;
+    to_ds(s.views.bottom, 0, s.views.bottom.x + 0.5f, s.views.bottom.y + 0.5f, x, y);
+    CHECK(x == 0 && y == 0);
+    // Wide 3D on top (the title's sky): the left pane is wider.
+    const SingleViews t = compute_single_views(W, H, SingleScene::Panels, k169, 0);
+    CHECK(t.views.top.w > t.views.bottom.w && inside(t.views.top, W, H) && inside(t.views.bottom, W, H));
+}
+
 static void test_layout_single_is_touch() {
     // Code that asks compute_views for Layout::Single gets the touch screen (the Field's main view).
     const Views a = compute_views(1280, 720, Layout::Single, false, k169, 1);
@@ -110,6 +129,7 @@ int main() {
     test_scenes();
     test_field();
     test_map();
+    test_panels();
     test_layout_single_is_touch();
     if (failures) {
         std::fprintf(stderr, "test_single_screen: %d failure(s)\n", failures);
