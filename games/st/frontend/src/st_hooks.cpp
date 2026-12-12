@@ -81,6 +81,8 @@ extern "C" int st_load_mtx44(NtrCpu* c) {
 // square) and the "done" bits are set, so the planes take in the whole wide picture; back in 4:3, the DS's 3/4. The
 // table and the bits are found in the function's literal pool (+0x1C8, +0x1CC; the same function in every release).
 extern "C" void st_dev_warp_request(NtrCpu* c);  // (st_dev.cpp)
+extern "C" void st_warp_scene_request(NtrCpu* c);  // (st_warp.cpp)
+extern "C" void st_warp_scene_load(NtrCpu* c);
 
 extern "C" void st_camera_planes(NtrCpu* c) {
     const uint32_t fn = A->camera_planes;
@@ -308,6 +310,8 @@ void* find_hook(const char* name) {
         {"st_pad_keys_left", reinterpret_cast<void*>(&st_pad_keys_left)},
         {"st_train_speed", reinterpret_cast<void*>(&st_train_speed)},
         {"st_dev_warp_request", reinterpret_cast<void*>(&st_dev_warp_request)},
+        {"st_warp_scene_request", reinterpret_cast<void*>(&st_warp_scene_request)},
+        {"st_warp_scene_load", reinterpret_cast<void*>(&st_warp_scene_load)},
         {"ntr_nitro_save_context", reinterpret_cast<void*>(&ntr_nitro_save_context)},
         {"ntr_nitro_load_context", reinterpret_cast<void*>(&ntr_nitro_load_context)},
         {"ntr_nitro_init_context", reinterpret_cast<void*>(&ntr_nitro_init_context)},

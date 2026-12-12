@@ -130,3 +130,9 @@ add_executable(test_boat test_boat.cpp ${NTR_GAME_DIR}/frontend/src/ph_boat.cpp 
                          ${NTR_ENGINE_DIR}/frontend/src/vehicle_input.cpp)
 target_include_directories(test_boat PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME boat COMMAND test_boat)
+
+# The 3D texture filters (third_party/texfilter): sizes, the RGB6A5 range, on / off transparency, the soft
+# see-through fallback.
+add_executable(test_texfilter ${NTR_ENGINE_DIR}/tests/test_texfilter.cpp)
+target_link_libraries(test_texfilter PRIVATE ntr_texfilter)
+add_test(NAME texfilter COMMAND test_texfilter)

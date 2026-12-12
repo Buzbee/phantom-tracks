@@ -93,3 +93,8 @@ ov063 0215e860 before st_duet_judge
 # Developer inspector (st_dev.cpp, --dev only): logs the scene changes the game asks for (scene, room, spawn), read
 # only. func_ov000_02070a9c(EntranceInfo*): the request a door or exit makes (plan G1: its argument, live).
 ov000 02070a7c before st_dev_warp_request    # func_ov000_02070a9c
+
+# Developer warp (st_warp.cpp; --dev's Warp rows or --warp): while a warp is armed, the next scene change goes to
+# it (the EntranceInfo in r1 is rewritten). Nothing otherwise. UnkStruct_027e09a4's request and loader.
+ov001 020b6904 before st_warp_scene_request  # func_ov001_020b6924(const EntranceInfo*, bool)
+ov001 020b6738 before st_warp_scene_load     # func_ov001_020b6758(const EntranceInfo*, bool)

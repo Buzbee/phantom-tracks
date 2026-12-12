@@ -167,11 +167,39 @@ extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeComputeFail
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetTextures)(JNIEnv*, jclass, jint mode) {
-    ntr::pad::textures.store(int(mode));
+    ntr::pad::textures.store(std::clamp(int(mode), 0, 7));
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetInterpolate)(JNIEnv*, jclass, jboolean on) {
-    ntr::pad::interpolate.store(on ? 1 : 0);
+    const int v = on != JNI_FALSE ? 1 : 0;
+    ntr::pad::interpolate.store(v);
+    ntr::pad::frame_rate.store(v);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFrameRate)(JNIEnv*, jclass, jint rateIndex) {
+    const int idx = std::clamp(int(rateIndex), 0, 5);
+    ntr::pad::frame_rate.store(idx);
+    ntr::pad::interpolate.store(idx > 0 ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSailSpeed)(JNIEnv*, jclass, jint speed) {
+    ntr::pad::sail_speed.store(std::clamp(int(speed), 0, 2));
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSeaCamInvert)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::sea_cam_invert.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFreeCam)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::free_cam.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetRumble)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::rumble.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetActionPrompt)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::action_prompt.store(on != JNI_FALSE ? 1 : 0);
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetWide)(JNIEnv*, jclass, jint mode) {

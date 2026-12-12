@@ -61,6 +61,8 @@ if(NOT ANDROID)  # (the phone build takes the game's C from a PC build: no recom
 elseif(${NTR_GAME_PREFIX_UPPER}_SHELL)  # (the shell APK recompiles on the phone)
   add_subdirectory(${NTR_ENGINE_DIR}/recompiler recompiler)
 endif()
+# (the 3D texture filters: always, so test_texfilter builds without the game)
+add_subdirectory(${NTR_ENGINE_DIR}/third_party/texfilter texfilter)
 if(FFCC_BUILD_GAME)
   add_subdirectory(${NTR_ENGINE_DIR}/third_party third_party)
   add_subdirectory(${NTR_ENGINE_DIR}/runtime runtime)

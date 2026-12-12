@@ -17,9 +17,9 @@
 //
 //   PhantomHourglass.exe <rom.nds> [--save-file F] [--data-dir D] [--input-script S] [--exit-after-frames N]
 //                        [--fullscreen] [--unpaced] [--module M] [--read-only-save] [--renderer software|gpu|compute]
-//                        [--scale 2|4|6|8] [--continue] [--wide] [--wide21] [--wide1610] [--textures pixels|smooth|sharp|xbr]
+//                        [--scale 2|4|6|8] [--continue] [--wide] [--wide21] [--wide1610] [--textures off|smooth|xbr2|xbr3|xbr4|hq2|hq3|hq4]
 //                        [--fixes 0-3] [--language auto|en|fr|de|it|es] [--hd-text] [--setup] [--no-launcher]
-//                        [--pad-mode auto|controller|touch] [--interpolate] [--fps-probe] [--gx-probe] [--gx-check] [--gx-dump-at-frame N]
+//                        [--pad-mode auto|controller|touch] [--interpolate] [--frame-rate off|60|120|144|165|240] [--fps-probe] [--gx-probe] [--gx-check] [--gx-dump-at-frame N]
 //                        [--dev] [--load-state FILE] [--warp COURSE [MAP [ENTRANCE]]] [--join-screens]
 // --dev (or dev=1 in settings.ini): the developer-only test state library on the menu's Dev category ("Jump to": the
 // *.state files in the data folder's teststates/, each labelled by a .txt beside it or its file name). Never shown
@@ -315,11 +315,17 @@ struct Settings {
     bool stick = false;   // the analog stick moves Link (a gamepad's left stick, the phone's on-screen stick)
     bool wide = false;    // widescreen, 16:9 (a test; GPU and Compute renderers)
     int wide_mode = 1;    // 1: 16:9, 2: 21:9, 3: 16:10
-    int textures = 0;     // the 3D's textures with the GPU renderer: 0 the DS's pixels, 1 smooth, 2 sharp, 3 xBR
+    int tex_filter = 0;   // 3D texture filter (GPU/Compute): 0 Off, 1 Smooth, 2..4 xBR 2x..4x, 5..7 HQ2x..4x
     int fixes = 0;        // 3D fixes, bits: 1 fewer seams (GPU renderer's better polygons), 2 stable textures (no warp)
     int language = kLangAuto;  // DS firmware language: -1 auto (system locale), 0-5 explicit DS code
     bool hd_text = false; // render OBJ dialogue text with an embedded vector TrueType font
-    bool interp = false;  // 3D at 60 fps: the game's 30 fps 3D blended (a test; one frame more latency)
+    int frame_rate = 0;   // 3D frame rate: 0 Off, 1 60, 2 120, 3 144, 4 165, 5 240
+    bool interp = false;  // 3D at 60 fps: the game's 30 fps 3D blended (synced with frame_rate > 0)
+    int sail_speed = 0;   // PH enhancement: Sailing speed (0 Normal, 1 1.5x, 2 2x)
+    bool sea_cam_invert = false;  // PH enhancement: invert sea camera rotation
+    bool free_cam = false;        // PH enhancement: free land camera
+    bool rumble = false;          // PH enhancement: controller rumble
+    bool action_prompt = false;   // PH enhancement: action prompt HUD
     bool subtitles = false; // mirror top screen dialogue text as a styled balloon on touch screen
     int pad_mode = 0;      // the Controls: 0 Auto, 1 Controller, 2 Touch (menu.hpp)
     int pointer_speed = 1;  // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
@@ -344,6 +350,10 @@ Settings load_settings(const fs::path& p) {
     Settings s;
     std::ifstream f(p);
     std::string line;
+    bool has_tex_filter = false, has_legacy_textures = false;
+    int legacy_textures = 0;
+    bool has_frame_rate = false, has_legacy_interp = false;
+    bool legacy_interp = false;
     while (std::getline(f, line)) {
         const auto eq = line.find('=');
         if (eq == std::string::npos) continue;
@@ -359,14 +369,31 @@ Settings load_settings(const fs::path& p) {
         else if (k == "stick") s.stick = v == "1";
         else if (k == "wide") s.wide = v == "1";
         else if (k == "wide_mode") s.wide_mode = std::clamp(std::atoi(v.c_str()), 1, 3);
-        else if (k == "textures") s.textures = std::clamp(std::atoi(v.c_str()), 0, 3);
+        else if (k == "tex_filter") {
+            s.tex_filter = std::clamp(std::atoi(v.c_str()), 0, 7);
+            has_tex_filter = true;
+        } else if (k == "textures") {
+            legacy_textures = std::clamp(std::atoi(v.c_str()), 0, 3);
+            has_legacy_textures = true;
+        }
         else if (k == "fixes") s.fixes = std::clamp(std::atoi(v.c_str()), 0, 3);
         else if (k == "language") {
             const int parsed = parse_language(v);
             if (parsed >= kLangAuto) s.language = parsed;
         }
         else if (k == "hd_text") s.hd_text = v == "1";
-        else if (k == "interpolate") s.interp = v == "1";
+        else if (k == "frame_rate") {
+            s.frame_rate = std::clamp(std::atoi(v.c_str()), 0, 5);
+            has_frame_rate = true;
+        } else if (k == "interpolate") {
+            legacy_interp = v == "1";
+            has_legacy_interp = true;
+        }
+        else if (k == "sail_speed") s.sail_speed = std::clamp(std::atoi(v.c_str()), 0, 2);
+        else if (k == "sea_cam_invert") s.sea_cam_invert = v == "1";
+        else if (k == "free_cam") s.free_cam = v == "1";
+        else if (k == "rumble") s.rumble = v == "1";
+        else if (k == "action_prompt") s.action_prompt = v == "1";
         else if (k == "perf_log") s.perf_log = v == "1";
         else if (k == "dev") s.dev = v == "1";
         else if (k == "join_screens") s.join_screens = v == "1";
@@ -394,6 +421,13 @@ Settings load_settings(const fs::path& p) {
             if (sc >= 0 && sc < 512) s.buttons.lid_key = sc;
         }
     }
+    if (!has_tex_filter && has_legacy_textures) {
+        s.tex_filter = legacy_textures == 1 ? 1 : legacy_textures == 2 ? 1 : legacy_textures == 3 ? 2 : 0;
+    }
+    if (!has_frame_rate && has_legacy_interp) {
+        s.frame_rate = legacy_interp ? 1 : 0;
+    }
+    s.interp = s.frame_rate > 0;
     if (std::find(std::begin(kScales), std::end(kScales), s.scale) == std::end(kScales)) s.scale = 4;
     return s;
 }
@@ -414,11 +448,16 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "stick=" << (s.stick ? 1 : 0) << "\n";
     f << "wide=" << (s.wide ? 1 : 0) << "\n";
     f << "wide_mode=" << s.wide_mode << "\n";
-    f << "textures=" << s.textures << "\n";
+    f << "tex_filter=" << s.tex_filter << "\n";
     f << "fixes=" << s.fixes << "\n";
     f << "language=" << language_name(s.language) << "\n";
     f << "hd_text=" << (s.hd_text ? 1 : 0) << "\n";
-    f << "interpolate=" << (s.interp ? 1 : 0) << "\n";
+    f << "frame_rate=" << s.frame_rate << "\n";
+    f << "sail_speed=" << s.sail_speed << "\n";
+    f << "sea_cam_invert=" << (s.sea_cam_invert ? 1 : 0) << "\n";
+    f << "free_cam=" << (s.free_cam ? 1 : 0) << "\n";
+    f << "rumble=" << (s.rumble ? 1 : 0) << "\n";
+    f << "action_prompt=" << (s.action_prompt ? 1 : 0) << "\n";
     f << "perf_log=" << (s.perf_log ? 1 : 0) << "\n";
     f << "subtitles=" << (s.subtitles ? 1 : 0) << "\n";
     f << "pad_play=" << (s.pad_play ? 1 : 0) << "\n";
@@ -457,12 +496,11 @@ ntr::VideoSettings video_for(const Settings& s) {
     v.hud_edges = v.wide_extra > 0;  // the HUD at the wide picture's edges (touches on it are mapped back: to_ds)
     v.hud_sides = v.hud_edges;       // (the rupee count with its icon, the menu bar with the Menu button)
     v.hud_profile.hearts_top_left = true;  // (the Menu button at the left)
-    v.texture_smoothing = s.textures == 1 ? ntr::TextureSmoothing::Smooth
-                          : s.textures == 2 ? ntr::TextureSmoothing::Sharp
-                          : s.textures == 3 ? ntr::TextureSmoothing::Xbr : ntr::TextureSmoothing::Off;
+    v.tex_filter = ntr::TextureFilter(std::clamp(s.tex_filter, 0, 7));  // (OpenGL only: apply_video)
     v.better_polygons = (s.fixes & 1) != 0;  // (seams between polygons in upscaled 3D)
     v.stable_textures = (s.fixes & 2) != 0;  // (textures the DS bends with the view, smeared)
-    v.interpolate = s.interp;  // (all renderers: the 3D's matrices are blended before it is drawn)
+    v.interpolate = s.frame_rate > 0;  // (all renderers: the 3D's matrices are blended before it is drawn)
+    v.display_rate = s.frame_rate >= 2;  // 120-240 Hz: a picture for each of the display's frames (GL renderers; render_between)
     return v;
 }
 
@@ -758,7 +796,7 @@ public:
         perf_cutscene_ = frame.gl_texture && frame.hud_absent > 20;  // (the HUD gone: a cutscene)
         if (gl_ && !s_.paused.load()) {
             const uint64_t draw_start = SDL_GetTicksNS();
-            draw(frame);  // (in the background the window may be gone)
+            present(frame, frame_x(), true);  // (in the background the window may be gone)
             perf_.swap = gl_->last_swap_ms();
             perf_.draw = std::max(0.0, double(SDL_GetTicksNS() - draw_start) / 1e6 - perf_.swap);
         }
@@ -1434,7 +1472,7 @@ private:
         }
         {  // The frame timing log's context: what draws, and whether a cutscene plays (perf_log.hpp).
             std::string r = !frame.gl_texture ? std::string("Software") : std::string(view.compute ? "Compute " : "OpenGL ") +
-                            std::to_string(frame.scale) + "x" + (frame.wide_extra ? " wide" : "") + (view.interp ? " 60fps-3D" : "");
+                            std::to_string(frame.scale) + "x" + (frame.wide_extra ? " wide" : "") + (display_hz_ > 0 ? " " + std::to_string(int(display_hz_)) + "fps-3D" : view.frame_rate > 0 || view.interp ? " 60fps-3D" : "");
             if (r != perf_renderer_ || perf_cutscene_ != perf_context_cutscene_) {
                 perf_renderer_ = r, perf_context_cutscene_ = perf_cutscene_;
                 ntr::perf::set_context(r, perf_cutscene_);
@@ -1469,16 +1507,23 @@ private:
         // (Spirit Tracks also sets ffcc_join_screens, a projection fix for the gap its tall split view leaves between
         // the screens; left off here until a recording shows Phantom Hourglass needs it.)
         const int extra = view.wide ? frame.wide_extra : 0;  // (0 until the renderer has made the change)
-        const bool moved = last_wide_layer_ >= 0 && frame.wide_layer != last_wide_layer_;
-        last_wide_layer_ = frame.wide_layer;
-        dual_run_ = moved ? std::min(dual_run_ + 1, 1000) : 0;
-        dual_still_ = moved ? 0 : std::min(dual_still_ + 1, 1000);
-        dual_3d_ = extra > 0 && frame.gl_texture && (dual_run_ >= 4 || (dual_3d_ && dual_still_ < 3));
+        // (Once per emulated frame: the pictures between frames at 120-240 Hz show the same screens.)
+        const bool moved = count_game_frame && last_wide_layer_ >= 0 && frame.wide_layer != last_wide_layer_;
+        if (count_game_frame) {
+            last_wide_layer_ = frame.wide_layer;
+            dual_run_ = moved ? std::min(dual_run_ + 1, 1000) : 0;
+            dual_still_ = moved ? 0 : std::min(dual_still_ + 1, 1000);
+            dual_3d_ = extra > 0 && frame.gl_texture && (dual_run_ >= 4 || (dual_3d_ && dual_still_ < 3));
+            // 3D at the display's rate (frame_rate 2..5) when the renderer took it (a GL renderer; the software one
+            // stays at 60 fps interpolation).
+            static constexpr double kDisplayHz[6] = {0, 0, 120, 144, 165, 240};
+            display_hz_ = rt_->video().display_rate ? kDisplayHz[std::clamp(view.frame_rate, 0, 5)] : 0;
+        }
         ph::set_dual_screen_3d(dual_3d_);
         // (Off by default: Spirit Tracks' fix for the gap its tall split view leaves between the screens. On with
         // --join-screens / join_screens=1 to see whether Phantom Hourglass's opening needs it.)
         ffcc_join_screens = dual_3d_ && s_.join_screens.load() ? 1 : 0;
-        if (extra > 0 && frame.gl_texture && (moved || dual_3d_)) gl_->hold_wide(frame);
+        if (count_game_frame && extra > 0 && frame.gl_texture && (moved || dual_3d_)) gl_->hold_wide(frame);
         const auto layer_wide = [&](int layer) { return extra > 0 && (dual_3d_ || layer == frame.wide_layer); };
         const auto layer_held = [&](int layer) { return dual_3d_ && layer != frame.wide_layer; };
 
@@ -1710,9 +1755,15 @@ private:
             ms.stick = view.stick;
             ms.wide = view.wide;
             ms.wide_mode = view.wide_mode;
-            ms.textures = view.textures;
+            ms.textures = view.tex_filter;
             ms.fixes = view.fixes;
-            ms.interp = view.interp;
+            ms.frame_rate = view.frame_rate;
+            ms.interp = view.frame_rate > 0 || view.interp;
+            ms.sail_speed = view.sail_speed;
+            ms.sea_cam_invert = view.sea_cam_invert;
+            ms.free_cam = view.free_cam;
+            ms.rumble = view.rumble;
+            ms.action_prompt = view.action_prompt;
             ms.compute = view.compute;
             ms.language = view.language;
             ms.europe = s_.europe;
@@ -1764,9 +1815,12 @@ private:
         const int speed = s_.debug_speed.load() == 2 ? 4 : s_.debug_speed.load() == 1 ? 2 : 1;  // (developer: 2x, 4x)
         const auto period = std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(kFrameSeconds / speed));
         if (next_.time_since_epoch().count() == 0 || now - next_ > std::chrono::milliseconds(100)) next_ = now;
+        const auto frame_start = next_;
         next_ += period;
         const bool late = next_ <= now;
-        if (next_ > now) SDL_DelayPrecise(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(next_ - now).count()));
+        if (display_hz_ > 0 && speed == 1 && gl_ && have_last_ && !s_.paused.load()) present_between(frame_start, now);
+        const auto wake = clock::now();
+        if (next_ > wake) SDL_DelayPrecise(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(next_ - wake).count()));
         work_start_ = clock::now();
         // The frame timing log: this frame from the end of the last one's wait to the end of its own.
         if (perf_end_.time_since_epoch().count() != 0 && !s_.paused.load()) {
@@ -1783,6 +1837,48 @@ private:
             next_ = {}, perf_end_ = {};  // (the time paused is not a slow frame)
         }
     }
+
+    // How far into the emulated frame being shown it is now (0 to 1): the moment of a picture, for render_between().
+    double frame_x() const {
+        if (next_.time_since_epoch().count() == 0) return 0;
+        const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - next_).count();
+        return std::clamp(s / kFrameSeconds, 0.0, 1.0);
+    }
+
+    // Draws a picture of the frame `x` (0 to 1) of a frame after it began. At 120-240 Hz (VideoSettings::display_rate)
+    // every picture, the first of a frame too, has its 3D from render_between(), so the 3D is always the same time
+    // behind; otherwise the frame as it is.
+    void present(const ntr::Frame& frame, double x, bool game_frame) {
+        const unsigned tex = rt_ && !dual_3d_ && rt_->video().display_rate ? rt_->render_between(x) : 0;
+        if (!tex) {
+            draw(frame, game_frame);
+            return;
+        }
+        ntr::Frame between = frame;
+        between.gl_texture = tex;
+        draw(between, game_frame);
+    }
+
+    // 3D at 120-240 Hz: the pictures between this emulated frame and the next, while pace() waits. They are drawn on a
+    // clock of their own at the display's rate (144 and 165 are not multiples of the DS's rate, so a frame gets two
+    // or three); a moment that passed while the game ran is skipped. The swap does not wait for the display
+    // (gl_present.cpp: swap interval 0), so the clock is what paces them. Off and 60 never come here.
+    void present_between(std::chrono::steady_clock::time_point frame_start, std::chrono::steady_clock::time_point now) {
+        using clock = std::chrono::steady_clock;
+        const auto sub = std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(1.0 / display_hz_));
+        if (next_sub_ < frame_start || next_sub_ > next_ + sub) next_sub_ = frame_start + sub;
+        while (next_sub_ <= now) next_sub_ += sub;
+        while (next_sub_ + sub / 4 < next_ && !s_.quit.load()) {  // (not just before the next frame's own picture)
+            const auto t = clock::now();
+            if (next_sub_ > t) SDL_DelayPrecise(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(next_sub_ - t).count()));
+            const double x = std::chrono::duration<double>(next_sub_ - frame_start).count() / kFrameSeconds;
+            present(last_, std::clamp(x, 0.0, 1.0), false);
+            next_sub_ += sub;
+        }
+    }
+
+    double display_hz_ = 0;  // 3D at the display's rate: 120, 144, 165 or 240 pictures a second (0: off, or 60)
+    std::chrono::steady_clock::time_point next_sub_{};  // the next picture between frames (present_between)
 
     ntr::perf::Frame perf_;  // this frame's times so far (the frame timing log)
     double debug_total_ms_ = 0, debug_game_ms_ = 0;  // the last paced frame's times (the debug overlay)
@@ -2502,7 +2598,6 @@ int run_launcher(const fs::path& data_dir, fs::path& rom_path, const fs::path& m
             v.migrate_line = std::to_string(n) + (n == 1 ? " state" : " states") +
                              " made with another ROM (for example a patched one): open one with it, save in the game";
         }
-        const bool gl = s.gpu && !s.compute;  // (texture filtering: the OpenGL renderer only)
         constexpr int kWideModes[] = {0, 3, 1, 2};  // the Widescreen row: 4:3 (off), 16:10, 16:9, 21:9
         int wide = 0;
         for (int i = 1; i < 4; i++)
@@ -2510,14 +2605,21 @@ int run_launcher(const fs::path& data_dir, fs::path& rom_path, const fs::path& m
         int res = 1;
         for (int i = 0; i < 4; i++)
             if (kScales[i] == s.scale) res = i;
+        const bool gl = s.gpu && !s.compute;  // (the OpenGL renderer)
         v.options = {
             {"Screen", {"Touch", "Top", "Both"}, int(s.layout), {true, true, true}},
             {"Renderer", {"Software", "GPU", "Compute"}, !s.gpu ? 0 : s.compute ? 2 : 1, {true, true, true}},
             {"Resolution", {"2x", "4x", "6x", "8x"}, res, {s.gpu, s.gpu, s.gpu, s.gpu}},
-            {"3D textures", {"Pixels", "Smooth", "Sharp", "xBR"}, gl ? s.textures : 0, {true, gl, gl, gl}},
+            // (texture filtering: the OpenGL renderer only; with Compute or Software no xBR / HQ choices are shown)
+            {gl ? "Texture filter" : "Texture filter (OpenGL)",
+             gl ? std::vector<std::string>{"Off", "Smooth", "xBR 2x", "xBR 3x", "xBR 4x", "HQ2x", "HQ3x", "HQ4x"}
+                : std::vector<std::string>{"Off", "Smooth"},
+             gl ? std::clamp(s.tex_filter, 0, 7) : 0,
+             gl ? std::vector<bool>(8, true) : std::vector<bool>{true, false}},
             {"Widescreen", {"4:3", "16:10", "16:9", "21:9"}, wide, {true, s.gpu, s.gpu, s.gpu}},
-            // 3D at 60 fps by blending the game's 30 fps 3D (a test: off until tried; one frame more latency).
-            {"3D frame rate (test)", {"30 fps", "60 fps"}, s.interp ? 1 : 0, {true, true}},
+            // 3D frame rate (Phase 0 placeholder: Off or 60..240).
+            {"3D frame rate", {"Off", "60", "120", "144", "165", "240"}, std::clamp(s.frame_rate, 0, 5),
+             {true, true, true, true, true, true}},
             {"Fullscreen", {"Off", "On"}, s.fullscreen ? 1 : 0, {true, true}},
             {"HD text", {"Off", "On"}, s.hd_text ? 1 : 0, {true, true}},
             // Developer option, for testing only (gameplay bugs may happen; not saved): no 60 fps limit, no sound.
@@ -2567,12 +2669,17 @@ int run_launcher(const fs::path& data_dir, fs::path& rom_path, const fs::path& m
                     case 0: s.layout = Layout(c); break;
                     case 1: s.gpu = c >= 1, s.compute = c == 2; break;
                     case 2: s.scale = kScales[c]; break;
-                    case 3: s.textures = c; break;
+                    case 3:
+                        if (c == 0 || (s.gpu && !s.compute)) s.tex_filter = std::clamp(c, 0, 7);
+                        break;
                     case 4:
                         s.wide = c != 0;
                         if (c) s.wide_mode = kWideModes[c];
                         break;
-                    case 5: s.interp = c == 1; break;
+                    case 5:
+                        s.frame_rate = std::clamp(c, 0, 5);
+                        s.interp = s.frame_rate > 0;
+                        break;
                     case 6: s.fullscreen = c == 1; break;
                     case 7: s.hd_text = c == 1; break;
                     case 8: ntr::pad::unpaced = c == 1; break;  // (not saved: the next start is paced)
@@ -2612,7 +2719,7 @@ int main(int argc, char** argv) {
     bool perf_log_arg = false;
     bool interpolate_arg = false, gx_probe_arg = false, gx_check_arg = false;
     uint64_t gx_dump_arg = 0;
-    std::string renderer_arg, textures_arg;
+    std::string renderer_arg, textures_arg, frame_rate_arg;
     int scale_arg = 0, fixes_arg = -1, language_arg = -2;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
@@ -2645,6 +2752,7 @@ int main(int argc, char** argv) {
         else if (a == "--wide1610") wide_arg = wide1610_arg = true;
         else if (a == "--fps-probe") fps_probe_arg = true;
         else if (a == "--interpolate") interpolate_arg = true;
+        else if (a == "--frame-rate" && has) frame_rate_arg = argv[++i];
         else if (a == "--perf-log") perf_log_arg = true;
         else if (a == "--gx-probe") gx_probe_arg = true;
         else if (a == "--gx-check") gx_check_arg = true;
@@ -2793,15 +2901,26 @@ int main(int argc, char** argv) {
     if (pad_mode_arg >= 0) settings.pad_mode = pad_mode_arg;
     if (wide21_arg) settings.wide_mode = 2;
     if (wide1610_arg) settings.wide_mode = 3;
-    if (textures_arg == "pixels") settings.textures = 0;
-    else if (textures_arg == "smooth") settings.textures = 1;
-    else if (textures_arg == "sharp") settings.textures = 2;
-    else if (textures_arg == "xbr") settings.textures = 3;
+    if (textures_arg == "pixels" || textures_arg == "off" || textures_arg == "0") settings.tex_filter = 0;
+    else if (textures_arg == "smooth" || textures_arg == "sharp" || textures_arg == "1") settings.tex_filter = 1;
+    else if (textures_arg == "xbr" || textures_arg == "xbr2" || textures_arg == "2") settings.tex_filter = 2;
+    else if (textures_arg == "xbr3" || textures_arg == "3") settings.tex_filter = 3;
+    else if (textures_arg == "xbr4" || textures_arg == "4") settings.tex_filter = 4;
+    else if (textures_arg == "hq2" || textures_arg == "5") settings.tex_filter = 5;
+    else if (textures_arg == "hq3" || textures_arg == "6") settings.tex_filter = 6;
+    else if (textures_arg == "hq4" || textures_arg == "7") settings.tex_filter = 7;
     if (fixes_arg >= 0 && fixes_arg <= 3) settings.fixes = fixes_arg;
     if (language_arg >= kLangAuto) settings.language = language_arg;
     if (hd_text_arg) settings.hd_text = true;
     if (join_screens_arg) settings.join_screens = true;
-    if (interpolate_arg) settings.interp = true;
+    if (interpolate_arg) settings.frame_rate = 1;
+    if (frame_rate_arg == "off" || frame_rate_arg == "0") settings.frame_rate = 0;
+    else if (frame_rate_arg == "60" || frame_rate_arg == "1") settings.frame_rate = 1;
+    else if (frame_rate_arg == "120" || frame_rate_arg == "2") settings.frame_rate = 2;
+    else if (frame_rate_arg == "144" || frame_rate_arg == "3") settings.frame_rate = 3;
+    else if (frame_rate_arg == "165" || frame_rate_arg == "4") settings.frame_rate = 4;
+    else if (frame_rate_arg == "240" || frame_rate_arg == "5") settings.frame_rate = 5;
+    settings.interp = settings.frame_rate > 0;
     // The frame timing log (perf_log.hpp): always the summaries in perf.txt; the developer option (or --perf-log)
     // also writes them to the log, with every slow frame and melonDS's render time.
     // (--perf-log is for this run only, not saved. On Android the launcher's switch passes it: settings.ini's is not used.)
@@ -3059,9 +3178,15 @@ int main(int argc, char** argv) {
         ms.stick = settings.stick;
         ms.wide = settings.wide;
         ms.wide_mode = settings.wide_mode;
-        ms.textures = settings.textures;
+        ms.textures = settings.tex_filter;
         ms.fixes = settings.fixes;
-        ms.interp = settings.interp;
+        ms.frame_rate = settings.frame_rate;
+        ms.interp = settings.frame_rate > 0 || settings.interp;
+        ms.sail_speed = settings.sail_speed;
+        ms.sea_cam_invert = settings.sea_cam_invert;
+        ms.free_cam = settings.free_cam;
+        ms.rumble = settings.rumble;
+        ms.action_prompt = settings.action_prompt;
         ms.compute = settings.compute;
         ms.language = settings.language;
         ms.europe = is_europe;
@@ -3116,8 +3241,8 @@ int main(int argc, char** argv) {
         const bool video = ms.gpu != settings.gpu || ms.compute != settings.compute || ms.scale != settings.scale ||
                            ms.wide != settings.wide || (ms.wide && ms.wide_mode != settings.wide_mode) ||
                            ((ms.layout == Layout::Both) != (settings.layout == Layout::Both) && (settings.wide || ms.wide)) ||
-                           ms.textures != settings.textures || ms.fixes != settings.fixes ||
-                           ms.interp != settings.interp;
+                           ms.textures != settings.tex_filter || ms.fixes != settings.fixes ||
+                           ms.frame_rate != settings.frame_rate || ms.interp != settings.interp;
         const bool lang_changed = ms.language != settings.language;
         if (r == ntr::MenuResult::Quit) request_quit();
         settings.layout = ms.layout, settings.gpu = ms.gpu, settings.scale = ms.scale;
@@ -3135,9 +3260,15 @@ int main(int argc, char** argv) {
         settings.item_hold = ms.item_hold;
         settings.wide = ms.wide;
         if (ms.wide) settings.wide_mode = ms.wide_mode;
-        settings.textures = ms.textures;
+        settings.tex_filter = std::clamp(ms.textures, 0, 7);
         settings.fixes = ms.fixes;
-        settings.interp = ms.interp;
+        settings.frame_rate = std::clamp(ms.frame_rate, 0, 5);
+        settings.interp = settings.frame_rate > 0;
+        settings.sail_speed = std::clamp(ms.sail_speed, 0, 2);
+        settings.sea_cam_invert = ms.sea_cam_invert;
+        settings.free_cam = ms.free_cam;
+        settings.rumble = ms.rumble;
+        settings.action_prompt = ms.action_prompt;
         settings.compute = ms.compute;
         settings.language = ms.language;
         ntr::pad::unpaced = ms.unpaced;  // (not saved: every start is paced again)
@@ -3855,12 +3986,35 @@ int main(int argc, char** argv) {
             if (settings.wide != on || (on && settings.wide_mode != mode))
                 settings.wide = on, settings.wide_mode = mode, changed = video = true;
         }
-        if (const int want = ntr::pad::textures.exchange(-1); want >= 0 && want <= 3 && want != settings.textures)
-            settings.textures = want, changed = video = true;
+        if (const int want = ntr::pad::textures.exchange(-1); want >= 0 && want <= 7 && want != settings.tex_filter)
+            settings.tex_filter = want, changed = video = true;
         if (const int want = ntr::pad::fixes.exchange(-1); want >= 0 && want <= 3 && want != settings.fixes)
             settings.fixes = want, changed = video = true;
-        if (const int want = ntr::pad::interpolate.exchange(-1); want >= 0 && (want != 0) != settings.interp)
-            settings.interp = want != 0, changed = video = true;
+        if (const int want = ntr::pad::frame_rate.exchange(-1); want >= 0 && want <= 5) {
+            ntr::pad::interpolate.exchange(-1);
+            if (want != settings.frame_rate || (want > 0) != settings.interp) {
+                settings.frame_rate = want;
+                settings.interp = want > 0;
+                changed = video = true;
+            }
+        } else if (const int want = ntr::pad::interpolate.exchange(-1); want >= 0) {
+            const int fr = want != 0 ? 1 : 0;
+            if (fr != settings.frame_rate || (want != 0) != settings.interp) {
+                settings.frame_rate = fr;
+                settings.interp = want != 0;
+                changed = video = true;
+            }
+        }
+        if (const int want = ntr::pad::sail_speed.exchange(-1); want >= 0 && want <= 2 && want != settings.sail_speed)
+            settings.sail_speed = want, changed = true;
+        if (const int want = ntr::pad::sea_cam_invert.exchange(-1); want >= 0 && (want != 0) != settings.sea_cam_invert)
+            settings.sea_cam_invert = want != 0, changed = true;
+        if (const int want = ntr::pad::free_cam.exchange(-1); want >= 0 && (want != 0) != settings.free_cam)
+            settings.free_cam = want != 0, changed = true;
+        if (const int want = ntr::pad::rumble.exchange(-1); want >= 0 && (want != 0) != settings.rumble)
+            settings.rumble = want != 0, changed = true;
+        if (const int want = ntr::pad::action_prompt.exchange(-1); want >= 0 && (want != 0) != settings.action_prompt)
+            settings.action_prompt = want != 0, changed = true;
         if (const int want = ntr::pad::compute.exchange(-1); want >= 0 && (want != 0) != settings.compute)
             settings.compute = want != 0, changed = video = true;
         ntr::pad::compute_failed = shared.compute_failed.load();

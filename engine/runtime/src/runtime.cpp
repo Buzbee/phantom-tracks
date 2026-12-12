@@ -1055,6 +1055,7 @@ int RuntimeImpl::run() {
         std::string error;
         const bool ok = load_state_now(error);
         if (!ok) log("state: not loaded: %s\n", error.c_str());
+        if (ok && gx_) gx_->reset();  // (3D interpolation: nothing from before the load is blended or put back)
         host.on_state_loaded(ok, error);
         fiber_switch(root_fiber_, fibers_[current_fiber_].fiber);  // the loaded state's first thread, or the same one
     }
@@ -1128,7 +1129,8 @@ void RuntimeImpl::apply_video(VideoSettings s) {
     s.wide_extra = std::clamp(s.wide_extra, 0, 512);
     melonDS::FfccWideExtra = s.wide_extra;
     melonDS::FfccStableUV = s.stable_textures;
-    melonDS::FfccSmoothTex = s.renderer == Renderer::OpenGL ? int(s.texture_smoothing) : 0;
+    // (a change empties the texture cache, which decodes and filters each texture again: GPU3D_Texcache.h's patch)
+    melonDS::FfccTexFilter = s.renderer == Renderer::OpenGL ? std::clamp(int(s.tex_filter), 0, 7) : 0;
     s.hud_scale = std::clamp(s.hud_scale, 50, 200);
     melonDS::FfccHudEdges = s.hud_edges && s.wide_extra;
     melonDS::FfccHudScale = s.hud_scale;

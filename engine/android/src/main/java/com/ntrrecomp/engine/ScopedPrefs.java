@@ -13,8 +13,38 @@ import java.util.List;
 final class ScopedPrefs {
     static final String SHARED_PREFS = "suite_shared_pad";
     static final String PREF_UPDATE_AUTO = "update_auto";
+    static final String[] TEX_FILTER_NAMES = {"Off", "Smooth", "xBR 2x", "xBR 3x", "xBR 4x", "HQ2x", "HQ3x", "HQ4x"};
+    static final String[] TEX_FILTER_ARGS = {"off", "smooth", "xbr2", "xbr3", "xbr4", "hq2", "hq3", "hq4"};
+    static final String[] FRAME_RATE_NAMES = {"Off", "60", "120", "144", "165", "240"};
+    static final String[] FRAME_RATE_ARGS = {"off", "60", "120", "144", "165", "240"};
 
     private ScopedPrefs() {}
+
+    static int getTexFilter(SharedPreferences p) {
+        if (p.contains("tex_filter")) return Math.max(0, Math.min(7, p.getInt("tex_filter", 0)));
+        if (p.contains("textures")) {
+            final int legacy = p.getInt("textures", 0);
+            return legacy == 1 ? 1 : legacy == 2 ? 1 : legacy == 3 ? 2 : 0;
+        }
+        return 0;
+    }
+
+    static int getFrameRate(SharedPreferences p) {
+        if (p.contains("frame_rate")) return Math.max(0, Math.min(5, p.getInt("frame_rate", 0)));
+        if (p.contains("interpolate")) return p.getBoolean("interpolate", false) ? 1 : 0;
+        return 0;
+    }
+
+    static void remove(Context ctx, GameRegistry registry, int scope, String key) {
+        if (scope <= 0) {
+            ctx.getSharedPreferences(SHARED_PREFS, Context.MODE_PRIVATE).edit().remove(key).apply();
+            for (GameConfig g : registry.games()) {
+                ctx.getSharedPreferences(g.prefsName, Context.MODE_PRIVATE).edit().remove(key).apply();
+            }
+            return;
+        }
+        prefsForScope(ctx, registry, scope).edit().remove(key).apply();
+    }
 
     static SharedPreferences prefsForScope(Context ctx, GameRegistry registry, int scope) {
         if (scope <= 0) return ctx.getSharedPreferences(SHARED_PREFS, Context.MODE_PRIVATE);
@@ -107,23 +137,27 @@ final class ScopedPrefs {
                 putBoolean(ctx, registry, 0, "gpu", gpuDefault);
                 putBoolean(ctx, registry, 0, "compute", true);
                 putInt(ctx, registry, 0, "scale", 2);
-                putInt(ctx, registry, 0, "textures", 0);
+                putInt(ctx, registry, 0, "tex_filter", 0);
+                remove(ctx, registry, 0, "textures");
                 putBoolean(ctx, registry, 0, "smooth", false);
                 putInt(ctx, registry, 0, "fixes", 0);
                 putBoolean(ctx, registry, 0, "wide", false);
                 putInt(ctx, registry, 0, "wide_mode", 1);
-                putBoolean(ctx, registry, 0, "interpolate", false);
+                putInt(ctx, registry, 0, "frame_rate", 0);
+                remove(ctx, registry, 0, "interpolate");
             } else {
                 final SharedPreferences.Editor e = prefsForScope(ctx, registry, scope).edit();
                 e.putBoolean("gpu", sh.getBoolean("gpu", gpuDefault));
                 e.putBoolean("compute", sh.getBoolean("compute", true));
                 e.putInt("scale", sh.getInt("scale", 2));
-                e.putInt("textures", sh.getInt("textures", 0));
+                e.putInt("tex_filter", getTexFilter(sh));
+                e.remove("textures");
                 e.putBoolean("smooth", sh.getBoolean("smooth", false));
                 e.putInt("fixes", sh.getInt("fixes", 0));
                 e.putBoolean("wide", sh.getBoolean("wide", false));
                 e.putInt("wide_mode", sh.getInt("wide_mode", 1));
-                e.putBoolean("interpolate", sh.getBoolean("interpolate", false));
+                e.putInt("frame_rate", getFrameRate(sh));
+                e.remove("interpolate");
                 e.apply();
             }
         } else if (category == 2) { // Controls
@@ -144,9 +178,24 @@ final class ScopedPrefs {
         } else if (category == 3) { // Game
             if (scope <= 0) {
                 putString(ctx, registry, 0, "language", "auto");
+                putInt(ctx, registry, 0, "sail_speed", 0);
+                putBoolean(ctx, registry, 0, "sea_cam_invert", false);
+                putBoolean(ctx, registry, 0, "free_cam", false);
+                putBoolean(ctx, registry, 0, "rumble", false);
+                putBoolean(ctx, registry, 0, "action_prompt", false);
             } else {
-                prefsForScope(ctx, registry, scope).edit()
-                        .putString("language", sh.getString("language", "auto")).apply();
+                final List<GameConfig> games = registry.games();
+                final int idx = Math.max(0, Math.min(games.size() - 1, scope - 1));
+                final SharedPreferences.Editor e = prefsForScope(ctx, registry, scope).edit();
+                e.putString("language", sh.getString("language", "auto"));
+                if (games.get(idx).boatControls) {
+                    e.putInt("sail_speed", sh.getInt("sail_speed", 0));
+                    e.putBoolean("sea_cam_invert", sh.getBoolean("sea_cam_invert", false));
+                    e.putBoolean("free_cam", sh.getBoolean("free_cam", false));
+                    e.putBoolean("rumble", sh.getBoolean("rumble", false));
+                    e.putBoolean("action_prompt", sh.getBoolean("action_prompt", false));
+                }
+                e.apply();
             }
         } else if (category == 4) { // Launcher
             sh.edit().putBoolean(UpdateCheck.PREF_ON, true).apply();
