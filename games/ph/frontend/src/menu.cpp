@@ -168,12 +168,13 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     // The ship with buttons, keys and the mouse (ph_boat.hpp): go / stop, the jump, the cannon at the sight, the chart and
     // the view; at sea only, on foot nothing changes.
     r[kShip] = {"Ship: controller controls", {"Off", "On"}, (s.boat & 1) ? 1 : 0, {true, true}, {}, {}};
-    r[kSailSpeed] = {"Sailing speed", {"Normal", "1.5x", "2x"}, std::clamp(s.sail_speed, 0, 2), {true, true, true}, {}, {}};
+    // (faster sailing and the action prompt: the USA release only, ph_assist.hpp, ph_prompt.hpp)
+    r[kSailSpeed] = {"Sailing speed", {"Normal", "1.5x", "2x"}, s.europe ? 0 : std::clamp(s.sail_speed, 0, 2),
+                     {true, !s.europe, !s.europe}, {}, {}};
     r[kSeaCam] = {"Sea camera", {"Normal", "Inverted"}, s.sea_cam_invert ? 1 : 0, {true, true}, {}, {}};
     // (the free camera: the USA release only, ph_freecam.hpp)
     r[kFreeCam] = {"Free camera", {"Off", "On"}, s.free_cam && !s.europe ? 1 : 0, {true, !s.europe}, {}, {}};
     r[kRumble] = {"Rumble", {"Off", "On"}, s.rumble ? 1 : 0, {true, true}, {}, {}};
-    // (the action prompt: the USA release only, ph_prompt.hpp)
     r[kActionPrompt] = {"Action prompt", {"Off", "On"}, s.action_prompt && !s.europe ? 1 : 0, {true, !s.europe}, {}, {}};
     // Button actions: Link's sword, roll and talk on the buttons (ph_actions.hpp); a patched ROM has its own.
     r[kPadPlay] = {"Button actions (sword, roll, talk)", {"Off", "On"}, s.pad_play && !s.rom_patched ? 1 : 0,

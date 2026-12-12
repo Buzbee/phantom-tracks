@@ -323,7 +323,8 @@ final class GameMenu {
             }, null);
             if (cfg.boatControls) {
                 section(list, "Enhancements");
-                list.addView(label("Sailing speed", "Ship speed multiplier while sailing."));
+                list.addView(label("Sailing speed", eur ? "USA release only: normal speed on this Europe ROM."
+                                                         : "Ship speed multiplier while sailing."));
                 final int sailSpeed = Math.max(0, Math.min(2, prefs.getInt("sail_speed", 0)));
                 chips(list, new String[] {"Normal", "1.5x", "2x"}, sailSpeed, i -> {
                     prefs.edit().putInt("sail_speed", i).apply();
