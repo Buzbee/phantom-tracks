@@ -652,7 +652,12 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
         // Graphics (1)
         {"Renderer", {"Software", "OpenGL", "Compute"}, ren_idx, {true, true, true}, Kind::Stepper, int(Category::Graphics), "", "renderer"},
         {"Resolution", {"2x", "4x", "6x", "8x"}, scale_idx, {gpu, gpu, gpu, gpu}, Kind::Stepper, int(Category::Graphics), "Internal 3D resolution", "scale"},
-        {"Texture filter", {"Off", "Smooth", "xBR 2x", "xBR 3x", "xBR 4x", "HQ2x", "HQ3x", "HQ4x"}, gpu ? tex_idx : 0, {true, gpu, gpu, gpu, gpu, gpu, gpu, gpu}, Kind::Stepper, int(Category::Graphics), "OpenGL and Compute renderers", "tex_filter"},
+        // (texture filtering: the OpenGL renderer only; with Compute or Software no xBR / HQ choices are shown)
+        {"Texture filter",
+         ren_idx == 1 ? std::vector<std::string>{"Off", "Smooth", "xBR 2x", "xBR 3x", "xBR 4x", "HQ2x", "HQ3x", "HQ4x"}
+                      : std::vector<std::string>{"Off", "Smooth"},
+         ren_idx == 1 ? tex_idx : 0, ren_idx == 1 ? std::vector<bool>(8, true) : std::vector<bool>{true, false},
+         Kind::Stepper, int(Category::Graphics), ren_idx == 1 ? "OpenGL renderer" : "OpenGL renderer only", "tex_filter"},
         {"Screen filter", {"Sharp pixels", "Smooth"}, is_on(get("smooth", "0")) ? 1 : 0, {}, Kind::Stepper, int(Category::Graphics), "", "smooth"},
         {"3D fixes", {"Off", "Fewer seams", "Stable textures", "Both"}, fixes, {}, Kind::Stepper, int(Category::Graphics), "Reduce polygon seams or texture warp", "fixes"},
         {"Widescreen", {"4:3", "16:10", "16:9", "21:9"}, wide_idx, {true, gpu, gpu, gpu}, Kind::Stepper, int(Category::Graphics), "", "wide"},

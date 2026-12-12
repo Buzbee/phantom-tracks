@@ -235,14 +235,20 @@ final class GameMenu {
                 NativeInput.nativeSetVideo(true, scales[i]);
                 refresh();
             }, new boolean[] {software, hardware, hardware});
-            list.addView(label("Texture filter", "Available on OpenGL and Compute renderers. Smooth blends texels; "
-                    + "xBR and HQ upscale pixel art 2x-4x."));
+            // (texture filtering: the OpenGL renderer only; with Compute or Software no xBR / HQ choices are shown,
+            // and the setting is kept for when OpenGL is chosen again)
             final int texFilter = ScopedPrefs.getTexFilter(prefs);
-            chipsGrid(list, ScopedPrefs.TEX_FILTER_NAMES, hardware ? texFilter : 0, i -> {
-                prefs.edit().putInt("tex_filter", i).remove("textures").apply();
-                NativeInput.nativeSetTextures(i);
-                refresh();
-            }, new boolean[] {true, hardware, hardware, hardware, hardware, hardware, hardware, hardware}, 4);
+            if (opengl) {
+                list.addView(label("Texture filter", "Smooth blends texels; xBR and HQ upscale pixel art 2x-4x."));
+                chipsGrid(list, ScopedPrefs.TEX_FILTER_NAMES, texFilter, i -> {
+                    prefs.edit().putInt("tex_filter", i).remove("textures").apply();
+                    NativeInput.nativeSetTextures(i);
+                    refresh();
+                }, new boolean[] {true, true, true, true, true, true, true, true}, 4);
+            } else {
+                list.addView(label("Texture filter", "Available with the OpenGL renderer."));
+                chipsGrid(list, new String[] {"Off", "Smooth"}, 0, i -> { }, new boolean[] {true, false}, 4);
+            }
             list.addView(label("3D fixes", "Seams: reduce polygon gaps in upscaled 3D. Warp: stabilize textures."));
             final int fixes = Math.max(0, Math.min(3, prefs.getInt("fixes", 0)));
             chips(list, new String[] {"Off", "Seams", "Warp", "Both"}, hardware ? fixes : (fixes & 2), i -> {

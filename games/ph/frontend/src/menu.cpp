@@ -116,10 +116,13 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
             if (s.gpu && kScales[i] == s.scale) chosen = i + 1;
         r[kResolution] = {"Resolution", {"1x", "2x", "4x", "6x", "8x"}, chosen, {!s.gpu, s.gpu, s.gpu, s.gpu, s.gpu}, {}, {}};
     }
-    const bool gpu = s.gpu;  // CPU/GPU texture filtering works on both OpenGL and Compute
-    r[kTextures] = {"Texture filter", {"Off", "Smooth", "xBR 2x", "xBR 3x", "xBR 4x", "HQ2x", "HQ3x", "HQ4x"},
-                    gpu ? std::clamp(s.textures, 0, 7) : 0,
-                    {true, gpu, gpu, gpu, gpu, gpu, gpu, gpu}, {}, {}};
+    // Texture filtering is the OpenGL renderer's. With Compute or Software the xBR and HQ choices are not shown and
+    // Smooth cannot be chosen; the setting itself is kept for when OpenGL is chosen again.
+    if (s.gpu && !s.compute)
+        r[kTextures] = {"Texture filter", {"Off", "Smooth", "xBR 2x", "xBR 3x", "xBR 4x", "HQ2x", "HQ3x", "HQ4x"},
+                        std::clamp(s.textures, 0, 7), std::vector<bool>(8, true), {}, {}};
+    else
+        r[kTextures] = {"Texture filter (OpenGL)", {"Off", "Smooth"}, 0, {true, false}, {}, {}};
     // (Seams: the GPU renderer's better polygons. Warp: textures the DS bends with the view, cut into a grid.)
     r[kFixes] = {"3D fixes", {"Off", "Seams", "Warp", "Both"}, s.gpu ? s.fixes : s.fixes & 2, {true, s.gpu, true, s.gpu}, {}, {}};
     // 3D frame rate (Phase 0: Off = 30 Hz as drawn; 60..240 currently map to 3D scene interpolation).
@@ -353,7 +356,7 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
             s.scale = kScales[choice - 1];
             break;
         case kTextures:
-            if (choice != 0 && !s.gpu) return MenuResult::None;
+            if (choice != 0 && (!s.gpu || s.compute)) return MenuResult::None;  // (the OpenGL renderer only)
             s.textures = std::clamp(choice, 0, 7);
             break;
         case kFixes:

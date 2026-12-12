@@ -608,11 +608,16 @@ final class LauncherLook {
             });
             final int tex = ScopedPrefs.getTexFilter(sp);
             final String[] texs = ScopedPrefs.TEX_FILTER_NAMES;
-            stepperRow(rows, "Texture filter", texs[tex], accent, () -> {
+            // (the OpenGL renderer only: with Compute or Software the row shows Off and no xBR / HQ choices; the
+            // setting is kept for when OpenGL is chosen again)
+            final boolean texOn = ren == 1;
+            stepperRow(rows, "Texture filter", texOn ? texs[tex] : "Off (OpenGL only)", accent, () -> {
+                if (!texOn) return;
                 ScopedPrefs.putInt(a, registry, settingsScope, "tex_filter", (tex + texs.length - 1) % texs.length);
                 ScopedPrefs.remove(a, registry, settingsScope, "textures");
                 host.onRefresh();
             }, () -> {
+                if (!texOn) return;
                 ScopedPrefs.putInt(a, registry, settingsScope, "tex_filter", (tex + 1) % texs.length);
                 ScopedPrefs.remove(a, registry, settingsScope, "textures");
                 host.onRefresh();

@@ -2551,13 +2551,17 @@ int run_launcher(const fs::path& data_dir, fs::path& rom_path, const fs::path& m
         int res = 1;
         for (int i = 0; i < 4; i++)
             if (kScales[i] == s.scale) res = i;
+        const bool gl = s.gpu && !s.compute;  // (the OpenGL renderer)
         v.options = {
             {"Screen", {"Touch", "Top", "Both"}, int(s.layout), {true, true, true}},
             {"Renderer", {"Software", "GPU", "Compute"}, !s.gpu ? 0 : s.compute ? 2 : 1, {true, true, true}},
             {"Resolution", {"2x", "4x", "6x", "8x"}, res, {s.gpu, s.gpu, s.gpu, s.gpu}},
-            {"Texture filter", {"Off", "Smooth", "xBR 2x", "xBR 3x", "xBR 4x", "HQ2x", "HQ3x", "HQ4x"},
-             s.gpu ? std::clamp(s.tex_filter, 0, 7) : 0,
-             {true, s.gpu, s.gpu, s.gpu, s.gpu, s.gpu, s.gpu, s.gpu}},
+            // (texture filtering: the OpenGL renderer only; with Compute or Software no xBR / HQ choices are shown)
+            {gl ? "Texture filter" : "Texture filter (OpenGL)",
+             gl ? std::vector<std::string>{"Off", "Smooth", "xBR 2x", "xBR 3x", "xBR 4x", "HQ2x", "HQ3x", "HQ4x"}
+                : std::vector<std::string>{"Off", "Smooth"},
+             gl ? std::clamp(s.tex_filter, 0, 7) : 0,
+             gl ? std::vector<bool>(8, true) : std::vector<bool>{true, false}},
             {"Widescreen", {"4:3", "16:10", "16:9", "21:9"}, wide, {true, s.gpu, s.gpu, s.gpu}},
             // 3D frame rate (Phase 0 placeholder: Off or 60..240).
             {"3D frame rate", {"Off", "60", "120", "144", "165", "240"}, std::clamp(s.frame_rate, 0, 5),
@@ -2611,7 +2615,9 @@ int run_launcher(const fs::path& data_dir, fs::path& rom_path, const fs::path& m
                     case 0: s.layout = Layout(c); break;
                     case 1: s.gpu = c >= 1, s.compute = c == 2; break;
                     case 2: s.scale = kScales[c]; break;
-                    case 3: s.tex_filter = std::clamp(c, 0, 7); break;
+                    case 3:
+                        if (c == 0 || (s.gpu && !s.compute)) s.tex_filter = std::clamp(c, 0, 7);
+                        break;
                     case 4:
                         s.wide = c != 0;
                         if (c) s.wide_mode = kWideModes[c];
