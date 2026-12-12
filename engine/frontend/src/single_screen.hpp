@@ -22,21 +22,23 @@ enum class SingleScene {
     Map,       // the 3D on the top screen, the touch screen 2D (a map to draw on): the map at full height, the 3D beside
     Panels,    // no game being played (title, file select) or menus: both screens side by side, the touch screen right
     Stitched,  // 3D on both screens (one tall view the game splits between them): the two joined, top above bottom
-    Touch,     // a vehicle with its own touch controls (Spirit Tracks' train): the Touch layout, unchanged
+    Story,     // a picture story (Phantom Hourglass's opening): the picture, its narration under it (see compute_single_views)
 };
 
 // What the frame is. `playing`: 1 the game is in play (not the title or file select), 0 not, -1 not known (a
 // release whose game-mode address is not known: the screens decide alone).
 struct SingleFrame {
-    bool vehicle = false;   // a vehicle's touch controls are in use (ntr::pad::vehicle_mode)
+    bool train = false;     // Spirit Tracks' train (its touch controls on the right edge: the minimap goes left)
+    bool story = false;     // the game shows a picture story (the frontend's story test)
     bool dual_3d = false;   // engine A alternates between the screens (3D on both)
     int playing = -1;
     int wide_layer = 1;     // the screen engine A (the 3D) is on: 0 top, 1 touch
 };
 
 inline SingleScene single_scene(const SingleFrame& f) {
-    if (f.vehicle) return SingleScene::Touch;
     if (f.dual_3d) return SingleScene::Stitched;
+    if (f.story) return SingleScene::Story;
+    if (f.train) return SingleScene::Field;
     if (f.playing == 0) return SingleScene::Panels;
     if (f.wide_layer == 1) return SingleScene::Field;
     // (3D on the top screen while playing: the touch screen holds a map. Not known to be playing: the title's 3D
@@ -50,7 +52,7 @@ inline const char* single_scene_name(SingleScene s) {
         case SingleScene::Map: return "map";
         case SingleScene::Panels: return "panels";
         case SingleScene::Stitched: return "stitched";
-        case SingleScene::Touch: return "touch";
+        case SingleScene::Story: return "story";
     }
     return "?";
 }
@@ -73,22 +75,29 @@ struct SingleViews {
 
 // `wide_extra`: the widescreen's extra DS pixels each side (0: 4:3), `wide_layer` as in Frame (2: both wide).
 // `map_allowed`: the minimap may show now (not in dialogue or a cutscene). `at_sea`: Phantom Hourglass's sea, where
-// the top-right corner is free and the minimap goes up.
+// the top-right corner is free and the minimap goes up. `map_left`: Spirit Tracks' train, whose gear lever and whistle
+// own the right edge: the minimap sits on the left, under the hearts.
 inline SingleViews compute_single_views(float win_w, float win_h, SingleScene scene, int wide_extra, int wide_layer,
-                                        bool map_allowed = true, bool at_sea = false) {
+                                        bool map_allowed = true, bool at_sea = false, bool map_left = false) {
     SingleViews s;
     s.scene = scene;
     const float top_w = 256.0f + (wide_layer != 1 ? 2.0f * float(wide_extra) : 0.0f);
     const float touch_w = 256.0f + (wide_layer != 0 ? 2.0f * float(wide_extra) : 0.0f);
     switch (scene) {
-        case SingleScene::Field:
-        case SingleScene::Touch: {
+        case SingleScene::Story:
+            // The picture alone, the touch screen's 256 pixels. (With the story view of the PH-PC-Recomp port on
+            // update/ph-st-port-integration, this scene takes layout.hpp's compute_story_views: the picture with the
+            // narration's band of the top screen under it. Until then no frontend asks for it: SingleFrame::story.)
+            s.views = compute_views(win_w, win_h, Layout::Bottom, false, 0, 1);
+            s.picture = s.views.bottom;
+            break;
+        case SingleScene::Field: {
             s.views = compute_views(win_w, win_h, Layout::Bottom, false, wide_extra, wide_layer);
             s.picture = s.views.bottom;
-            if (scene == SingleScene::Field && map_allowed && s.picture.h > 0) {
+            if (map_allowed && s.picture.h > 0) {
                 const Rect& p = s.picture;
                 const float h = p.h * kSingleMapHeight, w = h * kSingleMapAspect, m = p.h * 0.025f;
-                s.mini = {p.x + p.w - w - m, p.y + p.h * (at_sea ? 0.035f : 0.185f), w, h};
+                s.mini = {map_left ? p.x + m : p.x + p.w - w - m, p.y + p.h * (at_sea ? 0.035f : 0.185f), w, h};
                 s.mini_shown = true;
             }
             break;

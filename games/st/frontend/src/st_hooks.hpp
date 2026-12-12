@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <string>
 
 namespace st {
@@ -43,6 +44,21 @@ constexpr uint32_t kPlayerLink = 0x027E0D34;   // data_027e0d34: PlayerLinkActor
 constexpr uint32_t kPlayerState = 0x027E0CE0;  // data_027e0ce0: health +0, max +1; ItemManager* +0x28; train +0x38;
                                                // land +0x40 (each null when not in use)
 const Addresses& addresses();
+
+// The game's mode, for the Single screen layout (main.cpp), per release (zeldaret/st config/usa, eur, eur1
+// arm9/symbols.txt): gGame (+0 the current GameModeBase*), and the vtable pointer each mode's object holds at +0
+// (_ZTV19GameModeTitleScreen, _ZTV18GameModeFileSelect, _ZTV17GameModeAdventure, each + 8); and data_0204a088 (its
+// name has the Europe address; USA's is 0x0204A068), a pointer to the touch-screen UI state, +0 the UI shown (an index
+// into the game's 23 touch-screen overlays: 1 the field, 2 the map view, 9 the flute; -1 while one changes;
+// PH-PC-Recomp gamestate.c).
+struct ModeAddresses {
+    uint32_t game, vt_title, vt_file_select, vt_adventure, ui;
+};
+const ModeAddresses& mode_addresses();
+// 1 the adventure (in play), 0 the title or the file select, -1 anything else (a mode changing, the start-up).
+int game_mode_playing(const std::function<uint32_t(uint32_t)>& peek32);
+// The touch-screen UI shown (ModeAddresses::ui), or -2 when its state is not there.
+int ui_mode(const std::function<uint32_t(uint32_t)>& peek32);
 
 // Picks the addresses for the release with this game code and ROM revision ("BKIE": USA; "BKIP" rev 0 or 1:
 // Europe). False for any other.

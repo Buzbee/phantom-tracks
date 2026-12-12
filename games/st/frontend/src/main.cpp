@@ -1494,23 +1494,27 @@ private:
                 v = ntr::compute_flute_views(float(w), float(h), false, extra, frame.wide_layer);
             } else if (view.layout == Layout::Single) {
                 // The Single screen layout (single_screen.hpp; LinkFarore's single-screen design). The scene from the
-                // frame alone (no game-mode read: the field shape, 3D on the touch screen, only happens in play); the
-                // train's own touch controls keep the touch screen.
-                const int vmode = ntr::pad::vehicle_mode.load(), vflags = ntr::pad::vehicle_flags.load();
+                // frame and the game's mode (gGame's GameMode object by its vtable, per release: st_hooks.hpp,
+                // ModeAddresses; zeldaret/st usa, eur, eur1). The train is a field: its touch controls are on the main
+                // view, and the minimap goes to the left, clear of the gear lever and the whistle.
+                const bool train = ntr::VehicleMode(ntr::pad::vehicle_mode.load()) == ntr::VehicleMode::Train;
                 ntr::SingleFrame sf;
-                sf.vehicle = ntr::vehicle_touch_controls(ntr::VehicleMode(vmode)) && (vflags & 1);
+                sf.train = train;
                 sf.dual_3d = dual_3d_;
-                sf.playing = -1;
+                sf.playing = st::game_mode_playing([this](uint32_t a) { return rt_->peek32(a); });
                 sf.wide_layer = frame.wide_layer;
                 const ntr::SingleScene scene = ntr::single_scene(sf);
                 if (scene != single_scene_ && std::getenv("NTR_SINGLE_LOG"))
                     std::fprintf(stderr, "single: %s (frame %llu)\n", ntr::single_scene_name(scene), (unsigned long long)frames_);
                 single_scene_ = scene;
                 s_.single_scene = int(scene);
-                // (The minimap goes with the HUD, as the other layouts' does: last frame's quiet input counts.)
-                const bool map_ok = !(frame.hud_absent >= 30 && map_input_quiet_ >= 60);
+                // (The minimap goes with the HUD, as the other layouts' does: last frame's quiet input counts. On foot
+                // only in the field's own touch-screen UI, not over a panel such as the map view or
+                // the pause screen: UI 1, or its state not there. Not tested on the train, whose UI is not known.)
+                const int ui = st::ui_mode([this](uint32_t a) { return rt_->peek32(a); });
+                const bool map_ok = !(frame.hud_absent >= 30 && map_input_quiet_ >= 60) && (train || ui == 1 || ui == -2);
                 single_ = ntr::compute_single_views(float(w), float(h), scene, extra, dual_3d_ ? 2 : frame.wide_layer,
-                                                    map_ok);
+                                                    map_ok, false, train);
                 v = single_.views;
             } else {
                 v = ntr::compute_views(float(w), float(h), shown, false, extra, dual_3d_ ? 2 : frame.wide_layer);

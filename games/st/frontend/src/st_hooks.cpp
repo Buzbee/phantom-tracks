@@ -21,6 +21,7 @@ namespace {
 // BKIP (Europe, Revision 0 and 1): the same symbols in the decomp's config/eur and config/eur1 (main's bss sits 0x20
 // higher; overlay 0 differs between the two revisions). Mapped by name, not tested on a European ROM yet.
 using st::Addresses;
+using st::ModeAddresses;
 constexpr Addresses kUsa = {0x027E0198, 0x01FFBDC8, 0x0204AEFC, 0x0204C38C, 0x0204AEDC, 0x02078678, 0x020764A0,
                          0x020BE554, 0x02088964, 0x020BCF60, 0x0218321C, 0x02070128, 0x01FFD43C, 0x02014230,
                          0x02043E30, 0x02102904, 0x020D8690, 0x02070A7C,
@@ -35,6 +36,11 @@ constexpr Addresses kEur1 = {0x027E0198, 0x01FFBDC8, 0x0204AF1C, 0x0204C3AC, 0x0
                           0x02043E50, 0x02102A44, 0x020D87D0, 0x02070AD0,
                           {0x02185808, 0x02185830, 0x02185858, 0x02185880}, {0x02186708, 0x02186730}};
 const Addresses* A = &kUsa;
+// gGame and the GameMode vtables + 8 (st_hooks.hpp, ModeAddresses).
+constexpr ModeAddresses kModeUsa = {0x02049A0C, 0x020C5A48, 0x020D1D6C, 0x020D7B48, 0x0204A068};
+constexpr ModeAddresses kModeEur = {0x02049A2C, 0x020C5A68, 0x020D1D8C, 0x020D7B68, 0x0204A088};
+constexpr ModeAddresses kModeEur1 = {0x02049A2C, 0x020C5AA8, 0x020D1DCC, 0x020D7C88, 0x0204A088};
+const ModeAddresses* M = &kModeUsa;
 }  // namespace
 
 // Main 0x02022BCC: MTX_PerspectiveW (G3i_PerspectiveW_; r2 = the aspect ratio, 4.12, the DS's 4:3 0x1555), `before`.
@@ -270,10 +276,27 @@ namespace st {
 
 const Addresses& addresses() { return *A; }
 
+const ModeAddresses& mode_addresses() { return *M; }
+
+int game_mode_playing(const std::function<uint32_t(uint32_t)>& peek32) {
+    const uint32_t mode = peek32(M->game);
+    if (mode < 0x02000000u || mode >= 0x02400000u) return -1;
+    const uint32_t vt = peek32(mode);
+    if (vt == M->vt_adventure) return 1;
+    if (vt == M->vt_title || vt == M->vt_file_select) return 0;
+    return -1;
+}
+
+int ui_mode(const std::function<uint32_t(uint32_t)>& peek32) {
+    const uint32_t ui = peek32(M->ui);
+    if (ui < 0x02000000u || ui >= 0x02400000u) return -2;
+    return int(peek32(ui));
+}
+
 bool select_release(const std::string& game_code, int revision) {
-    if (game_code == "BKIE") A = &kUsa;
-    else if (game_code == "BKIP" && revision == 0) A = &kEur;
-    else if (game_code == "BKIP" && revision == 1) A = &kEur1;
+    if (game_code == "BKIE") A = &kUsa, M = &kModeUsa;
+    else if (game_code == "BKIP" && revision == 0) A = &kEur, M = &kModeEur;
+    else if (game_code == "BKIP" && revision == 1) A = &kEur1, M = &kModeEur1;
     else return false;
     return true;
 }

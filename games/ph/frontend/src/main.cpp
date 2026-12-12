@@ -1522,9 +1522,8 @@ private:
         } else if (view.layout == Layout::Single) {
             // The Single screen layout (single_screen.hpp; LinkFarore's single-screen design): the scene from the
             // frame and the game's mode (gGame.mModeId 2: Adventure; DTCM 0x027E0618, the same in USA and Europe).
-            const int vmode = ntr::pad::vehicle_mode.load(), vflags = ntr::pad::vehicle_flags.load();
+            // (The story view of update/ph-st-port-integration: sf.story = story_now(), its scene SingleScene::Story.)
             ntr::SingleFrame sf;
-            sf.vehicle = ntr::vehicle_touch_controls(ntr::VehicleMode(vmode)) && (vflags & 1);
             sf.dual_3d = dual_3d_;
             sf.playing = rt_->peek32(0x027E0618u) == 2 ? 1 : 0;
             sf.wide_layer = frame.wide_layer;
@@ -1544,7 +1543,10 @@ private:
                 if (!(c >= 0x02000000u && c < 0x02400000u)) c = mm;
                 at_sea = rt_->peek32(c) == 0;
             }
-            const bool map_ok = !(single_message_ && ph::hd_text_enabled()) && frame.hud_absent < 30;
+            // Only in play itself: the touch-screen UI (data_027e077c, DTCM 0x027E077C, both releases) is the field's,
+            // 1, not a panel over it (the Collection, the pause screen) - PH-PC-Recomp single.c's "play".
+            const bool field_ui = rt_->peek32(0x027E077Cu) == 1;
+            const bool map_ok = !(single_message_ && ph::hd_text_enabled()) && frame.hud_absent < 30 && field_ui;
             single_ = ntr::compute_single_views(float(w), float(h), scene, extra, dual_3d_ ? 2 : frame.wide_layer, map_ok,
                                                 at_sea);
             v = single_.views;

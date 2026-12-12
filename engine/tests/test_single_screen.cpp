@@ -46,9 +46,13 @@ static void test_scenes() {
     CHECK(single_scene(f) == SingleScene::Stitched);
     f.playing = 1;
     CHECK(single_scene(f) == SingleScene::Stitched);
-    // A vehicle's own touch controls win.
-    f.vehicle = true;
-    CHECK(single_scene(f) == SingleScene::Touch);
+    // A picture story: its own view (3D on both screens aside).
+    f.dual_3d = false, f.story = true;
+    CHECK(single_scene(f) == SingleScene::Story);
+    f.story = false;
+    // Spirit Tracks' train: the field (its touch controls are on the touch screen, the main view), whatever the mode.
+    f.train = true, f.playing = -1, f.wide_layer = 0;
+    CHECK(single_scene(f) == SingleScene::Field);
     CHECK(std::string_view(single_scene_name(SingleScene::Field)) == "field");
 }
 
@@ -72,6 +76,9 @@ static void test_field() {
     CHECK(sea.mini.y < s.mini.y && close_to(sea.mini.y, p.y + p.h * 0.035f));
     // Not allowed (dialogue, a cutscene): not shown.
     CHECK(!compute_single_views(W, H, SingleScene::Field, k169, 1, false).mini_shown);
+    // The train: the minimap on the left, under the hearts.
+    const SingleViews tr = compute_single_views(W, H, SingleScene::Field, k169, 1, true, false, true);
+    CHECK(tr.mini_shown && tr.mini.x < W / 4 && close_to(tr.mini.y, s.mini.y) && close_to(tr.mini.w, s.mini.w));
     // A 4:3 picture (no widescreen) in the 16:9 window: pillarboxed, the minimap still inside the picture.
     const SingleViews n = compute_single_views(W, H, SingleScene::Field, 0, 1);
     CHECK(close_to(n.views.bottom.w, H * 4 / 3) && close_to(n.views.bottom.x, (W - H * 4 / 3) / 2));
@@ -132,6 +139,14 @@ static void test_stitched() {
     CHECK(close_to(b.bottom.x, s.views.bottom.x) && close_to(b.bottom.y, s.views.bottom.y));
 }
 
+static void test_story() {
+    // The picture alone, 4:3 (no widescreen sides), no minimap.
+    const SingleViews s = compute_single_views(1920, 1080, SingleScene::Story, k169, 1);
+    CHECK(s.views.bottom_shown && !s.views.top_shown && !s.mini_shown);
+    CHECK(close_to(s.views.bottom.w, 1080 * 4 / 3.0f));
+    CHECK(std::string_view(single_scene_name(SingleScene::Story)) == "story");
+}
+
 static void test_layout_single_is_touch() {
     // Code that asks compute_views for Layout::Single gets the touch screen (the Field's main view).
     const Views a = compute_views(1280, 720, Layout::Single, false, k169, 1);
@@ -148,6 +163,7 @@ int main() {
     test_map();
     test_panels();
     test_stitched();
+    test_story();
     test_layout_single_is_touch();
     if (failures) {
         std::fprintf(stderr, "test_single_screen: %d failure(s)\n", failures);
