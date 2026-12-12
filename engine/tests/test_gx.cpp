@@ -1,5 +1,6 @@
 // Unit tests for frame interpolation's GX stream matching and blending (runtime/src/gx_match.cpp), on synthetic
 // command streams.
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -335,6 +336,56 @@ void test_camera_preserved_when_first_object_culled() {
 
 }  // namespace
 
+// The game-frame clock (Pacer): the game's scenes arrive every 2 frames, every fifth held 3. Shown 4 times a frame, the
+// scene shown moves at an even pace (no slow motion while a scene is held), never ahead of the newest scene, and
+// about a scene and a half behind it.
+void test_pacer_even_pace() {
+    ntr::gx::Pacer pacer;
+    uint64_t serial = 0, next_at = 10;
+    int held = 0;
+    double last = -1, min_step = 1e9, max_step = 0;
+    bool ahead = false, behind_too_far = false, backwards = false;
+    for (uint64_t f = 10; f < 610; f++) {
+        if (f == next_at) {
+            pacer.arrived(++serial, f);
+            next_at = f + (++held % 5 == 0 ? 3 : 2);
+        }
+        for (int k = 0; k < 4; k++) {
+            const double c = pacer.shown(double(f) + k / 4.0, serial);
+            if (f >= 130) {  // (after it settled: two seconds)
+                ahead |= c > double(serial) + 1e-9;
+                behind_too_far |= c < double(serial) - 2.6;
+                if (last >= 0) {
+                    backwards |= c < last;
+                    min_step = std::min(min_step, c - last), max_step = std::max(max_step, c - last);
+                }
+                last = c;
+            }
+        }
+    }
+    CHECK(!ahead);
+    CHECK(!behind_too_far);
+    CHECK(!backwards);
+    // 5 scenes in 11 frames, 4 pictures a frame: 0.114 of a scene per picture, within a few percent everywhere (timed
+    // by the frame it would be half that while a scene is held).
+    CHECK(min_step > 0.105 && max_step < 0.125);
+    CHECK(pacer.delay() > 1.0 && pacer.delay() <= 2.5);
+}
+
+// Too few scenes, or a pause: the newest scene as it is, until the clock has a steady stream again.
+void test_pacer_restarts() {
+    ntr::gx::Pacer pacer;
+    pacer.arrived(1, 10);
+    pacer.arrived(2, 12);
+    CHECK(pacer.shown(12.5, 2) == 2.0);  // (two scenes: nothing to fit)
+    for (uint64_t s = 3, f = 14; s <= 20; s++, f += 2) pacer.arrived(s, f);
+    CHECK(pacer.shown(48.0, 20) < 20.0);  // (a steady stream: behind the newest)
+    pacer.arrived(21, 200);               // a pause (loading): start again
+    CHECK(pacer.shown(200.5, 21) == 21.0);
+    pacer.reset();
+    CHECK(pacer.shown(201.0, 21) == 21.0);
+}
+
 int main() {
     test_param_counts();
     test_same_opcodes_blend();
@@ -355,6 +406,8 @@ int main() {
     test_repeated_chunks_frustum_shift();
     test_repeated_view_model_first_culled();
     test_camera_preserved_when_first_object_culled();
+    test_pacer_even_pace();
+    test_pacer_restarts();
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
         return 1;

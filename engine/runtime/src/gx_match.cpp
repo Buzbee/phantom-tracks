@@ -533,4 +533,59 @@ Blend blend(const std::vector<Entry>& a, const std::vector<Entry>& b, std::vecto
     return {blended, snapped, false};
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Pacer (from PH-PC-Recomp's interp3d.c, as written there but for a clock that is not global)
+
+void Pacer::reset() { *this = Pacer{}; }
+
+void Pacer::arrived(uint64_t serial, uint64_t frame) {
+    const int last = (hi_ + kHist - 1) % kHist;
+    // (a gap in the scenes, or in the frames they came at: start again)
+    if (hn_ && (double(serial) != hs_[last] + 1 || double(frame) <= hf_[last] || double(frame) - hf_[last] > 4)) hn_ = 0;
+    if (!hn_) hi_ = 0, dly_ = 0;  // (the delay grows again from none: no step back when the scenes start again)
+    hs_[hi_] = double(serial);
+    hf_[hi_] = double(frame);
+    hi_ = (hi_ + 1) % kHist;
+    if (hn_ < kHist) hn_++;
+}
+
+// The even clock: scene number at frame x is a + rate * x. false when there is too little to go on.
+bool Pacer::fit(double& a, double& rate, double& need) const {
+    if (hn_ < 4) return false;
+    double ms = 0, mf = 0;
+    for (int i = 0; i < hn_; i++) ms += hs_[i], mf += hf_[i];
+    ms /= hn_, mf /= hn_;
+    double sff = 0, sfs = 0;
+    for (int i = 0; i < hn_; i++) sff += (hf_[i] - mf) * (hf_[i] - mf), sfs += (hf_[i] - mf) * (hs_[i] - ms);
+    if (sff <= 0) return false;
+    rate = sfs / sff;
+    if (rate < 0.2 || rate > 1.05) return false;  // (not a steady stream of scenes)
+    a = ms - rate * mf;
+    // The delay needed: just before scene s arrives the clock must not have passed s - 1.
+    double late = 0;
+    for (int i = 0; i < hn_; i++) late = std::max(late, a + rate * hf_[i] - hs_[i]);
+    need = 1.0 + late + 0.15;
+    return true;
+}
+
+double Pacer::shown(double x, uint64_t latest) {
+    double a = 0, rate = 0, need = 0;
+    if (!fit(a, rate, need)) return double(latest);
+    // The delay follows what is needed a little at a time (a step in it would be a step in the motion), at most at
+    // half the scenes' own pace: a moment of slow motion.
+    const double dx = x - last_x_;
+    last_x_ = x;
+    const bool step_ok = dx > 0 && dx < 4;
+    const double up = step_ok ? 0.5 * rate * dx : 0.002;
+    if (need > dly_) dly_ += std::min(need - dly_, up);
+    else dly_ += (need - dly_) * 0.002;
+    dly_ = std::min(dly_, 2.5);
+    // The fitted line, smoothed: each scene arriving moves it a little; followed at once, the pictures in between
+    // stepped short once per arrival.
+    const double f = a + rate * x, step = step_ok ? rate * dx : 0;
+    if (cs_ < 0 || std::fabs(f - (cs_ + step)) > 0.5) cs_ = f;
+    else cs_ += step + (f - (cs_ + step)) * 0.05;
+    return cs_ - dly_;
+}
+
 }  // namespace ntr::gx

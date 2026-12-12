@@ -58,4 +58,31 @@ struct Blend {
 };
 Blend blend(const std::vector<Entry>& a, const std::vector<Entry>& b, std::vector<Entry>& out, int num, int den);
 
+// When each scene is shown at a high frame rate (Streams::render_between). The game moves its world one step per
+// scene but holds about one scene in five for 3 frames instead of 2; timed by the frame, the pictures in between then
+// slowed to half speed for those 3 frames, several times a second (a judder that smooth motion makes plain). So the
+// shown time is counted in scenes instead: a straight line fitted to when the recent scenes arrived (scene number
+// against frame) gives an even clock, and the scene shown is that clock less a delay (in scenes) just long enough that
+// the scene it needs has always arrived (about 1.5 scenes). From LinkFarore's PH-PC-Recomp (runtime/src/interp3d.c:
+// hist_add, hist_fit, interp3d_show; GPL-2.0-or-later).
+class Pacer {
+public:
+    void reset();
+    // A scene arrived: its number (one more than the scene before) and the frame (VBlank) it arrived at.
+    void arrived(uint64_t serial, uint64_t frame);
+    // The scene to show at moment `x` (in frames: the frame number and how far into it), as a scene number with a
+    // fraction (5.25: a quarter of the way from scene 5 to scene 6); `latest` (the newest scene's number) when there is
+    // no steady stream of scenes to go on. Call it with moments that go forward.
+    double shown(double x, uint64_t latest);
+    double delay() const { return dly_; }
+
+private:
+    bool fit(double& a, double& rate, double& need) const;
+    static constexpr int kHist = 48;
+    double hs_[kHist] = {}, hf_[kHist] = {};  // recent scenes: number, and the frame each arrived
+    int hn_ = 0, hi_ = 0;
+    double dly_ = 0;                          // the delay, in scenes
+    double last_x_ = 0, cs_ = -1;             // the last moment shown; the fitted clock, smoothed
+};
+
 }  // namespace ntr::gx
