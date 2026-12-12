@@ -495,9 +495,7 @@ ntr::VideoSettings video_for(const Settings& s) {
     v.hud_edges = v.wide_extra > 0;  // the HUD at the wide picture's edges (touches on it are mapped back: to_ds)
     v.hud_sides = v.hud_edges;       // (the rupee count with its icon, the menu bar with the Menu button)
     v.hud_profile.hearts_top_left = true;  // (the Menu button at the left)
-    v.texture_smoothing = s.tex_filter == 0 ? ntr::TextureSmoothing::Off
-                          : s.tex_filter == 1 ? ntr::TextureSmoothing::Smooth
-                          : (v.renderer == ntr::Renderer::OpenGL ? ntr::TextureSmoothing::Xbr : ntr::TextureSmoothing::Off);
+    v.tex_filter = ntr::TextureFilter(std::clamp(s.tex_filter, 0, 7));  // (OpenGL only: apply_video)
     v.better_polygons = (s.fixes & 1) != 0;  // (seams between polygons in upscaled 3D)
     v.stable_textures = (s.fixes & 2) != 0;  // (textures the DS bends with the view, smeared)
     v.interpolate = s.frame_rate > 0;  // (all renderers: the 3D's matrices are blended before it is drawn)

@@ -265,3 +265,18 @@ int texfilter_run(int mode, const uint8_t *in5, int w, int h, int hard_alpha, ui
     *out5 = res; *ow = w * k; *oh = h * k;
     return 1;
 }
+
+/* (texfilter.h) From PH-PC-Recomp's gl3d.c, changing(): there one global table; here the caller's, and a slot that
+ * was never used is told apart from one holding key 0. */
+int texfilter_changing(tf_anim *t, uint32_t key, uint32_t pltt, uint64_t h, uint32_t frame) {
+    tf_anim_slot *s = &t->slot[((key * 2654435761u) ^ (pltt * 2246822519u)) >> 22];
+    if (!s->used || s->key != key || s->pltt != pltt) {
+        s->used = 1; s->key = key; s->pltt = pltt; s->h = h; s->at = frame; s->n = 0;
+        return 0;
+    }
+    if (s->h != h) {
+        s->n = frame - s->at < TF_ANIM_FRAMES ? (s->n < 255 ? s->n + 1 : 255) : 1;
+        s->h = h; s->at = frame;
+    }
+    return s->n >= 2;
+}

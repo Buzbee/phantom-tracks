@@ -483,9 +483,7 @@ ntr::VideoSettings video_for(const Settings& s) {
     v.hud_profile.menu_bar_right = true;    // (the Menu button at the right)
     v.hud_profile.hanging_from_top = true;  // (the train's horn cord)
     v.wide_follow_scene = true;  // (the game sets its full-screen viewport once per scene)
-    v.texture_smoothing = s.tex_filter == 0 ? ntr::TextureSmoothing::Off
-                          : s.tex_filter == 1 ? ntr::TextureSmoothing::Smooth
-                          : (v.renderer == ntr::Renderer::OpenGL ? ntr::TextureSmoothing::Xbr : ntr::TextureSmoothing::Off);
+    v.tex_filter = ntr::TextureFilter(std::clamp(s.tex_filter, 0, 7));  // (OpenGL only: apply_video)
     v.better_polygons = (s.fixes & 1) != 0;  // (seams between polygons in upscaled 3D)
     v.stable_textures = (s.fixes & 2) != 0;  // (textures the DS bends with the view, smeared)
     v.interpolate = s.frame_rate > 0;  // (all renderers: the 3D's matrices are blended before it is drawn)

@@ -131,6 +131,29 @@ int main() {
     CHECK(texfilter_run(TF_XBR2, few.px.data(), 8, 8, 0, &out, &ow, &oh) == 1);
     CHECK(ow == 16 && oh == 16);
 
+    // Animated textures (texfilter_changing): a place whose picture changes twice, each change within 120 frames of
+    // the one before, is left unenlarged; one change, or changes 120 frames or more apart, are not; the same picture
+    // again is no change; places are told apart by key and palette, key 0 included.
+    static tf_anim anim;  // (zeroed: 1024 places, kept by the caller across texture cache resets)
+    CHECK(sizeof anim.slot / sizeof anim.slot[0] == TF_ANIM_SLOTS);
+    CHECK(texfilter_changing(&anim, 0x1234, 0x40, 1, 10) == 0);    // first seen
+    CHECK(texfilter_changing(&anim, 0x1234, 0x40, 1, 20) == 0);    // same picture
+    CHECK(texfilter_changing(&anim, 0x1234, 0x40, 2, 30) == 0);    // one change
+    CHECK(texfilter_changing(&anim, 0x1234, 0x40, 3, 149) == 1);   // a second within 120 frames: animated
+    CHECK(texfilter_changing(&anim, 0x1234, 0x40, 3, 400) == 1);   // (stays so while the picture holds)
+    CHECK(texfilter_changing(&anim, 0x1234, 0x40, 4, 600) == 0);   // a change 120+ frames later starts over
+    CHECK(texfilter_changing(&anim, 0x1234, 0x40, 5, 720) == 0);   // 120 frames later: still not animated
+    CHECK(texfilter_changing(&anim, 0x1234, 0x40, 6, 721) == 1);   // then two quick ones: animated again
+    CHECK(texfilter_changing(&anim, 0x5678, 0x40, 9, 722) == 0);   // another place
+    CHECK(texfilter_changing(&anim, 0, 0, 7, 723) == 0);           // key 0 is a place like any other
+    CHECK(texfilter_changing(&anim, 0, 0, 8, 724) == 0);
+    CHECK(texfilter_changing(&anim, 0, 0, 9, 725) == 1);
+    // Many places: the table stays its fixed size, and each place still answers sensibly (one change is never animated).
+    for (uint32_t k = 0; k < 4 * TF_ANIM_SLOTS; k++) {
+        CHECK(texfilter_changing(&anim, 0x10000 + k * 8, k & 0xFFF, k, 800) == 0);
+        CHECK(texfilter_changing(&anim, 0x10000 + k * 8, k & 0xFFF, k + 1, 801) == 0);
+    }
+
     if (failures) return std::fprintf(stderr, "%d failure(s)\n", failures), 1;
     std::printf("texfilter: ok\n");
     return 0;

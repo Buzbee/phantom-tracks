@@ -35,8 +35,8 @@ extern int FfccHudEdgeMid;
 extern int FfccWideFollowScene;
 // Stable texture mapping: quads with texture coordinates no perspective transform fits are cut into a grid.
 extern int FfccStableUV;
-// GPU3D_OpenGL.cpp: texture smoothing in the 3D shader (0 off, 1 smooth, 2 sharp).
-extern int FfccSmoothTex;
+// GPU3D_Texcache.h (OpenGL renderer): the texture filter (ntr::TextureFilter: 0 off, 1 smooth, 2-4 xBR, 5-7 HQx).
+extern int FfccTexFilter;
 // NDSCart.cpp: cartridge transfers without gaps, at 4 cycles a word.
 extern bool FfccFastCart;
 // GPU.cpp: the renderers' CPU time (ns) since last taken, measured while FfccRenderTiming is set (frame timing log).
