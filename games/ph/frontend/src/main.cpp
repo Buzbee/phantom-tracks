@@ -976,7 +976,9 @@ public:
                             !is("demo_title") && !boat_on && rt_->peek32(ph::freecam::kUiMode) == 1;
             free_cam_steer = on && live && !message && !cutscene && link_free && !aiming;
             const uint32_t cam =
-                free_cam_steer ? ph::freecam::active_camera([this](uint32_t a) { return rt_->peek32(a); }) : 0;
+                free_cam_steer ? ph::freecam::active_camera([this](uint32_t a) { return rt_->peek32(a); },
+                                                             ph::freecam::camera_table(s_.europe))
+                               : 0;
             ph::freecam::set_enabled(enabled);
             ph::freecam::state().frame(enabled, on, cam != 0, float(s_.right_x.load()) / 1000.0f,
                                        float(s_.right_y.load()) / 1000.0f, cam ? rt_->peek32(cam + 0x160) : 0);
@@ -994,7 +996,7 @@ public:
             if (plain) {
                 const ph::prompt::Shown sh = chooser_.frame(peek, types_, float(s_.pointer_stick_x.load()) / 1000.0f,
                                                             float(s_.pointer_stick_y.load()) / 1000.0f,
-                                                            ph::freecam::active_camera(peek));
+                                                            ph::freecam::active_camera(peek, ph::freecam::camera_table(s_.europe)));
                 if (sh.on && (s_.action_prompt.load() || sh.map_type == ph::prompt::kNumberSign)) prompt_ = sh;
             } else {
                 chooser_.reset();
