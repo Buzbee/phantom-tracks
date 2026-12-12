@@ -458,6 +458,214 @@ Linear blend_linear(const std::vector<Entry>& a, size_t ia, std::vector<Entry>& 
     return Linear::Blended;
 }
 
+// ---- Halfway switching: what is in one scene only ----
+
+inline bool is_position_op(uint8_t op) { return op >= 0x23 && op <= 0x28; }
+
+// The matrix mode in effect before each entry (and after the last, at e.size()).
+std::vector<uint8_t> modes_before(const std::vector<Entry>& e) {
+    std::vector<uint8_t> m(e.size() + 1, 0);
+    uint8_t cur = 0;
+    for (size_t i = 0; i < e.size();) {
+        const size_t n = std::min<size_t>(entry_count(e[i].op), e.size() - i);
+        for (size_t k = 0; k < n; k++) m[i + k] = cur;
+        if (e[i].op == 0x10) cur = uint8_t(e[i].param & 3);
+        i += n;
+    }
+    m[e.size()] = cur;
+    return m;
+}
+
+// The chunk each entry is in.
+std::vector<size_t> chunk_of(const std::vector<Entry>& e, const std::vector<Chunk>& c) {
+    std::vector<size_t> out(e.size(), SIZE_MAX);
+    for (size_t k = 0; k < c.size(); k++)
+        for (size_t i = c[k].first; i < c[k].first + c[k].entries && i < e.size(); i++) out[i] = k;
+    return out;
+}
+
+// The last entry before `before` with opcode `op` (and, for 0x13, matrix slot `slot`); SIZE_MAX if none.
+size_t last_before(const std::vector<Entry>& e, size_t before, uint8_t op, int slot = -1) {
+    for (size_t i = std::min(before, e.size()); i-- > 0;)
+        if (e[i].op == op && (slot < 0 || int(e[i].param & 0x1F) == slot)) return i;
+    return SIZE_MAX;
+}
+
+// Vertex lists: from a BEGIN_VTXS to its last vertex (END_VTXS is optional on the DS: a list runs to the next BEGIN),
+// as entry ranges. Positions sent outside any list (a list begun before the stream) make a list from the first entry.
+struct VertexList {
+    size_t first, last;  // the BEGIN (or first position) and the last vertex or END
+};
+std::vector<VertexList> vertex_lists(const std::vector<Entry>& e) {
+    std::vector<VertexList> out;
+    bool open = false;
+    for (size_t i = 0; i < e.size(); i += std::max<size_t>(1, entry_count(e[i].op))) {
+        const uint8_t op = e[i].op;
+        if (op == 0x40) {
+            out.push_back({i, i});
+            open = true;
+        } else if (op == 0x41) {
+            if (open) out.back().last = i;
+            open = false;
+        } else if (is_position_op(op)) {
+            if (!open) out.push_back({i, i}), open = true;
+            out.back().last = i + std::min<size_t>(entry_count(op), e.size() - i) - 1;
+        }
+    }
+    return out;
+}
+
+// The state a chunk inherits for its vertices from the stream before it, as commands to send first: the polygon and
+// texture attributes, and the vertex colour and texture coordinates when its first vertex comes before its own.
+// false when that state cannot be given by a command (a colour from lighting a normal: it depends on the matrices).
+bool inherited_state(const std::vector<Entry>& e, size_t chunk_first, size_t chunk_end, std::vector<Entry>& out) {
+    for (uint8_t op : {uint8_t(0x29), uint8_t(0x2A), uint8_t(0x2B)})
+        if (const size_t i = last_before(e, chunk_first, op); i != SIZE_MAX) out.push_back(e[i]);
+    bool colour = false, texcoord = false;
+    for (size_t i = chunk_first; i < chunk_end && i < e.size(); i += std::max<size_t>(1, entry_count(e[i].op))) {
+        const uint8_t op = e[i].op;
+        colour |= op == 0x20 || op == 0x21;
+        texcoord |= op == 0x22;
+        if (!is_position_op(op)) continue;
+        if (!colour) {
+            const size_t c = last_before(e, chunk_first, 0x20), nrm = last_before(e, chunk_first, 0x21);
+            if (nrm != SIZE_MAX && (c == SIZE_MAX || nrm > c)) return false;
+            if (c != SIZE_MAX) out.push_back(e[c]);
+        }
+        if (!texcoord)
+            if (const size_t t = last_before(e, chunk_first, 0x22); t != SIZE_MAX) out.push_back(e[t]);
+        break;
+    }
+    return true;
+}
+
+// See blend(): before half way, what the newer scene has alone is left out and what the older one had alone is drawn,
+// gap by gap between the aligned chunks, where that can be done exactly; a gap where it cannot is left as it is (a
+// newer thing whose older one cannot be drawn would vanish for half the time).
+void switch_halfway(const std::vector<Entry>& a, const std::vector<Entry>& b, const std::vector<Chunk>& ca,
+                    const std::vector<Chunk>& cb, const std::vector<std::pair<size_t, size_t>>& pairs,
+                    std::vector<Entry>& out, Blend& result) {
+    // (Too little in common is another scene, not motion: as PH-PC-Recomp, at least half of the newer one.)
+    size_t matched = 0;
+    for (const auto& [i, j] : pairs) matched += cb[j].entries;
+    if (pairs.empty() || matched * 2 < b.size()) return;
+    std::vector<size_t> pair_of_a(ca.size(), SIZE_MAX);
+    std::vector<bool> b_matched(cb.size(), false);
+    for (const auto& [i, j] : pairs) pair_of_a[i] = j, b_matched[j] = true;
+    const std::vector<size_t> cia = chunk_of(a, ca), cib = chunk_of(b, cb);
+    const std::vector<uint8_t> mode_a = modes_before(a), mode_b = modes_before(b);
+    const std::vector<VertexList> la = vertex_lists(a), lb = vertex_lists(b);
+
+    // Chunks of `a` that hold a whole vertex list of their own and nothing that changes state beyond the next chunk
+    // (the matrix stack's position, the mode, lights): they can be drawn in another stream.
+    std::vector<bool> a_has_list(ca.size(), false), a_split(ca.size(), false);
+    for (const VertexList& l : la) {
+        const size_t c0 = cia[l.first], c1 = cia[l.last];
+        if (c0 == SIZE_MAX || c1 == SIZE_MAX) continue;
+        a_has_list[c0] = true;
+        if (c0 != c1 || a[l.first].op != 0x40)
+            for (size_t c = c0; c <= c1; c++) a_split[c] = true;
+    }
+    const auto a_drawable = [&](size_t i, size_t j1) {
+        const Chunk& c = ca[i];
+        if (a_split[i] || c.entries == 0) return false;
+        const uint8_t first = a[c.first].op;
+        if (first != 0x14 && first != 0x15 && first != 0x16 && first != 0x17) return false;  // (sets the matrix whole)
+        const uint8_t m = mode_a[c.first];
+        if ((m != 1 && m != 2) || m != mode_b[cb[j1].first]) return false;
+        for (size_t x = c.first; x < c.first + c.entries; x += std::max<size_t>(1, entry_count(a[x].op))) {
+            const uint8_t op = a[x].op;
+            const bool ok = op == 0x14 || op == 0x15 || (op >= 0x16 && op <= 0x1C) || (op >= 0x20 && op <= 0x2B) ||
+                            op == 0x40 || op == 0x41;
+            if (!ok) return false;
+            if (op != 0x14) continue;
+            // A restored matrix is the same one in both streams: stored by chunks that align (the camera).
+            const int slot = int(a[x].param & 0x1F);
+            const size_t sa = last_before(a, c.first, 0x13, slot), sb = last_before(b, cb[j1].first, 0x13, slot);
+            if (sa == SIZE_MAX || sb == SIZE_MAX || pair_of_a[cia[sa]] != cib[sb]) return false;
+        }
+        return true;
+    };
+
+    std::vector<bool> drop(b.size(), false);
+    std::vector<std::vector<Entry>> insert_before(cb.size());
+    size_t dropped = 0, restored = 0;
+    for (size_t k = 0; k <= pairs.size(); k++) {
+        const size_t ai0 = k ? pairs[k - 1].first + 1 : 0, bj0 = k ? pairs[k - 1].second + 1 : 0;
+        const size_t ai1 = k < pairs.size() ? pairs[k].first : ca.size(), bj1 = k < pairs.size() ? pairs[k].second : cb.size();
+        // The newer scene's lists in this gap, and whether each lies in it whole.
+        bool bad = false;
+        std::vector<const VertexList*> gone;
+        for (const VertexList& l : lb) {
+            const size_t c0 = cib[l.first], c1 = cib[l.last];
+            const bool in0 = c0 >= bj0 && c0 < bj1, in1 = c1 >= bj0 && c1 < bj1;
+            if (!in0 && !in1) continue;
+            bool whole = in0 && in1;
+            for (size_t c = c0; whole && c <= c1; c++) whole = !b_matched[c];
+            if (whole) gone.push_back(&l);
+            else bad = true;  // (shared with an aligned chunk)
+        }
+        std::vector<size_t> back;  // the older scene's chunks to draw
+        for (size_t i = ai0; i < ai1; i++)
+            if (a_has_list[i]) back.push_back(i);
+        if (gone.empty() && back.empty()) continue;
+        std::vector<Entry> ins;
+        if (!back.empty() && !bad) {
+            if (k == pairs.size()) {
+                bad = true;  // (nothing aligned after them to put them before)
+            } else {
+                const size_t j1 = bj1;
+                const Chunk& next = cb[j1];
+                // The newer chunk they go before sets the matrix whole and starts its own vertex list.
+                size_t f = next.first;
+                while (f < next.first + next.entries && b[f].op == 0x10) f++;
+                const uint8_t fop = f < b.size() ? b[f].op : 0;
+                bad = !(fop == 0x12 || fop == 0x14 || fop == 0x15 || fop == 0x16 || fop == 0x17 || fop == 0x50);
+                for (const VertexList& l : lb) bad |= l.first < next.first && l.last >= next.first;
+                for (size_t i : back) {
+                    if (bad) break;
+                    if (!a_drawable(i, j1)) {
+                        bad = true;
+                        break;
+                    }
+                    std::vector<Entry> pre;
+                    if (!inherited_state(a, ca[i].first, ca[i].first + ca[i].entries, pre)) {
+                        bad = true;
+                        break;
+                    }
+                    ins.insert(ins.end(), pre.begin(), pre.end());
+                    ins.insert(ins.end(), a.begin() + ptrdiff_t(ca[i].first), a.begin() + ptrdiff_t(ca[i].first + ca[i].entries));
+                }
+                // Then the newer stream's own state back, as it was at that point.
+                std::vector<Entry> post;
+                if (!bad && !inherited_state(b, next.first, next.first + next.entries, post)) bad = true;
+                ins.insert(ins.end(), post.begin(), post.end());
+            }
+        }
+        if (bad) continue;
+        for (const VertexList* l : gone) {
+            for (size_t x = l->first; x <= l->last; x++)
+                if (b[x].op == 0x40 || b[x].op == 0x41 || is_position_op(b[x].op)) drop[x] = true;
+            ++dropped;
+        }
+        if (!back.empty()) {
+            insert_before[bj1] = std::move(ins);
+            restored += back.size();
+        }
+    }
+    if (!dropped && !restored) return;
+    std::vector<Entry> next;
+    next.reserve(out.size() + 64);
+    for (size_t j = 0; j < cb.size(); j++) {
+        next.insert(next.end(), insert_before[j].begin(), insert_before[j].end());
+        for (size_t x = cb[j].first; x < cb[j].first + cb[j].entries && x < out.size(); x++)
+            if (!drop[x]) next.push_back(out[x]);
+    }
+    out = std::move(next);
+    result.dropped = dropped;
+    result.restored = restored;
+}
+
 }  // namespace
 
 Blend blend(const std::vector<Entry>& a, const std::vector<Entry>& b, std::vector<Entry>& out, int num, int den) {
@@ -580,8 +788,9 @@ Blend blend(const std::vector<Entry>& a, const std::vector<Entry>& b, std::vecto
         }
     };
     const std::vector<Chunk> ca = chunks(a), cb = chunks(b);
+    const std::vector<std::pair<size_t, size_t>> pairs = align(ca, cb);
     bool cam_blended = false;
-    for (const auto& [i, j] : align(ca, cb)) {
+    for (const auto& [i, j] : pairs) {
         if (ca[i].entries != cb[j].entries) continue;
         blend_range(ca[i].first, cb[j].first, cb[j].entries);
         if (cam_b != SIZE_MAX && cam_b >= cb[j].first && cam_b < cb[j].first + cb[j].entries) cam_blended = true;
@@ -590,7 +799,9 @@ Blend blend(const std::vector<Entry>& a, const std::vector<Entry>& b, std::vecto
         const size_t n = size_t(entry_count(b[cam_b].op));
         if (cam_a + n <= a.size() && cam_b + n <= b.size()) blend_range(cam_a, cam_b, n);
     }
-    return {blended, snapped, false};
+    Blend result{blended, snapped, false};
+    if (int64_t(num) * 2 < den) switch_halfway(a, b, ca, cb, pairs, out, result);
+    return result;
 }
 
 // ---------------------------------------------------------------------------------------------------------------

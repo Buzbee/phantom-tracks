@@ -53,10 +53,23 @@ std::vector<std::pair<size_t, size_t>> align(const std::vector<Chunk>& a, const 
 // `cut` is set. Texture coordinates (TEXCOORD) that slid by less than half their polygon's span of the texture are
 // blended too, the short way round a repeating texture; ones that jumped further (another picture in the sheet) are
 // left as they are in `b`.
+// Before half way (num / den < 1/2) what is in one scene only switches at half way, as in LinkFarore's PH-PC-Recomp
+// (runtime/src/interp3d.c, render_pair; GPL-2.0-or-later): drawn all through from the newer scene, a thing appearing
+// jumped ahead and back at each of the game's own scenes. So the newer scene's vertex lists in chunks that align with
+// nothing are left out of `out` (their matrix, colour and texture commands stay, so the state after them is right),
+// and the older scene's chunks that align with nothing are put back in where they were, with the state they had.
+// That is done gap by gap between aligned chunks, only where it is exact: each older chunk sets its matrix whole and
+// restores only matrices that aligned chunks stored in both scenes (the camera), changes no matrix mode, stack
+// position or lights, and goes before a newer chunk that sets its matrix whole. A gap where it cannot be done is left
+// as it is (hiding a newer thing whose older one cannot be drawn would make it blink), and so is a scene whose
+// aligned chunks hold less than half of it. `out` then has another length than `b`.
 struct Blend {
-    size_t blended = 0;  // parameters changed (0: nothing to interpolate)
-    size_t snapped = 0;  // matrix commands that jumped, left as they are in `b`
+    size_t blended = 0;   // parameters changed (0: nothing to interpolate)
+    size_t snapped = 0;   // matrix commands that jumped, left as they are in `b`
     bool cut = false;
+    size_t dropped = 0;   // before half way: the newer scene's vertex lists left out (it alone has them)
+    size_t restored = 0;  // before half way: the older scene's chunks drawn (it alone had them)
+    bool changed() const { return blended || dropped || restored; }
 };
 Blend blend(const std::vector<Entry>& a, const std::vector<Entry>& b, std::vector<Entry>& out, int num, int den);
 

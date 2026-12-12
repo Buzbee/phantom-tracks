@@ -301,7 +301,7 @@ uint32_t Streams::render_pair(const Scene& a, const Scene& b, double t, const Sc
     constexpr int kDen = 1 << 12;
     std::vector<Entry> entries = b.entries;
     const Blend bl = blend(a.entries, b.entries, entries, int(std::clamp(t, 0.0, 1.0) * kDen), kDen);
-    if (bl.cut || !bl.blended) return 0;
+    if (bl.cut || !bl.changed()) return 0;
     const bool identical = g_.RenderFrameIdentical;
     replay(b, entries, real);
     const uint32_t out = render();

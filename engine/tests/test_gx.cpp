@@ -406,6 +406,95 @@ void test_texcoord_wraps_short_way() {
     CHECK(ntr::gx::blend(c, d, out2, 1, 2).blended == 0);
     CHECK(tex_s(out2, 0) == 8);
 }
+
+// ---- Halfway switching: what is in one scene only ----
+
+int count_op(const std::vector<Entry>& e, uint8_t op) {
+    int n = 0;
+    for (size_t i = 0; i < e.size(); i += ntr::gx::entry_count(e[i].op)) n += e[i].op == op;
+    return n;
+}
+// The polygon attributes in effect at each BEGIN_VTXS (the objects drawn, by their attr).
+std::vector<uint32_t> drawn(const std::vector<Entry>& e) {
+    std::vector<uint32_t> out;
+    uint32_t attr = 0;
+    for (size_t i = 0; i < e.size(); i += ntr::gx::entry_count(e[i].op)) {
+        if (e[i].op == 0x29) attr = e[i].param;
+        if (e[i].op == 0x40) out.push_back(attr);
+    }
+    return out;
+}
+
+// Something appears: before half way its vertices are left out (its matrix commands stay); from half way it is drawn.
+void test_halfway_appearing() {
+    const auto a = scene(0, {{1, 0x1000}});
+    const auto b = scene(0x2000, {{1, 0x3000}, {2, 0x5000}});
+    auto early = b;
+    const auto r = ntr::gx::blend(a, b, early, 1, 4);
+    CHECK(!r.cut);
+    CHECK(r.dropped == 1 && r.restored == 0);
+    CHECK((drawn(early) == std::vector<uint32_t>{1}));
+    CHECK(count_op(early, 0x23) == 1);         // (one vertex: object 1's)
+    CHECK(param(early, 0x1C, 1) == 0x5000);    // object 2's matrix commands kept
+    CHECK(param(early, 0x1C, 0) == 0x1800);    // object 1 still blended, a quarter of the way
+    auto half = b;
+    const auto h = ntr::gx::blend(a, b, half, 1, 2);  // (exactly half way: as before, the 60 fps path)
+    CHECK(h.dropped == 0 && h.restored == 0);
+    CHECK(half.size() == b.size());
+    CHECK((drawn(half) == std::vector<uint32_t>{1, 2}));
+    auto late = b;
+    CHECK(ntr::gx::blend(a, b, late, 3, 4).dropped == 0);
+    CHECK((drawn(late) == std::vector<uint32_t>{1, 2}));
+}
+
+// Something vanishes: before half way it is drawn from the older scene, where it was, under the newer camera.
+void test_halfway_vanishing() {
+    const auto a = scene(0, {{1, 0x1000}, {2, 0x5000}});
+    const auto b = scene(0x2000, {{1, 0x3000}});
+    auto early = b;
+    const auto r = ntr::gx::blend(a, b, early, 1, 4);
+    CHECK(r.restored == 1 && r.dropped == 0);
+    CHECK((drawn(early) == std::vector<uint32_t>{1, 2}));
+    CHECK(param(early, 0x1C, 1) == 0x5000);  // the older scene's own matrix
+    CHECK(param(early, 0x17, 0, 9) == 0x800);  // the camera blended as before
+    CHECK(early.back().op == 0x50);            // drawn before the flush
+    auto late = b;
+    CHECK(ntr::gx::blend(a, b, late, 3, 4).restored == 0);
+    CHECK((drawn(late) == std::vector<uint32_t>{1}));
+}
+
+// A thing whose key changed (an animation swapping its texture or attributes): the older one before half way, the
+// newer one after, never both and never neither.
+void test_halfway_replaced() {
+    const auto a = scene(0, {{1, 0x1000}, {7, 0x5000}});
+    const auto b = scene(0, {{1, 0x1000}, {8, 0x5000}});
+    auto early = b;
+    const auto r = ntr::gx::blend(a, b, early, 1, 4);
+    CHECK(r.restored == 1 && r.dropped == 1);
+    CHECK(r.changed());
+    CHECK((drawn(early) == std::vector<uint32_t>{1, 7}));
+    auto late = b;
+    CHECK(!ntr::gx::blend(a, b, late, 3, 4).changed());
+    CHECK((drawn(late) == std::vector<uint32_t>{1, 8}));
+}
+
+// An older thing that cannot be drawn in the newer stream exactly (here it sets a material, state the next chunk
+// would inherit): its gap is left as it is, so the newer thing is not hidden either (it would blink).
+void test_halfway_unsafe_gap_left() {
+    auto a = scene(0, {{1, 0x1000}, {7, 0x5000}});
+    for (size_t i = 0; i < a.size(); i++)
+        if (a[i].op == 0x29 && a[i].param == 7) {
+            a.insert(a.begin() + ptrdiff_t(i) + 1, Entry{0x30, 0x7FFF7FFF});
+            break;
+        }
+    const auto b = scene(0x2000, {{1, 0x3000}, {8, 0x5000}});
+    auto early = b;
+    const auto r = ntr::gx::blend(a, b, early, 1, 4);
+    CHECK(r.restored == 0 && r.dropped == 0);
+    CHECK(early.size() == b.size());
+    CHECK((drawn(early) == std::vector<uint32_t>{1, 8}));
+    CHECK(param(early, 0x1C, 0) == 0x1800);  // the rest still blended
+}
 }  // namespace
 
 // The game-frame clock (Pacer): the game's scenes arrive every 2 frames, every fifth held 3. Shown 4 times a frame, the
@@ -481,6 +570,10 @@ int main() {
     test_texcoord_slide();
     test_texcoord_jump();
     test_texcoord_wraps_short_way();
+    test_halfway_appearing();
+    test_halfway_vanishing();
+    test_halfway_replaced();
+    test_halfway_unsafe_gap_left();
     test_pacer_even_pace();
     test_pacer_restarts();
     if (failures) {
