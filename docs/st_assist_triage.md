@@ -1,0 +1,67 @@
+# Spirit Tracks: what was taken from PH-PC-Recomp's ST layer
+
+A record of the pass over the Spirit Tracks parts of [LinkFarore/PH-PC-Recomp](https://github.com/LinkFarore/PH-PC-Recomp)
+(GPL-2.0-or-later; commit `4797c2a`): `runtime/src/st_warp.c`, `runtime/src/assist_st.c`, `recomp/hle_st.txt` and
+`recomp/hle_st_usa1.txt`. Each item is one of: **ported** here, **already present** in Phantom Tracks (done its own
+way), or **deferred** to a later phase of the port plan. Nothing in the deferred list is in the tree.
+
+That project runs its own DS runtime (C, SDL2) and reads the touch screen's drawn pixels to find buttons; Phantom
+Tracks runs melonDS and reads the game's OAM and objects. So the ideas and the addresses carry over; the code does not.
+
+## Ported
+
+| Upstream | Here | Notes |
+|---|---|---|
+| `st_warp.c`: armed test warp (`ST_WARP`, `st_warp_arm`): the next scene request or load is rewritten | `games/st/frontend/src/st_warp.{hpp,cpp}`, the hooks in `st_dev.cpp` (`st_warp_scene_request`, `st_warp_scene_load`), `hooks.txt` of `bkie`, `bkip`, `bkip1`, `--warp SCENE [ROOM [SPAWN]]`, the Dev menu's Warp rows (PC and phone) | Same method: the `EntranceInfo` in r1 gets the scene, room and spawn, no cutscene. Hooked `before` (the recompiler's hook kinds), so no call of the original is needed. Differences: it only fires while Link is in a scene and the change is to a real scene (upstream has a frame delay instead), and the destinations are all 121 scenes of `st_scenes.cpp` by internal name. |
+
+Addresses (overlay 1; each release's `functions.txt`):
+
+| | request `func_ov001_020b6924` | loader `func_ov001_020b6758` |
+|---|---|---|
+| `bkie` (USA) | `020b6904` | `020b6738` |
+| `bkip` (Europe rev 0) | `020b6924` | `020b6758` |
+| `bkip1` (Europe rev 1) | `020b6964` | `020b6798` |
+
+Upstream's USA rev 1 addresses (`hle_st_usa1.txt`: `020b6944` / `020b6778`) have no config here (there is no `bkie1`).
+
+**Not yet run in the game.** The unit test (`games/st/tests/test_warp.cpp`) covers the lookup and the rewrite; the
+hooks themselves need a play check per release: arm a warp, take a door, arrive; and `--warp` from a cold start (the
+warp must wait for the first exit Link takes, not fire on the title or the file select).
+
+## Already present (no port)
+
+| Upstream | Phantom Tracks |
+|---|---|
+| `hle_os_save_context`, `hle_os_load_context` (NitroSDK thread switch) | `ntr_nitro_save_context` / `load_context` / `init_context` (`hooks.txt`, `engine/runtime/src/nitro.cpp`) |
+| `hle_st_no_touch` (ov000 `02096ad4`): the stick's direction where a held stylus's would be | `st_stick.cpp`, `st_pad.cpp` (`st_pad_field`, `st_pad_call_move`): the native D-pad and stick controls |
+| `assist_st.c` slash, spin, roll (scripted pen strokes) | `st_pad.cpp` (roll, B + Y, the action button), `st_actions.cpp` |
+| `assist_st.c` train: gear notches, the rail switch, the whistle | `st_train.cpp` (gears with the reverse detent, the queued switch, the whistle, the view), `touch_zones.cpp` |
+| `assist_st.c` Spirit Flute (`assist_st_flute`) | the flute and duet hooks (`st_flute_update`, `st_flute_screen`, `st_duet_update`, `st_duet_judge`), Auto Duet |
+| `find_choices` (answers to a question) | `choice_select.hpp` with `st_text.cpp` |
+| `find_targets`, `item_row`, `step_focus` (menu focus from drawn pixels) | `menu_select.hpp` / `shop_select.hpp` with `st_menus.hpp`, from the OAM. The bars' sprites are still to be measured (see below) |
+| `item_frame`, `assist_st_aim` (item aiming) | `item_aim.cpp`, `st_aim.cpp` |
+| the scene log (`ST_SCENELOG`) | `st_dev_warp_request` and the debug overlay's "last change asked" line (`st_dev.cpp`, `--dev`) |
+
+## Deferred (not in this change)
+
+| Upstream | What it does | Why not now | Phase |
+|---|---|---|---|
+| `st_goto` in `hle_st_adv_update` (ov017 `020bb640`; the door's warp handler ov000 `02070fe0`) | an immediate warp: calls the game's own warp handler with a built `EntranceInfo` | needs a call into recompiled code from a hook, and a live check of the handler's arguments; the armed warp covers testing | with the immediate warp for PH (ENGINE-PLAN F2b) |
+| the map view's exit (`g_st_map_exit_req`, `UnkStruct_0204a088` at `0204a068`) | leaves the map the way its own exit does | belongs with one-screen presentation | 4 |
+| `hle_st_zelda_step` (ov093 `0216b040`; rev 1 `0216b1c0`), `zelda_frame` | Phantom Zelda walked with the stick instead of a drawn path | gameplay change, needs her path record checked live in each release | 5 |
+| `st_choose_target`, `st_actor_verb`, `st_obj_verb`, `assist_st_prompt` (`SV_*` verbs) | the Action prompt: what the action button would do here (Speak, Read, Grab...) | the prompt's HUD is Phase 5; only its setting exists (Phase 0, PH only) | 5 |
+| `train_target` (actor manager `027E0CE4`) | the cannon aims at the nearest enemy | gameplay assist; vehicle controls already aim with the pointer | 5 |
+| `rail_route`, `rail_train` | draws the route on the rail map from a chosen stop | assist; needs the map's graph read live | 5 |
+| `blk_frame`, `blk_arrows` | pushing blocks with the stick | assist; depends on the touch screen's arrows | 5 |
+| `name_targets`, `name_type` | typing on the name keyboard from a real keyboard | assist | 5 |
+| `hle_st_msg_char` (ov000 `020686b8`) | text speed: more than one character a step | enhancement, off by default when it comes | 5 |
+| `hle_st_bmg_entry` (ov000 `02067548`) | which message the game looked up (for redrawing remarks) | belongs with the top-screen remarks overlay | 4 |
+| `hle_st_seq_start`, `hle_st_player_volume`, `hle_st_strm_volume` (main `020032c8`, `0202a34c`, `020067b4`) | separate Music and Sound effects volumes | a new setting for both games and both devices | 5 |
+| `hle_os_create_thread` (main `02026ba4`) | a thread made again on an ended one's record starts fresh | their runtime's thread model; ours (fibers, `nitro.cpp`) has shown no such fault | none unless a bug shows it |
+
+## Still to measure: ST's Menu, Items and Shop bars
+
+`st_menus.hpp` ships with no panels (a screen with no matching bar gets no selector), because the bars' OAM palette
+and rectangles cannot be taken from the decomp and upstream finds them by pixel colour, not by OAM. To fill them in,
+run a build with pad debug on (a `pad-debug.txt` file in the game's data folder), open the Menu bar, the Items row and a shop, and copy the `menu:` lines from the log
+(each lists the touch screen's sprites: palette, x, y, w, h). About a minute per screen.

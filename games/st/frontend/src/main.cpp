@@ -2702,6 +2702,8 @@ int main(int argc, char** argv) {
     bool interpolate_arg = false, gx_probe_arg = false, gx_check_arg = false;
     uint64_t gx_dump_arg = 0;
     std::string renderer_arg, textures_arg, frame_rate_arg;
+    std::string warp_arg;          // --warp SCENE
+    int warp_map_arg = 0, warp_entrance_arg = 0;
     int scale_arg = 0, fixes_arg = -1, language_arg = -2;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
@@ -2717,6 +2719,14 @@ int main(int argc, char** argv) {
         else if (a == "--unpaced") unpaced = true;
         else if (a == "--dev") dev_arg = true;
         else if (a == "--load-state" && has) load_state_arg = argv[++i];
+        else if (a == "--warp" && has) {
+            warp_arg = argv[++i];
+            const auto number = [&](int& out) {  // (the optional room, then spawn: plain numbers)
+                if (i + 1 < argc && argv[i + 1][0] >= '0' && argv[i + 1][0] <= '9') out = std::atoi(argv[++i]);
+            };
+            number(warp_map_arg);
+            number(warp_entrance_arg);
+        }
         else if (a == "--read-only-save") read_only_save = true;
         else if (a == "--continue") continue_arg = true;
         else if (a == "--start-slot" && has) migration.slot = std::atoi(argv[++i]);  // (Android Migrate: ROM, --module given)
@@ -3003,6 +3013,15 @@ int main(int argc, char** argv) {
         if (f.empty()) return error_box("--load-state: no such state: " + load_state_arg.string()), 2;
         shared.test_state_load = f;  // (taken by the game thread once it runs)
     }
+    if (!warp_arg.empty()) {  // (st_warp.hpp: the first scene change Link makes leads there; no --dev needed)
+        ntr::dev::Adapter& dev_tools = *ntr::game::dev_tools();
+        const int to = dev_tools.find_warp(warp_arg);
+        std::string why;
+        if (to < 0) return error_box("--warp: no such scene: " + warp_arg + " (0-120 or a name such as f_htown)"), 2;
+        if (!dev_tools.warp(to, warp_map_arg, warp_entrance_arg, ntr::dev::WarpMode::Armed, why))
+            return error_box("--warp: " + why), 2;
+        dev_pick.warp = to, dev_pick.warp_room = warp_map_arg, dev_pick.warp_entrance = warp_entrance_arg;
+    }
     Host host(shared, window, audio, std::move(script), exit_after, unpaced);
     host.set_start_slot(migration.slot);
     // (a benchmark, --exit-after-frames without a script, may start from the resume state: --continue)
@@ -3190,7 +3209,8 @@ int main(int argc, char** argv) {
             if (menu.category == ntr::Menu::dev_category()) dev_state_list = ntr::dev::list_dev_states(shared.dev_state_dir);
             for (const ntr::dev::DevState& d : dev_state_list) ms.dev.dev_state_labels.push_back(ntr::dev::dev_state_label(d.info));
             ms.dev.dev_state = dev_pick.dev_state;
-            ms.dev.warps = ntr::dev::warp_labels(ntr::game::dev_tools()->warps());  // (none yet: no warp rows)
+            ms.dev.warps = ntr::dev::warp_labels(ntr::game::dev_tools()->warps());
+            ms.dev.warp = dev_pick.warp, ms.dev.warp_room = dev_pick.warp_room, ms.dev.warp_entrance = dev_pick.warp_entrance;
             ms.dev.warp_armed = ntr::game::dev_tools()->warp_armed();
             ms.dev.flag_diff = ntr::game::dev_tools()->has_flag_diff();
             ms.dev.flag_changes = dev_pick.flag_changes;
@@ -3289,8 +3309,20 @@ int main(int argc, char** argv) {
             dev_pick.test_state = ms.dev.test_state;
             dev_pick.sandbox_pick = ms.dev.sandbox_pick;
             dev_pick.dev_state = ms.dev.dev_state;
+            dev_pick.warp = ms.dev.warp, dev_pick.warp_room = ms.dev.warp_room, dev_pick.warp_entrance = ms.dev.warp_entrance;
             shared.debug_overlay = ms.dev.overlay;
             shared.debug_speed = ms.dev.speed;
+        }
+        if (act == ntr::dev::Action::WarpArm) {
+            std::string why;
+            if (ntr::game::dev_tools()->warp(dev_pick.warp, dev_pick.warp_room, dev_pick.warp_entrance,
+                                             ntr::dev::WarpMode::Armed, why))
+                menu.open = false;  // (back to the game: take any exit)
+            else
+                shared.say("Warp: " + why);
+        }
+        if (act == ntr::dev::Action::WarpCancel) ntr::game::dev_tools()->cancel_warp();
+        if (dev) {
             menu_state();  // (the rows as changed, for the menu drawn next)
         }
         if (act == ntr::dev::Action::LoadSandboxSave && !sandbox_list.empty()) {  // (a story save: the game starts again)
@@ -3922,6 +3954,10 @@ int main(int argc, char** argv) {
                 }
                 if (ntr::pad::test_states_list.empty()) {
                     for (const auto& t : test_states) ntr::pad::test_states_list.push_back(t.label);
+                }
+                if (ntr::pad::warp_courses_list.empty()) {  // (the phone menu's warp rows)
+                    for (int c = 0; c < st::warp::kCourseCount; c++)
+                        ntr::pad::warp_courses_list.push_back(st::warp::course_label(c));
                 }
                 ntr::pad::warp_armed_text = st::warp::armed() ? "Armed" : "";
             }
