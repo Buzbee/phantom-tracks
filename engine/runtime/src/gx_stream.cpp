@@ -123,13 +123,17 @@ void Streams::reset() {
     current_ = {};
     prev_ = {};
     older_ = {};
+    oldest_ = {};
     done_.clear();
-    have_prev_ = prev_flushed_ = have_older_ = false;
+    have_prev_ = prev_flushed_ = have_older_ = have_oldest_ = false;
     capture_seen_ = false;
     restore_pending_ = false;  // (not restore_real(): the loaded state has its own vertex and polygon RAM)
     real_vertices_.clear();
     real_polygons_.clear();
+    build_vertices_.clear();
+    build_polygons_.clear();
     real_count_ = 0;
+    pacer_.reset();
 }
 
 void Streams::on_vblank(bool flushed) {
@@ -145,6 +149,7 @@ void Streams::on_vblank(bool flushed) {
     Scene scene = std::move(done_.back());
     done_.clear();
     scene.vblank = vblanks_;
+    scene.serial = ++serial_;
     scene.swap = g_.GPU.ScreenSwap;
     scene.capture = capture_seen_;
     capture_seen_ = false;
@@ -158,8 +163,11 @@ void Streams::on_vblank(bool flushed) {
         else if (flushed && interpolate && !scene.start.empty()) interpolate_scene(prev_, scene);
     }
     if (display_rate) {
+        oldest_ = std::move(older_);
+        have_oldest_ = have_older_;
         older_ = std::move(prev_);
         have_older_ = have_prev_ && prev_flushed_;
+        if (flushed) pacer_.arrived(scene.serial, scene.vblank);
     }
     prev_ = std::move(scene);
     have_prev_ = true;
@@ -169,7 +177,7 @@ void Streams::on_vblank(bool flushed) {
 // ---------------------------------------------------------------------------------------------------------------
 // Replay
 
-void Streams::replay(const Scene& scene, const std::vector<Entry>& entries) {
+void Streams::replay(const Scene& scene, const std::vector<Entry>& entries, const Scene& real) {
     const auto t0 = std::chrono::steady_clock::now();
     // Keep what the replay overwrites: the engine state, and the real scene in vertex/polygon RAM (it was built in
     // the bank the engine is no longer building in).
@@ -177,14 +185,25 @@ void Streams::replay(const Scene& scene, const std::vector<Entry>& entries) {
     real_bank_ = g_.CurRAMBank ? 0 : 1;
     melonDS::Vertex* vram = &g_.VertexRAM[real_bank_ ? 6144 : 0];
     melonDS::Polygon* pram = &g_.PolygonRAM[real_bank_ ? 2048 : 0];
-    real_vertices_.assign(vram, vram + std::min<uint32_t>(scene.num_vertices, 6144));
-    real_polygons_.assign(pram, pram + std::min<uint32_t>(scene.num_polygons, 2048));
+    real_vertices_.assign(vram, vram + std::min<uint32_t>(real.num_vertices, 6144));
+    real_polygons_.assign(pram, pram + std::min<uint32_t>(real.num_polygons, 2048));
     real_list_ = g_.RenderPolygonRAM;
     real_count_ = g_.RenderNumPolygons;
+    const uint32_t build_bank = g_.CurRAMBank, build_nv = g_.NumVertices, build_np = g_.NumPolygons;
 
     // Run the commands from the scene's start, without the console seeing any of it, and swap the result in as the
     // VBlank after a flush does.
     load_state(g_, scene.start);
+    // An older scene than the real one builds in the bank the game is building its next scene in: keep that too.
+    build_vertices_.clear();
+    build_polygons_.clear();
+    if (g_.CurRAMBank == build_bank && build_bank != real_bank_) {
+        build_bank_ = build_bank;
+        const melonDS::Vertex* bv = &g_.VertexRAM[build_bank ? 6144 : 0];
+        const melonDS::Polygon* bp = &g_.PolygonRAM[build_bank ? 2048 : 0];
+        build_vertices_.assign(bv, bv + std::min<uint32_t>(build_nv, 6144));
+        build_polygons_.assign(bp, bp + std::min<uint32_t>(build_np, 2048));
+    }
     g_.CmdFIFO.Clear();
     g_.CmdPIPE.Clear();
     g_.CmdStallQueue.Clear();
@@ -213,6 +232,10 @@ void Streams::replay(const Scene& scene, const std::vector<Entry>& entries) {
 void Streams::restore_real() {
     std::copy(real_vertices_.begin(), real_vertices_.end(), &g_.VertexRAM[real_bank_ ? 6144 : 0]);
     std::copy(real_polygons_.begin(), real_polygons_.end(), &g_.PolygonRAM[real_bank_ ? 2048 : 0]);
+    std::copy(build_vertices_.begin(), build_vertices_.end(), &g_.VertexRAM[build_bank_ ? 6144 : 0]);
+    std::copy(build_polygons_.begin(), build_polygons_.end(), &g_.PolygonRAM[build_bank_ ? 2048 : 0]);
+    build_vertices_.clear();
+    build_polygons_.clear();
     g_.RenderPolygonRAM = real_list_;
     g_.RenderNumPolygons = real_count_;
     g_.RenderFrameIdentical = false;  // render it again: the last frame showed the replayed list
@@ -221,7 +244,7 @@ void Streams::restore_real() {
 void Streams::check_replay(const Scene& scene) {
     const uint64_t real = hash_render_list(g_);
     const bool identical = g_.RenderFrameIdentical;
-    replay(scene, scene.entries);
+    replay(scene, scene.entries, scene);
     const uint64_t replayed = hash_render_list(g_);
     restore_real();
     restore_pending_ = false;
@@ -263,36 +286,54 @@ void Streams::interpolate_scene(const Scene& prev, const Scene& scene) {
         ++not_interpolated_;
         return;
     }
-    replay(scene, entries);
+    replay(scene, entries, scene);
     ++interpolated_;
+}
+
+bool Streams::pair_ok(const Scene& a, bool have_a, const Scene& b) const {
+    if (!have_a || a.start.empty() || b.start.empty() || a.serial + 1 != b.serial) return false;
+    const uint64_t gap = b.vblank - a.vblank;  // (one after the other: a long gap is loading or a pause)
+    return b.vblank > a.vblank && gap <= 4 && blendable(a, b);
+}
+
+uint32_t Streams::render_pair(const Scene& a, const Scene& b, double t, const Scene& real,
+                              const std::function<uint32_t()>& render) {
+    constexpr int kDen = 1 << 12;
+    std::vector<Entry> entries = b.entries;
+    const Blend bl = blend(a.entries, b.entries, entries, int(std::clamp(t, 0.0, 1.0) * kDen), kDen);
+    if (bl.cut || !bl.blended) return 0;
+    const bool identical = g_.RenderFrameIdentical;
+    replay(b, entries, real);
+    const uint32_t out = render();
+    restore_real();
+    restore_pending_ = false;
+    g_.RenderFrameIdentical = identical;
+    ++interpolated_;
+    return out;
 }
 
 uint32_t Streams::render_between(double x, const std::function<uint32_t()>& render) {
     // The render list is the latest scene until the next flush (the game builds the next one in the other bank).
     if (!have_prev_ || !prev_flushed_ || restore_pending_) return 0;
-    const bool identical = g_.RenderFrameIdentical;
-    const double since = double(vblanks_ - prev_.vblank) + std::clamp(x, 0.0, 1.0);
-    const int gap = have_older_ ? int(prev_.vblank - older_.vblank) : 0;
-    uint32_t out = 0;
-    if (gap >= 2 && gap <= 4 && since < gap && !prev_.start.empty() && blendable(older_, prev_)) {
-        constexpr int kDen = 1 << 12;
-        std::vector<Entry> entries = prev_.entries;
-        const Blend b = blend(older_.entries, prev_.entries, entries, int(since / gap * kDen), kDen);
-        if (!b.cut && b.blended) {
-            replay(prev_, entries);
-            out = render();
-            restore_real();
-            restore_pending_ = false;
-            ++interpolated_;
-            g_.RenderFrameIdentical = identical;
-            return out;
+    // The scene to show, by the game-frame clock (Pacer): B (prev_) itself, between A (older_) and B, or between Z
+    // (oldest_) and A. From LinkFarore's PH-PC-Recomp (runtime/src/interp3d.c, interp3d_show; GPL-2.0-or-later).
+    const double c = pacer_.shown(double(vblanks_) + std::clamp(x, 0.0, 1.0), prev_.serial);
+    if (c < double(prev_.serial) - 0.001) {
+        uint32_t out = 0;
+        if (c >= double(older_.serial)) {
+            if (pair_ok(older_, have_older_, prev_)) out = render_pair(older_, prev_, c - double(older_.serial), prev_, render);
+        } else if (pair_ok(oldest_, have_oldest_, older_) && pair_ok(older_, have_older_, prev_)) {
+            out = render_pair(oldest_, older_, c - double(oldest_.serial), prev_, render);
         }
+        if (out) return out;
     }
-    // Nothing to blend (a cut, a long gap, or the scene fully shown): the latest scene as it is. From the frame after
-    // it arrived, that is what the emulated frame shows (the DS composites the 3D rendered during the frame before).
+    // The latest scene as it is (it is due, or there is nothing to blend: a cut, a long gap, no steady stream of
+    // scenes). From the frame after it arrived, that is what the emulated frame shows (the DS composites the 3D
+    // rendered during the frame before).
     if (vblanks_ > prev_.vblank) return 0;
+    const bool identical = g_.RenderFrameIdentical;
     g_.RenderFrameIdentical = false;
-    out = render();
+    const uint32_t out = render();
     g_.RenderFrameIdentical = identical;
     return out;
 }

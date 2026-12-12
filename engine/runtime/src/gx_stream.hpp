@@ -20,6 +20,7 @@ struct Scene {
     std::vector<uint8_t> start;    // the geometry engine's state when its first command ran (see save_state)
     uint32_t num_vertices = 0, num_polygons = 0;  // what it built
     uint64_t vblank = 0;           // the VBlank that swapped it in
+    uint64_t serial = 0;           // one more than the scene before
     bool swap = false;             // engine A (the 3D) was on the top screen then (POWCNT1 bit 15)
     bool capture = false;          // a display capture ran since the scene before (3D on both screens, effects)
 };
@@ -34,14 +35,15 @@ public:
     bool probe = false;        // --gx-probe: log how well consecutive scenes match
     bool check = false;        // --gx-check: replay every scene unchanged and compare the polygon lists
     bool interpolate = false;  // show a blended scene on frames where a new one arrives
-    bool display_rate = false; // keep the last two scenes for render_between()
+    bool display_rate = false; // keep the last three scenes for render_between()
     uint64_t dump_at_vblank = 0;  // debugging: write the first scene swapped in at or after this VBlank to a file
 
     // 3D at the display's refresh rate, between emulated frames. A displayed frame `x` (0 to 1) of an emulated frame
-    // after the end of the current one shows the latest two scenes blended: from the one before at the frame the
-    // latest arrived, to the latest one frame-gap later (so each scene is fully on screen when the DS would show the
-    // next one, as with 60 Hz interpolation). Makes that the render list, calls `render`, and puts the real render
-    // list back. Returns what `render` returned, or 0 when there is nothing to blend (the emulated frame is current).
+    // after the end of the current one shows the scene the game-frame clock (Pacer) gives for that moment: about a
+    // scene and a half behind the latest, on an even pace however long the game held each scene. Between the latest
+    // two scenes (A and B) that is A and B blended; further back, the one before A and A. Makes that the render list,
+    // calls `render`, and puts the real render list back. Returns what `render` returned, or 0 when the latest scene
+    // as the emulated frame shows it is right (no steady stream of scenes yet, a cut, a long gap).
     uint32_t render_between(double x, const std::function<uint32_t()>& render);
 
     // After a save state is loaded: forgets the scenes kept so far (they are of the time before the load), and a
@@ -64,14 +66,23 @@ private:
     void interpolate_scene(const Scene& prev, const Scene& scene);
     static bool blendable(const Scene& a, const Scene& b);
     // Runs `entries` from `scene`'s start state through the geometry engine and makes the result the render list,
-    // keeping the rest of the engine's state as it was. restore_real() brings back the real render list.
-    void replay(const Scene& scene, const std::vector<Entry>& entries);
+    // keeping the rest of the engine's state as it was. `real` is the scene in the render list (`scene`, or a later one
+    // when an older scene is replayed). restore_real() brings back the real render list.
+    void replay(const Scene& scene, const std::vector<Entry>& entries, const Scene& real);
+    // Whether scenes a and b (one after the other) can be blended for render_between().
+    bool pair_ok(const Scene& a, bool have_a, const Scene& b) const;
+    // Renders `a` blended towards `b` by t (0 to 1) with `render`, the real render list being `real`. 0 when it cannot.
+    uint32_t render_pair(const Scene& a, const Scene& b, double t, const Scene& real,
+                         const std::function<uint32_t()>& render);
     void restore_real();
 
     melonDS::GPU3D& g_;
-    Scene current_, prev_, older_;  // older_: the scene before prev_ (display_rate)
+    // prev_: the latest scene (B); with display_rate, older_ the one before it (A) and oldest_ the one before that (Z).
+    Scene current_, prev_, older_, oldest_;
     std::vector<Scene> done_;
-    bool have_prev_ = false, prev_flushed_ = false, have_older_ = false;
+    bool have_prev_ = false, prev_flushed_ = false, have_older_ = false, have_oldest_ = false;
+    uint64_t serial_ = 0;  // scenes so far
+    Pacer pacer_;          // when to show which scene (display_rate)
     bool capture_seen_ = false;  // a display capture ran since the last scene arrived
     uint64_t vblanks_ = 0;
 
@@ -81,6 +92,11 @@ private:
     std::vector<melonDS::Polygon> real_polygons_;
     std::array<melonDS::Polygon*, 2048> real_list_{};
     uint32_t real_count_ = 0, real_bank_ = 0;
+    // And, when an older scene is replayed (it builds in the other bank, where the game is building its next scene),
+    // the part of that bank in use.
+    std::vector<melonDS::Vertex> build_vertices_;
+    std::vector<melonDS::Polygon> build_polygons_;
+    uint32_t build_bank_ = 0;
     bool restore_pending_ = false;
 
     // Statistics since the last report.
