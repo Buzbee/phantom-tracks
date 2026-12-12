@@ -961,21 +961,25 @@ public:
             ph::freecam::state().frame(enabled, on, cam != 0, float(s_.right_x.load()) / 1000.0f,
                                        float(s_.right_y.load()) / 1000.0f, cam ? rt_->peek32(cam + 0x160) : 0);
         }
-        // The action prompt (ph_prompt.hpp, ph_mapobj.hpp): the USA release's addresses, so nothing on the Europe one.
+        // The action prompt and the Mercay number sign's "Read" (ph_prompt.hpp, ph_mapobj.hpp): the USA release's
+        // addresses, so nothing on the Europe one. The number sign is read whatever the setting; its drawing panel
+        // (touch-screen mode 54) gets a guide while the controller's pointer is up.
         prompt_ = {};
+        draw_panel_ = false;
         if (!s_.europe) {
             const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
             types_.frame(peek);
             const bool plain = rt_->peek32(ph::freecam::kGameMode) == 2 && !message && !cutscene && link_free &&
                                !boat_on && !aiming;
-            if (plain && s_.action_prompt.load()) {
+            if (plain) {
                 const ph::prompt::Shown sh = chooser_.frame(peek, types_, float(s_.pointer_stick_x.load()) / 1000.0f,
                                                             float(s_.pointer_stick_y.load()) / 1000.0f,
                                                             ph::freecam::active_camera(peek));
-                if (sh.on) prompt_ = sh;
+                if (sh.on && (s_.action_prompt.load() || sh.map_type == ph::prompt::kNumberSign)) prompt_ = sh;
             } else {
                 chooser_.reset();
             }
+            draw_panel_ = rt_->peek32(ph::freecam::kGameMode) == 2 && rt_->peek32(ph::freecam::kUiMode) == 54;
         }
         const float stick_x = live ? float(s_.pointer_stick_x.load()) / 1000.0f : 0.0f;
         const float stick_y = live ? float(s_.pointer_stick_y.load()) / 1000.0f : 0.0f;
@@ -1661,6 +1665,15 @@ private:
                 gl_->fill({std::clamp(X, x + 3 * ui, x + bw - 3 * ui) - 3 * ui, y + bh, 6 * ui, 4 * ui}, 0xE01B1D24u);
                 gl_->text(x + 5 * ui, y + 4 * ui, size, label, 0xFFF6F1E4u);
             }
+            // The drawing panel (the Mercay number sign's; touch-screen mode 54) with the controller's pointer up:
+            // what its buttons do, along the top of the touch screen.
+            if (draw_panel_ && s_.pointer_shown.load()) {
+                const std::string guide = "D-pad / stick: pen   A (hold): draw   B: back";
+                const float size = 9 * ui, bw = size * float(guide.size()) + 12 * ui, bh = size + 8 * ui;
+                const float x = v.bottom.x + std::max(0.0f, (v.bottom.w - bw) / 2), y = v.bottom.y + 4 * ui;
+                gl_->fill({x, y, bw, bh}, 0xC0000000u);
+                gl_->text(x + 6 * ui, y + 4 * ui, size, guide, 0xFFFFFFFFu);
+            }
         }
         // The minimap: the screen not shown, small, where the phone's pad put it (ntr::pad::map_*), like a game's
         // corner map. The same picture as that screen would show, kept to its own shape inside the rectangle.
@@ -1944,6 +1957,7 @@ private:
     ph::mapobj::Typer types_;       // ... matched to the objects in play
     ph::prompt::Chooser chooser_;   // the Action prompt's target (ph_prompt.hpp)
     ph::prompt::Shown prompt_;      // ... shown this frame
+    bool draw_panel_ = false;       // the drawing panel is up (the Mercay number sign's): its guide is shown
     void pulse(const ph::assist::Pulse& p) {  // (for the main loop's controllers)
         s_.rumble.store(uint64_t(p.lo) | uint64_t(p.hi) << 16 | uint64_t(p.ms) << 32);
     }
