@@ -204,6 +204,18 @@ uint32_t page_crc(const uint16_t* u, int a, int b) {
     return crc;
 }
 
+std::vector<uint32_t> page_crcs(const Units& in) {
+    const uint16_t* u = in.data();
+    std::vector<int> st;
+    const int nl = lines_of(u, int(in.size()), st);
+    std::vector<uint32_t> out;
+    for (int pg = 0; pg * 3 < nl; pg++) {
+        const int lb = std::min((pg + 1) * 3, nl);
+        out.push_back(page_crc(u, st[size_t(pg) * 3], st[size_t(lb)] - 1));
+    }
+    return out;
+}
+
 bool rewrite_message(const std::vector<Rule>& rules, std::string_view file, int msg, const Units& in, Scheme scheme,
                      const Names& names, Units& out) {
     out.clear();

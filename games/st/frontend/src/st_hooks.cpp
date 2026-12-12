@@ -85,6 +85,7 @@ extern "C" void st_dev_warp_request(NtrCpu* c);  // (st_dev.cpp)
 extern "C" void st_warp_scene_request(NtrCpu* c);  // (st_warp.cpp)
 extern "C" void st_warp_scene_load(NtrCpu* c);
 extern "C" void st_warp_adv_update(NtrCpu* c);
+extern "C" void st_bmg_entry(NtrCpu* c);  // (st_dialogue.hpp)
 
 extern "C" void st_camera_planes(NtrCpu* c) {
     const uint32_t fn = A->camera_planes;
@@ -315,6 +316,7 @@ void* find_hook(const char* name) {
         {"st_warp_scene_request", reinterpret_cast<void*>(&st_warp_scene_request)},
         {"st_warp_scene_load", reinterpret_cast<void*>(&st_warp_scene_load)},
         {"st_warp_adv_update", reinterpret_cast<void*>(&st_warp_adv_update)},
+        {"st_bmg_entry", reinterpret_cast<void*>(&st_bmg_entry)},
         {"ntr_nitro_save_context", reinterpret_cast<void*>(&ntr_nitro_save_context)},
         {"ntr_nitro_load_context", reinterpret_cast<void*>(&ntr_nitro_load_context)},
         {"ntr_nitro_init_context", reinterpret_cast<void*>(&ntr_nitro_init_context)},

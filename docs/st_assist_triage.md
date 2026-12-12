@@ -38,11 +38,19 @@ Upstream's USA rev 1 addresses (`hle_st_usa1.txt`: `020b6944` / `020b6778`) have
 Rev 1 handler `02071014` is USA rev 1, which has no config here.)
 
 **Go now, not yet run in the game.** Per release: in a scene, Dev > Warp to > a scene > Go now; Link arrives there
-without a cutscene, on foot and on the train; Go now from the title screen says "not in a scene yet".
+without a cutscene, on foot and on the train; Go now from the title screen says "not in a scene yet" on PC (the phone arms the warp instead).
 
 **Not yet run in the game.** The unit test (`games/st/tests/test_warp.cpp`) covers the lookup and the rewrite; the
 hooks themselves need a play check per release: arm a warp, take a door, arrive; and `--warp` from a cold start (the
 warp must wait for the first exit Link takes, not fire on the title or the file select).
+
+| Upstream | Here | Notes |
+|---|---|---|
+| `dialogue.c`'s Spirit Tracks part (`st_patch`, `hle_st_bmg_entry` on ov000 `02067548`): Button names in text | `games/st/frontend/src/st_dialogue.{hpp,cpp}`, `st_dialogue_rules.cpp`, the hook `st_bmg_entry` on `func_ov000_02067568` (`bkie` `02067548`, `bkip` and `bkip1` `02067568`) | The same method: a message's INF1 entry pointed at a rewritten copy in port memory. Differences: done at the lookup instead of by scanning main RAM, and files named by their INF1 group (zeldaret/st `BMGGroup_`) instead of by the ROM's file names. **No rules**: upstream has none for Spirit Tracks, and a rule's page CRC is not taken from the ROM here. So the setting's rows stay hidden (PC menu, launcher, phone) and the hook returns at once. With `--dev`, each message looked up is logged with its pages' CRCs (`text: <group> <message> page <n> crc <crc32>: ...`) to write rules from. |
+
+**Button names in text, not yet run in the game.** Per release, with `--dev`: the log's `text:` lines appear as messages
+show (the hook fires; the INF1 group, message and page numbers look right). Once rules exist: each rule's page rewrites
+with the setting on (keyboard, controller, phone), and a save-state load with it on.
 
 ## Already present (no port)
 
@@ -70,7 +78,7 @@ warp must wait for the first exit Link takes, not fire on the title or the file 
 | `blk_frame`, `blk_arrows` | pushing blocks with the stick | assist; depends on the touch screen's arrows | 5 |
 | `name_targets`, `name_type` | typing on the name keyboard from a real keyboard | assist | 5 |
 | `hle_st_msg_char` (ov000 `020686b8`) | text speed: more than one character a step | enhancement, off by default when it comes | 5 |
-| `hle_st_bmg_entry` (ov000 `02067548`) | which message the game looked up (for redrawing remarks) | belongs with the top-screen remarks overlay | 4 |
+| `hle_st_bmg_entry` (ov000 `02067548`) for redrawing remarks | which message the game looked up (Zelda's train remarks drawn again) | belongs with the top-screen remarks overlay; the hook itself is now in (Button names in text, above) | 4 |
 | `hle_st_seq_start`, `hle_st_player_volume`, `hle_st_strm_volume` (main `020032c8`, `0202a34c`, `020067b4`) | separate Music and Sound effects volumes | a new setting for both games and both devices | 5 |
 | `hle_os_create_thread` (main `02026ba4`) | a thread made again on an ended one's record starts fresh | their runtime's thread model; ours (fibers, `nitro.cpp`) has shown no such fault | none unless a bug shows it |
 

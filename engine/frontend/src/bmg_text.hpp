@@ -53,6 +53,10 @@ using Units = std::vector<uint16_t>;
 // The CRC of units [a, b) as the rules give it (a code as "{hex}" of its bytes after the length, in UTF-16LE).
 uint32_t page_crc(const uint16_t* u, int a, int b);
 
+// The CRC of each page of a message (three lines a page), as a rule for that page gives it: for writing rules from
+// a developer's log (the game's own text stays on the player's machine).
+std::vector<uint32_t> page_crcs(const Units& in);
+
 // One message (message `msg` of `file`): its pages replaced by the rules that match. True (and `out`) if any did.
 bool rewrite_message(const std::vector<Rule>& rules, std::string_view file, int msg, const Units& in, Scheme scheme,
                      const Names& names, Units& out);

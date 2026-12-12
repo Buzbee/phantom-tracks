@@ -83,6 +83,10 @@ static void test_rewrite_message() {
     CHECK(!rewrite_message(rules, "g", 3, in, kKeyboard, kNames, out));
     const Units other = units("Hi there\nTap you\nto talk.\nBye");  // (another page: the CRC does not match)
     CHECK(!rewrite_message(rules, "f", 3, other, kKeyboard, kNames, out));
+    // Each page's CRC, as a rule for it gives it.
+    const std::vector<uint32_t> crcs = page_crcs(in);
+    CHECK(crcs.size() == 2 && crcs[0] == c0 && crcs[1] == crc_of(in, 25, 28));
+    CHECK(page_crcs(Units{}).size() == 1);  // (an empty message: one empty page)
 }
 
 // A message file: INF1 (entries of 8 bytes: an offset and an attribute word), DAT1, and a third section after it.

@@ -77,3 +77,8 @@ ov001 020b6798 before st_warp_scene_load     # func_ov001_020b6758(const Entranc
 # ...and its "Go now" (st_warp.hpp, LinkFarore's st_goto): a queued warp calls the door's warp handler
 # (func_ov000_02071000) at the start of the adventure update. Nothing otherwise.
 ov017 020bb6a0 before st_warp_adv_update     # UnkStruct_027e09a4::func_ov017_020bb660
+
+# Button names in text (st_dialogue.hpp; LinkFarore's hle_st_bmg_entry): a loaded message file's INF1 entry for a
+# message (r0 the file's record, r1 the message), pointed at a rewritten copy while the setting is on. Nothing
+# otherwise (no rules yet: returns at once unless --dev logs the pages).
+ov000 02067568 before st_bmg_entry                # func_ov000_02067568
