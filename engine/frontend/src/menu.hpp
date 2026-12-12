@@ -38,10 +38,10 @@ struct MenuState {
     bool stick = false;        // a gamepad's left stick moves Link as an analog stick (else it is the D-pad)
     bool wide = false;         // widescreen (GPU and Compute renderers)
     int wide_mode = 1;         // with wide: 1 16:9, 2 21:9, 3 16:10
-    int textures = 0;          // the 3D's textures (GPU renderer): 0 the DS's pixels, 1 smooth, 2 sharp, 3 xBR
+    int textures = 0;          // 3D texture filter (GPU/Compute): 0 Off, 1 Smooth, 2..4 xBR 2x..4x, 5..7 HQ2x..4x
     int fixes = 0;             // 3D fixes, bits: 1 fewer seams (GPU renderer), 2 stable textures
-    bool interp = false;       // 3D at 60 fps by blending the game's 30 fps 3D (a test)
-    bool compute = false;      // with gpu: the compute-shader renderer (texture filtering is unavailable)
+    bool interp = false;       // 3D at 60 fps by blending the game's 30 fps 3D (synced with frame_rate > 0)
+    bool compute = false;      // with gpu: the compute-shader renderer
     int language = -1;         // DS firmware language: -1 auto (system locale), 1 EN, 2 FR, 3 DE, 4 IT, 5 ES
     bool europe = false;       // a Europe ROM (AZEP, BKIP): also carries German and Italian
     bool hd_text = false;      // HD vector dialogue text (Inter Bold TrueType font)
@@ -65,6 +65,13 @@ struct MenuState {
     // Developer only (--dev or dev=1 in settings.ini; never shown to players): the Dev category's shared rows (the test
     // state library, the debug rows, the warp; dev_menu.hpp). A choice there gives MenuResult::Dev, with dev.action.
     ntr::dev::State dev;
+    int frame_rate = 0;        // 3D frame rate: 0 Off, 1 60, 2 120, 3 144, 4 165, 5 240
+    // Phantom Hourglass Phase 0 enhancement options (all default Off / Normal; hidden in Spirit Tracks):
+    int sail_speed = 0;        // Sailing speed: 0 Normal, 1 1.5x, 2 2x
+    bool sea_cam_invert = false;
+    bool free_cam = false;
+    bool rumble = false;
+    bool action_prompt = false;
 };
 
 enum class MenuResult { None, Changed, Quit, SaveState, LoadState, Continue, ResetAchievements, ReportBug, Dev,

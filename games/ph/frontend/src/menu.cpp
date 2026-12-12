@@ -28,6 +28,7 @@ std::vector<const AchievementView*> filtered_achievements(const AchievementsSnap
 // The Settings page shows one category at a time (kCategory, the line of chips at its top); the buttons at the end
 // (Continue, Report a bug, Quit) are on every one.
 enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kWide, kFps, kFullscreen, kMinimap, kMinimapEdit, kStick, kLanguage, kLid, kShip,
+             kSailSpeed, kSeaCam, kFreeCam, kRumble, kActionPrompt,
              kPadPlay, kPadMode, kPointerSpeed, kChoiceSelect, kAimMode, kAimSpeed, kItemHold, kPadLayout, kBindFace, kBindMove, kBindReset,
              kKeyLayout, kKeyFace, kKeyMove, kKeyExtra, kKeyReset,
              kDev, kDevFirst, kDevLast = kDevFirst + ntr::dev::kRowCount - 1,  // (the shared rows, dev_menu.hpp)
@@ -48,7 +49,8 @@ int row_category(int row) {
     switch (row) {
         case kScreen: case kPicture: case kHdText: case kSubtitles: case kFps: case kFullscreen: case kMinimap: case kMinimapEdit: return 0;
         case kRenderer: case kResolution: case kTextures: case kFixes: case kFrameRate: case kWide: return 1;
-        case kStick: case kLanguage: case kLid: case kShip: return 2;
+        case kStick: case kLanguage: case kLid: case kShip:
+        case kSailSpeed: case kSeaCam: case kFreeCam: case kRumble: case kActionPrompt: return 2;
         case kPadPlay: case kPadMode: case kPointerSpeed: case kChoiceSelect: case kAimMode: case kAimSpeed: case kItemHold: case kPadLayout: case kBindFace: case kBindMove: case kBindReset: return kButtonsCategory;
         case kKeyLayout: case kKeyFace: case kKeyMove: case kKeyExtra: case kKeyReset: return kKeyboardCategory;
         case kDev: return kDevCategory;
@@ -114,13 +116,18 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
             if (s.gpu && kScales[i] == s.scale) chosen = i + 1;
         r[kResolution] = {"Resolution", {"1x", "2x", "4x", "6x", "8x"}, chosen, {!s.gpu, s.gpu, s.gpu, s.gpu, s.gpu}, {}, {}};
     }
-    const bool gl = s.gpu && !s.compute;  // texture filtering is only implemented by the classic OpenGL renderer
-    r[kTextures] = {"3D textures (GPU)", {"Pixels", "Smooth", "Sharp", "xBR"}, gl ? s.textures : 0, {true, gl, gl, gl}, {}, {}};
+    const bool gpu = s.gpu;  // CPU/GPU texture filtering works on both OpenGL and Compute
+    r[kTextures] = {"Texture filter", {"Off", "Smooth", "xBR 2x", "xBR 3x", "xBR 4x", "HQ2x", "HQ3x", "HQ4x"},
+                    gpu ? std::clamp(s.textures, 0, 7) : 0,
+                    {true, gpu, gpu, gpu, gpu, gpu, gpu, gpu}, {}, {}};
     // (Seams: the GPU renderer's better polygons. Warp: textures the DS bends with the view, cut into a grid.)
     r[kFixes] = {"3D fixes", {"Off", "Seams", "Warp", "Both"}, s.gpu ? s.fixes : s.fixes & 2, {true, s.gpu, true, s.gpu}, {}, {}};
-    // 3D at 60 fps: the game draws its 3D at 30, and each new scene is first shown blended with the one before
-    // (VideoSettings::interpolate). A test, off by default; the hint line says what it costs.
-    r[kFrameRate] = {"3D frame rate (test)", {"30 fps", "60 fps"}, s.interp ? 1 : 0, {true, true}, {}, {}};
+    // 3D frame rate (Phase 0: Off = 30 Hz as drawn; 60..240 currently map to 3D scene interpolation).
+    {
+        const int fr = s.frame_rate > 0 ? std::clamp(s.frame_rate, 0, 5) : (s.interp ? 1 : 0);
+        r[kFrameRate] = {"3D frame rate", {"Off", "60", "120", "144", "165", "240"}, fr,
+                         std::vector<bool>(6, true), {}, {}};
+    }
     r[kPicture] = {"Picture", {"Sharp", "Smooth"}, s.smooth ? 1 : 0, {true, true}, {}, {}};
     r[kHdText] = {"HD text", {"Off", "On"}, s.hd_text ? 1 : 0, {true, true}, {}, {}};
     r[kSubtitles] = {"Top text on touch", {"Off", "On"}, s.subtitles ? 1 : 0, {true, true}, {}, {}};
@@ -158,6 +165,11 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     // The ship with buttons, keys and the mouse (ph_boat.hpp): go / stop, the jump, the cannon at the sight, the chart and
     // the view; at sea only, on foot nothing changes.
     r[kShip] = {"Ship: controller controls", {"Off", "On"}, (s.boat & 1) ? 1 : 0, {true, true}, {}, {}};
+    r[kSailSpeed] = {"Sailing speed", {"Normal", "1.5x", "2x"}, std::clamp(s.sail_speed, 0, 2), {true, true, true}, {}, {}};
+    r[kSeaCam] = {"Sea camera", {"Normal", "Inverted"}, s.sea_cam_invert ? 1 : 0, {true, true}, {}, {}};
+    r[kFreeCam] = {"Free camera", {"Off", "On"}, s.free_cam ? 1 : 0, {true, true}, {}, {}};
+    r[kRumble] = {"Rumble", {"Off", "On"}, s.rumble ? 1 : 0, {true, true}, {}, {}};
+    r[kActionPrompt] = {"Action prompt", {"Off", "On"}, s.action_prompt ? 1 : 0, {true, true}, {}, {}};
     // Button actions: Link's sword, roll and talk on the buttons (ph_actions.hpp); a patched ROM has its own.
     r[kPadPlay] = {"Button actions (sword, roll, talk)", {"Off", "On"}, s.pad_play && !s.rom_patched ? 1 : 0,
                    {true, !s.rom_patched}, {}, {}};
@@ -201,12 +213,27 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     r[kQuit] = {"", {"Quit the game"}, -1, {true}, {}, {}};
     // Each row's label over its chips, or (when that does not fit the window) beside them.
     // Only the chosen category's rows (and the ones on every category) are laid out; the others have no chips.
+    auto chip_cols = [&](int row_idx, const Row& row, float avail_w) {
+        const int n = int(row.choices.size());
+        if (row_idx == kCategory || n <= 4) return std::max(1, n);
+        const float cw1 = (avail_w - gap * float(n - 1)) / float(n);
+        size_t max_len = 1;
+        for (const std::string& ch : row.choices) max_len = std::max(max_len, ch.size());
+        const float min_cw = std::min(56.0f * ui, float(std::max<size_t>(1, max_len)) * 11.0f * ui + 8.0f * ui);
+        return cw1 < min_cw ? (n + 1) / 2 : n;
+    };
     const float help_h = category == 2 ? float(std::size(kPadHelp)) * 18 * ui + 10 * ui
                        : category == kButtonsCategory ? float(kBindHelpLines) * 18 * ui + 10 * ui
                        : category == kKeyboardCategory ? float(kKeyHelpLines) * 18 * ui + 10 * ui : 0;
     float stacked = y + help_h;
-    for (int i = 0; i < kRowCount; i++)
-        if (row_shown(i, category, s)) stacked += (r[size_t(i)].label.empty() ? 0 : text + 8 * ui) + chip_h + 14 * ui;
+    for (int i = 0; i < kRowCount; i++) {
+        if (!row_shown(i, category, s)) continue;
+        const int n = int(r[size_t(i)].choices.size());
+        const int cols = chip_cols(i, r[size_t(i)], p.w - 2 * pad);
+        const int crows = std::max(1, (n + cols - 1) / cols);
+        const float chips_h = float(crows) * chip_h + float(crows - 1) * gap;
+        stacked += (r[size_t(i)].label.empty() ? 0 : text + 8 * ui) + chips_h + 14 * ui;
+    }
     const bool beside = stacked > win_h - pad - 10 * ui * 1.5f;
     const float label_w = beside ? (p.w - 2 * pad) * 0.36f : 0;
     float ry = y;
@@ -231,9 +258,15 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
             }
         }
         const int n = int(row.choices.size());
-        const float cw = (cwidth - gap * float(n - 1)) / float(n);
-        for (int i = 0; i < n; i++) row.chips.push_back({cx + float(i) * (cw + gap), ry, cw, chip_h});
-        ry += chip_h + (beside ? 8 : 14) * ui;
+        const int cols = chip_cols(i, row, cwidth);
+        const int crows = std::max(1, (n + cols - 1) / cols);
+        const float cw = (cwidth - gap * float(cols - 1)) / float(cols);
+        for (int c = 0; c < n; c++) {
+            const int col = c % cols, crow = c / cols;
+            row.chips.push_back({cx + float(col) * (cw + gap), ry + float(crow) * (chip_h + gap), cw, chip_h});
+        }
+        const float chips_h = float(crows) * chip_h + float(crows - 1) * gap;
+        ry += chips_h + (beside ? 8 : 14) * ui;
         if (i == kCategory) ry += 4 * ui;  // (a little room under the categories)
     }
     // Rows that do not fit above the hint line (a small window, a long category) scroll under the categories, as far
@@ -242,19 +275,20 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
         const float top = r[kCategory].chips.front().y + chip_h + 12 * ui;
         const float bottom = win_h - pad - 8 * ui * 1.5f - 6 * ui;
         auto row_top = [&](const Row& row) { return row.label.empty() || beside ? row.chips.front().y : row.label_at.y; };
+        auto row_bottom = [&](const Row& row) { return row.chips.back().y + chip_h; };
         const float end = std::max(ry, g.help_y > 0 ? g.help_y + help_h : 0.0f);
         float offset = 0;
         if (end > bottom && selected > kCategory && selected < kRowCount && row_shown(selected, category, s) &&
             !r[size_t(selected)].chips.empty()) {
             const Row& sel = r[size_t(selected)];
-            offset = std::clamp(sel.chips.front().y + chip_h - bottom, 0.0f, std::max(0.0f, row_top(sel) - top));
+            offset = std::clamp(row_bottom(sel) - bottom, 0.0f, std::max(0.0f, row_top(sel) - top));
         }
         g.rows_top = top, g.rows_bottom = bottom;
         if (g.help_y > 0) g.help_y -= offset;
         for (int i = kCategory + 1; i < kRowCount; i++) {
             Row& row = r[size_t(i)];
             if (row.chips.empty()) continue;
-            const float t = row_top(row) - offset, b = row.chips.front().y + chip_h - offset;
+            const float t = row_top(row) - offset, b = row_bottom(row) - offset;
             if (t < top - 0.5f || b > bottom + 0.5f) {
                 (t < top - 0.5f ? g.more_above : g.more_below) = true;
                 row.label.clear();
@@ -319,14 +353,17 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
             s.scale = kScales[choice - 1];
             break;
         case kTextures:
-            if (choice != 0 && (!s.gpu || s.compute)) return MenuResult::None;
-            s.textures = choice;
+            if (choice != 0 && !s.gpu) return MenuResult::None;
+            s.textures = std::clamp(choice, 0, 7);
             break;
         case kFixes:
             if ((choice & 1) && !s.gpu) return MenuResult::None;
             s.fixes = choice;
             break;
-        case kFrameRate: s.interp = choice == 1; break;
+        case kFrameRate:
+            s.frame_rate = std::clamp(choice, 0, 5);
+            s.interp = s.frame_rate > 0;
+            break;
         case kPicture: s.smooth = choice == 1; break;
         case kHdText: s.hd_text = choice == 1; break;
         case kSubtitles: s.subtitles = choice == 1; break;
@@ -353,6 +390,11 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
             break;
         case kPadMode: s.pad_mode = choice; break;
         case kShip: s.boat = (s.boat & ~1) | (choice == 1 ? 1 : 0); break;
+        case kSailSpeed: s.sail_speed = std::clamp(choice, 0, 2); break;
+        case kSeaCam: s.sea_cam_invert = choice == 1; break;
+        case kFreeCam: s.free_cam = choice == 1; break;
+        case kRumble: s.rumble = choice == 1; break;
+        case kActionPrompt: s.action_prompt = choice == 1; break;
         case kPointerSpeed: s.pointer_speed = choice; break;
         case kChoiceSelect: s.choice_select = choice == 1; break;
         case kAimMode: s.aim_mode = choice; break;
@@ -730,7 +772,8 @@ void Menu::draw_panel(ntr::GlPresenter& gl, const MenuState& s, float win_w, flo
         }
         if (int(i) == selected && !row.chips.empty()) {  // the keyboard's place: a bar beside the row's chips
             const ntr::Rect& c0 = row.chips.front();
-            gl.fill({c0.x - 8 * ui, c0.y, 3 * ui, c0.h}, kAccent);
+            const ntr::Rect& c1 = row.chips.back();
+            gl.fill({c0.x - 8 * ui, c0.y, 3 * ui, (c1.y + c1.h) - c0.y}, kAccent);
         }
         for (size_t c = 0; c < row.chips.size(); c++)
             chip(gl, row.chips[c], row.choices[c], int(c) == row.chosen, row.enabled[c], text, ui);
@@ -845,7 +888,7 @@ void Menu::draw_panel(ntr::GlPresenter& gl, const MenuState& s, float win_w, flo
                      : category == kButtonsCategory ? "A button already in use swaps places."
                      : category == kKeyboardCategory ? "A key already in use swaps places."
                      : s.gpu_failed ? "The GPU renderer could not start: software only."
-                     : category == 1 && s.interp ? "3D at 60 fps (test): blends the 3D, 1 frame more lag, more work."
+                     : category == 1 && (s.frame_rate > 0 || s.interp) ? "3D frame rate: blends 3D frames, 1 frame more lag, more work."
                                     : "Esc: close. Arrows: choose. PgUp/PgDn: category. Tab: page.";
     const float hint_size = std::min(small, (p.w - 2 * pad) / float(std::max<size_t>(std::strlen(hint), 1)));
     gl.text(p.x + pad, win_h - pad - small, hint_size, hint, capture >= 0 ? kAccent : kHint);

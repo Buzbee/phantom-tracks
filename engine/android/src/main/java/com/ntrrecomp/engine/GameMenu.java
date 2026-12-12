@@ -235,17 +235,14 @@ final class GameMenu {
                 NativeInput.nativeSetVideo(true, scales[i]);
                 refresh();
             }, new boolean[] {software, hardware, hardware});
-            if (opengl) {
-                list.addView(label("3D textures", (computeFailed ? "Compute is unavailable, so the standard GPU renderer is active. "
-                        : "") + "Pixels keeps the DS's blocky texels; Smooth blends them; Sharp keeps them crisp with soft edges between; xBR redraws their edges as smooth lines, "
-                        + "like an emulator's xBRZ (more work for the GPU)."));
-                final int textures = Math.max(0, Math.min(3, prefs.getInt("textures", 0)));
-                chips(list, new String[] {"Pixels", "Smooth", "Sharp", "xBR"}, textures, i -> {
-                    prefs.edit().putInt("textures", i).apply();
-                    NativeInput.nativeSetTextures(i);
-                    refresh();
-                }, new boolean[] {true, true, true, true});
-            }
+            list.addView(label("Texture filter", "Available on OpenGL and Compute renderers. Smooth blends texels; "
+                    + "xBR and HQ upscale pixel art 2x-4x."));
+            final int texFilter = ScopedPrefs.getTexFilter(prefs);
+            chipsGrid(list, ScopedPrefs.TEX_FILTER_NAMES, hardware ? texFilter : 0, i -> {
+                prefs.edit().putInt("tex_filter", i).remove("textures").apply();
+                NativeInput.nativeSetTextures(i);
+                refresh();
+            }, new boolean[] {true, hardware, hardware, hardware, hardware, hardware, hardware, hardware}, 4);
             list.addView(label("3D fixes", "Seams: reduce polygon gaps in upscaled 3D. Warp: stabilize textures."));
             final int fixes = Math.max(0, Math.min(3, prefs.getInt("fixes", 0)));
             chips(list, new String[] {"Off", "Seams", "Warp", "Both"}, hardware ? fixes : (fixes & 2), i -> {
@@ -253,14 +250,13 @@ final class GameMenu {
                 NativeInput.nativeSetFixes(i);
                 refresh();
             }, new boolean[] {true, hardware, true, hardware});
-            // The 3D at 60 fps (a test, off by default): the game draws its 3D at 30 fps; each new scene is first shown
-            // blended with the one before. Each blended scene is built a second time, which weak phones feel.
-            toggle(list, "3D at 60 fps (test)", "Smoother 3D motion: the game's 30 fps 3D is blended up to 60. Adds one "
-                    + "frame of delay and some work each frame; on phones that already drop below 60 fps it can slow "
-                    + "the game down.", prefs.getBoolean("interpolate", false), on -> {
-                        prefs.edit().putBoolean("interpolate", on).apply();
-                        NativeInput.nativeSetInterpolate(on);
-                    });
+            list.addView(label("3D frame rate", "Smoother 3D motion: interpolates the game's 30 fps 3D. Off runs as drawn."));
+            final int frameRate = ScopedPrefs.getFrameRate(prefs);
+            chipsGrid(list, ScopedPrefs.FRAME_RATE_NAMES, frameRate, i -> {
+                prefs.edit().putInt("frame_rate", i).remove("interpolate").apply();
+                NativeInput.nativeSetFrameRate(i);
+                refresh();
+            }, null, 3);
             final boolean wideAvailable = prefs.getBoolean("gpu", cfg.gpuDefault) && !NativeInput.nativeGpuFailed();
             final int wideMode = prefs.getBoolean("wide", false) ? Math.max(1, Math.min(3, prefs.getInt("wide_mode", 1))) : 0;
             final int[] wideModes = {0, 3, 1, 2};  // the chips: 4:3 (off), 16:10, 16:9, 21:9
@@ -319,6 +315,38 @@ final class GameMenu {
                 prefs.edit().putString("language", langValues[i]).apply();
                 refresh();
             }, null);
+            if (cfg.boatControls) {
+                section(list, "Enhancements");
+                list.addView(label("Sailing speed", "Ship speed multiplier while sailing."));
+                final int sailSpeed = Math.max(0, Math.min(2, prefs.getInt("sail_speed", 0)));
+                chips(list, new String[] {"Normal", "1.5x", "2x"}, sailSpeed, i -> {
+                    prefs.edit().putInt("sail_speed", i).apply();
+                    NativeInput.nativeSetSailSpeed(i);
+                    refresh();
+                }, null);
+                list.addView(label("Sea camera", "Direction the sea camera turns."));
+                final boolean seaInvert = prefs.getBoolean("sea_cam_invert", false);
+                chips(list, new String[] {"Normal", "Inverted"}, seaInvert ? 1 : 0, i -> {
+                    prefs.edit().putBoolean("sea_cam_invert", i == 1).apply();
+                    NativeInput.nativeSetSeaCamInvert(i == 1);
+                    refresh();
+                }, null);
+                toggle(list, "Free camera", "Orbit the camera around Link on land.",
+                        prefs.getBoolean("free_cam", false), on -> {
+                            prefs.edit().putBoolean("free_cam", on).apply();
+                            NativeInput.nativeSetFreeCam(on);
+                        });
+                toggle(list, "Rumble", "Controller rumble feedback.",
+                        prefs.getBoolean("rumble", false), on -> {
+                            prefs.edit().putBoolean("rumble", on).apply();
+                            NativeInput.nativeSetRumble(on);
+                        });
+                toggle(list, "Action prompt", "Show context action prompt on HUD.",
+                        prefs.getBoolean("action_prompt", false), on -> {
+                            prefs.edit().putBoolean("action_prompt", on).apply();
+                            NativeInput.nativeSetActionPrompt(on);
+                        });
+            }
             if (cfg.achievementsHandler != null) {
                 final File achFile = new File(gameFilesDir(), "saves/achievements.txt");
                 row(list, cfg.achievementsHandler.menuLabel(achFile, true), () ->
@@ -899,24 +927,33 @@ final class GameMenu {
 
     /** A row of choices; `enabled` (may be null: all) greys out the ones not available. */
     private void chips(LinearLayout list, String[] names, int selected, OnChoice onChoice, boolean[] enabled) {
-        final LinearLayout row = new LinearLayout(activity);
-        for (int i = 0; i < names.length; i++) {
-            final int index = i;
-            final boolean on = enabled == null || enabled[i];
-            final boolean sel = i == selected;
-            final TextView b = text(names[i], 16, sel ? Color.BLACK : on ? Color.WHITE : 0xFF606068);
-            b.setGravity(Gravity.CENTER);
-            b.setTypeface(Typeface.DEFAULT_BOLD);
-            // One line always ("Graphics" wrapped to "Graphic / s"): the text shrinks a little instead when a name
-            // doesn't fit (a narrow screen).
-            b.setMaxLines(1);
-            b.setAutoSizeTextTypeUniformWithConfiguration(11, 16, 1, TypedValue.COMPLEX_UNIT_SP);
-            b.setBackground(rounded(sel ? ACCENT : on ? ROW : 0xFF202028));
-            if (on) b.setOnClickListener(v -> onChoice.pick(index));
-            final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, px(44), 1);
-            lp.setMargins(i == 0 ? 0 : px(6), px(6), 0, px(4));
-            row.addView(b, lp);
+        chipsGrid(list, names, selected, onChoice, enabled, names.length);
+    }
+
+    /** Multi-row chip grid with at most `maxCols` chips per row so wide choice sets never squish. */
+    private void chipsGrid(LinearLayout list, String[] names, int selected, OnChoice onChoice, boolean[] enabled, int maxCols) {
+        final int cols = Math.max(1, maxCols);
+        for (int start = 0; start < names.length; start += cols) {
+            final LinearLayout row = new LinearLayout(activity);
+            final int end = Math.min(names.length, start + cols);
+            for (int i = start; i < end; i++) {
+                final int index = i;
+                final boolean on = enabled == null || enabled[i];
+                final boolean sel = i == selected;
+                final TextView b = text(names[i], 16, sel ? Color.BLACK : on ? Color.WHITE : 0xFF606068);
+                b.setGravity(Gravity.CENTER);
+                b.setTypeface(Typeface.DEFAULT_BOLD);
+                // One line always ("Graphics" wrapped to "Graphic / s"): the text shrinks a little instead when a name
+                // doesn't fit (a narrow screen).
+                b.setMaxLines(1);
+                b.setAutoSizeTextTypeUniformWithConfiguration(11, 16, 1, TypedValue.COMPLEX_UNIT_SP);
+                b.setBackground(rounded(sel ? ACCENT : on ? ROW : 0xFF202028));
+                if (on) b.setOnClickListener(v -> onChoice.pick(index));
+                final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, px(44), 1);
+                lp.setMargins(i == start ? 0 : px(6), px(6), 0, px(4));
+                row.addView(b, lp);
+            }
+            list.addView(row);
         }
-        list.addView(row);
     }
 }

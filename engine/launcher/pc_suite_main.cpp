@@ -530,6 +530,60 @@ bool copy_legacy_install(const fs::path& src, const fs::path& dst) {
 
 bool is_on(const std::string& v) { return v == "1" || v == "on"; }
 
+int resolve_tex_filter(const std::map<std::string, std::string>& cfg) {
+    if (auto it = cfg.find("tex_filter"); it != cfg.end() && !it->second.empty()) {
+        const std::string& v = it->second;
+        if (v == "1" || v == "smooth") return 1;
+        if (v == "2" || v == "xbr2") return 2;
+        if (v == "3" || v == "xbr3") return 3;
+        if (v == "4" || v == "xbr4") return 4;
+        if (v == "5" || v == "hq2") return 5;
+        if (v == "6" || v == "hq3") return 6;
+        if (v == "7" || v == "hq4") return 7;
+        return 0;
+    }
+    if (auto it = cfg.find("textures"); it != cfg.end() && !it->second.empty()) {
+        const std::string& v = it->second;
+        if (v == "1" || v == "smooth" || v == "2" || v == "sharp") return 1;
+        if (v == "3" || v == "xbr") return 2;
+    }
+    return 0;
+}
+
+int resolve_frame_rate(const std::map<std::string, std::string>& cfg) {
+    if (auto it = cfg.find("frame_rate"); it != cfg.end() && !it->second.empty()) {
+        const std::string& v = it->second;
+        if (v == "1" || v == "60") return 1;
+        if (v == "2" || v == "120") return 2;
+        if (v == "3" || v == "144") return 3;
+        if (v == "4" || v == "165") return 4;
+        if (v == "5" || v == "240") return 5;
+        return 0;
+    }
+    if (auto it = cfg.find("interpolate"); it != cfg.end() && !it->second.empty()) {
+        return is_on(it->second) ? 1 : 0;
+    }
+    return 0;
+}
+
+void erase_scoped_key(const fs::path& shared_ini, const std::vector<fs::path>& game_inis, int scope,
+                      const std::string& key) {
+    if (scope <= 0) {
+        auto sh = ntr::suite_cfg::load_ini(shared_ini);
+        if (sh.erase(key) > 0) ntr::suite_cfg::save_ini(shared_ini, sh);
+        for (const auto& gp : game_inis) {
+            auto gc = ntr::suite_cfg::load_ini(gp);
+            if (gc.erase(key) > 0) ntr::suite_cfg::save_ini(gp, gc);
+        }
+        return;
+    }
+    const size_t idx = size_t(scope - 1);
+    if (idx < game_inis.size()) {
+        auto gc = ntr::suite_cfg::load_ini(game_inis[idx]);
+        if (gc.erase(key) > 0) ntr::suite_cfg::save_ini(game_inis[idx], gc);
+    }
+}
+
 std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std::string>& cfg,
                                                  const std::map<std::string, std::string>& shared_cfg,
                                                  bool unpaced_run, int scope,
@@ -551,15 +605,12 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
     const std::string ren = get("renderer", "compute");
     const int ren_idx = ren == "software" ? 0 : (ren == "opengl" || ren == "gpu") ? 1 : 2;
     const bool gpu = ren_idx != 0;
-    const bool gl = ren_idx == 1;
 
     const std::string scale = get("scale", "4");
     const int scale_idx = scale == "2" ? 0 : scale == "6" ? 2 : scale == "8" ? 3 : 1;
 
-    const std::string tex = get("textures", "0");
-    const int tex_idx = (tex == "1" || tex == "smooth") ? 1
-                        : (tex == "2" || tex == "sharp") ? 2
-                        : (tex == "3" || tex == "xbr") ? 3 : 0;
+    const int tex_idx = resolve_tex_filter(cfg);
+    const int fr_idx = resolve_frame_rate(cfg);
 
     const std::string wide = get("wide", "");
     const std::string wide_mode = get("wide_mode", "off");
@@ -601,11 +652,11 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
         // Graphics (1)
         {"Renderer", {"Software", "OpenGL", "Compute"}, ren_idx, {true, true, true}, Kind::Stepper, int(Category::Graphics), "", "renderer"},
         {"Resolution", {"2x", "4x", "6x", "8x"}, scale_idx, {gpu, gpu, gpu, gpu}, Kind::Stepper, int(Category::Graphics), "Internal 3D resolution", "scale"},
-        {"3D textures", {"Pixels", "Smooth", "Sharp", "xBR"}, gl ? tex_idx : 0, {true, gl, gl, gl}, Kind::Stepper, int(Category::Graphics), "OpenGL renderer only", "textures"},
+        {"Texture filter", {"Off", "Smooth", "xBR 2x", "xBR 3x", "xBR 4x", "HQ2x", "HQ3x", "HQ4x"}, gpu ? tex_idx : 0, {true, gpu, gpu, gpu, gpu, gpu, gpu, gpu}, Kind::Stepper, int(Category::Graphics), "OpenGL and Compute renderers", "tex_filter"},
         {"Screen filter", {"Sharp pixels", "Smooth"}, is_on(get("smooth", "0")) ? 1 : 0, {}, Kind::Stepper, int(Category::Graphics), "", "smooth"},
         {"3D fixes", {"Off", "Fewer seams", "Stable textures", "Both"}, fixes, {}, Kind::Stepper, int(Category::Graphics), "Reduce polygon seams or texture warp", "fixes"},
         {"Widescreen", {"4:3", "16:10", "16:9", "21:9"}, wide_idx, {true, gpu, gpu, gpu}, Kind::Stepper, int(Category::Graphics), "", "wide"},
-        {"3D frame rate", {"30 fps", "60 fps"}, is_on(get("interpolate", "0")) ? 1 : 0, {}, Kind::Stepper, int(Category::Graphics), "Interpolate 3D motion", "interpolate"},
+        {"3D frame rate", {"Off", "60", "120", "144", "165", "240"}, fr_idx, {}, Kind::Stepper, int(Category::Graphics), "Interpolate 3D motion", "frame_rate"},
 
         // Controls (2)
         {"Input mode", {"Auto", "Controller", "Touch"}, pad_mode, {}, Kind::Stepper, int(Category::Controls), "", "pad_mode"},
@@ -639,32 +690,54 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
     if (game_id.empty() || game_id == "st")
         opts.push_back({"Spirit Flute Auto Duet", {"Off", "On"}, is_on(get("auto_duet", "0")) ? 1 : 0, {}, Kind::Toggle,
                         int(Category::Game), "Plays your part of the Lokomo duets", "auto_duet"});
-    if (game_id.empty() || game_id == "ph")
+    if (game_id.empty() || game_id == "ph") {
         opts.push_back({"Ship controls", {"Off", "On"}, get("ship_controls", "1") == "0" ? 0 : 1, {}, Kind::Toggle,
                         int(Category::Controls), "Go, stop, jump, cannon and view on the controller and keys", "ship_controls"});
+        opts.push_back({"Sailing speed", {"Normal", "1.5x", "2x"}, std::clamp(std::atoi(get("sail_speed", "0").c_str()), 0, 2),
+                        {}, Kind::Stepper, int(Category::Game), "Ship speed multiplier while sailing (PH)", "sail_speed"});
+        opts.push_back({"Sea camera", {"Normal", "Inverted"}, is_on(get("sea_cam_invert", "0")) ? 1 : 0,
+                        {}, Kind::Stepper, int(Category::Game), "Invert sea camera rotation (PH)", "sea_cam_invert"});
+        opts.push_back({"Free camera", {"Off", "On"}, is_on(get("free_cam", "0")) ? 1 : 0,
+                        {}, Kind::Toggle, int(Category::Game), "Right stick orbits camera on land (PH)", "free_cam"});
+        opts.push_back({"Rumble", {"Off", "On"}, is_on(get("rumble", "0")) ? 1 : 0,
+                        {}, Kind::Toggle, int(Category::Game), "Controller rumble feedback (PH)", "rumble"});
+        opts.push_back({"Action prompt", {"Off", "On"}, is_on(get("action_prompt", "0")) ? 1 : 0,
+                        {}, Kind::Toggle, int(Category::Game), "Context action prompt HUD (PH)", "action_prompt"});
+    }
     if (scope == 0 || scope == 1) {
         opts.push_back({"Join dual-screen 3D (PH test)", {"Off", "On"}, is_on(get("join_screens", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Game), "", "join_screens"});
     }
     return opts;
 }
 
-std::vector<std::pair<std::string, std::string>> defaults_for_category(int category) {
+std::vector<std::pair<std::string, std::string>> defaults_for_category(int category, const std::string& game_id = "") {
     using ntr::launcher::Category;
     switch (static_cast<Category>(category)) {
         case Category::Display:
             return {{"layout", "bottom"}, {"fullscreen", "0"}, {"fps", "0"},
                     {"fps_corner", "1"}, {"subtitles", "0"}, {"hd_text", "0"}};
         case Category::Graphics:
-            return {{"renderer", "compute"}, {"scale", "4"}, {"textures", "0"}, {"smooth", "0"},
-                    {"fixes", "0"}, {"wide", "0"}, {"wide_mode", "1"}, {"interpolate", "0"}};
+            return {{"renderer", "compute"}, {"scale", "4"}, {"tex_filter", "0"}, {"smooth", "0"},
+                    {"fixes", "0"}, {"wide", "0"}, {"wide_mode", "1"}, {"frame_rate", "0"}};
         case Category::Controls:
             return {{"pad_mode", "0"}, {"pad_play", "1"}, {"stick", "0"}, {"pointer_speed", "1"}, {"choice_select", "1"},
                     {"train_controls", "1"}, {"ship_controls", "1"},
                     {"pad_map", ntr::pad_map_string(ntr::default_button_map())},
                     {"key_map", ntr::key_map_string(ntr::default_button_map())},
                     {"blow_key", "16"}, {"lid_key", "6"}};
-        case Category::Game:
-            return {{"language", "auto"}, {"slot", "1"}, {"join_screens", "0"}, {"auto_duet", "0"}};
+        case Category::Game: {
+            std::vector<std::pair<std::string, std::string>> defs = {
+                {"language", "auto"}, {"slot", "1"}, {"join_screens", "0"}, {"auto_duet", "0"},
+            };
+            if (game_id.empty() || game_id == "ph") {
+                defs.push_back({"sail_speed", "0"});
+                defs.push_back({"sea_cam_invert", "0"});
+                defs.push_back({"free_cam", "0"});
+                defs.push_back({"rumble", "0"});
+                defs.push_back({"action_prompt", "0"});
+            }
+            return defs;
+        }
         case Category::Launcher:
             return {{"update_auto", "1"}};
         case Category::Advanced:
@@ -698,14 +771,11 @@ void build_launch_args(std::vector<std::string>& args, const std::map<std::strin
         else if (it->second == "2" || it->second == "21:9") args.push_back("--wide21");
         else if (it->second == "3" || it->second == "16:10") args.push_back("--wide1610");
     }
-    it = cfg.find("textures");
-    if (it != cfg.end() && !it->second.empty()) {
-        const std::string& tv = it->second;
-        const char* tex_arg = (tv == "1" || tv == "smooth") ? "smooth"
-                              : (tv == "2" || tv == "sharp") ? "sharp"
-                              : (tv == "3" || tv == "xbr") ? "xbr" : "pixels";
+    if (cfg.count("tex_filter") || cfg.count("textures")) {
+        static constexpr const char* kTexArgs[] = {"off", "smooth", "xbr2", "xbr3", "xbr4", "hq2", "hq3", "hq4"};
+        const int tf = std::clamp(resolve_tex_filter(cfg), 0, 7);
         args.push_back("--textures");
-        args.push_back(tex_arg);
+        args.push_back(kTexArgs[tf]);
     }
     it = cfg.find("fixes");
     if (it != cfg.end() && !it->second.empty()) {
@@ -723,7 +793,12 @@ void build_launch_args(std::vector<std::string>& args, const std::map<std::strin
     };
     if (get_on("fullscreen")) args.push_back("--fullscreen");
     if (get_on("hd_text")) args.push_back("--hd-text");
-    if (get_on("interpolate")) args.push_back("--interpolate");
+    if (cfg.count("frame_rate") || cfg.count("interpolate")) {
+        static constexpr const char* kFrArgs[] = {"off", "60", "120", "144", "165", "240"};
+        const int fr = std::clamp(resolve_frame_rate(cfg), 0, 5);
+        args.push_back("--frame-rate");
+        args.push_back(kFrArgs[fr]);
+    }
     if (unpaced_run) args.push_back("--unpaced");
     if (get_on("perf_log")) args.push_back("--perf-log");
     if (g.has_dev_tools && (get_on("dev") || !load_state_path.empty())) args.push_back("--dev");
@@ -988,9 +1063,16 @@ int main(int argc, char* argv[]) {
             continue;
         }
         if (act == ntr::launcher::Action::RestoreDefaults) {
-            const auto defs = defaults_for_category(win.active_category());
+            const std::string scope_gid = settings_scope == 0
+                                              ? std::string()
+                                              : std::string(games[size_t(settings_scope - 1)].id);
+            const auto defs = defaults_for_category(win.active_category(), scope_gid);
             if (!defs.empty()) {
                 ntr::suite_cfg::restore_scoped_keys(shared_ini_path, game_inis, settings_scope, defs);
+                if (win.active_category() == int(ntr::launcher::Category::Graphics)) {
+                    erase_scoped_key(shared_ini_path, game_inis, settings_scope, "textures");
+                    erase_scoped_key(shared_ini_path, game_inis, settings_scope, "interpolate");
+                }
                 toast_msg = "Defaults restored";
             }
             continue;
@@ -1099,6 +1181,8 @@ int main(int argc, char* argv[]) {
             } else if (!key.empty()) {
                 ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, settings_scope, key,
                                                  std::to_string(chosen));
+                if (key == "tex_filter") erase_scoped_key(shared_ini_path, game_inis, settings_scope, "textures");
+                if (key == "frame_rate") erase_scoped_key(shared_ini_path, game_inis, settings_scope, "interpolate");
             }
             continue;
         }
