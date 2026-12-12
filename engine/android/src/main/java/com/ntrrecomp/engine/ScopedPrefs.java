@@ -183,6 +183,7 @@ final class ScopedPrefs {
                 putBoolean(ctx, registry, 0, "free_cam", false);
                 putBoolean(ctx, registry, 0, "rumble", false);
                 putBoolean(ctx, registry, 0, "action_prompt", false);
+                putBoolean(ctx, registry, 0, "button_text", false);
             } else {
                 final List<GameConfig> games = registry.games();
                 final int idx = Math.max(0, Math.min(games.size() - 1, scope - 1));
@@ -194,6 +195,7 @@ final class ScopedPrefs {
                     e.putBoolean("free_cam", sh.getBoolean("free_cam", false));
                     e.putBoolean("rumble", sh.getBoolean("rumble", false));
                     e.putBoolean("action_prompt", sh.getBoolean("action_prompt", false));
+                    e.putBoolean("button_text", sh.getBoolean("button_text", false));
                 }
                 e.apply();
             }

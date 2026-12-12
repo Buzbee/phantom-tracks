@@ -708,6 +708,9 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
                         {}, Kind::Toggle, int(Category::Game), "Controller rumble feedback (PH)", "rumble"});
         opts.push_back({"Action prompt", {"Off", "On"}, is_on(get("action_prompt", "0")) ? 1 : 0,
                         {}, Kind::Toggle, int(Category::Game), "Context action prompt HUD (PH)", "action_prompt"});
+        opts.push_back({"Button names in text", {"Off", "On"}, is_on(get("button_text", "0")) ? 1 : 0,
+                        {}, Kind::Toggle, int(Category::Game), "The game's stylus instructions name your keys and buttons (PH)",
+                        "button_text"});
     }
     if (scope == 0 || scope == 1) {
         opts.push_back({"Join dual-screen 3D (PH test)", {"Off", "On"}, is_on(get("join_screens", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Game), "", "join_screens"});
@@ -740,6 +743,7 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
                 defs.push_back({"free_cam", "0"});
                 defs.push_back({"rumble", "0"});
                 defs.push_back({"action_prompt", "0"});
+                defs.push_back({"button_text", "0"});
             }
             return defs;
         }

@@ -352,6 +352,12 @@ final class GameMenu {
                             prefs.edit().putBoolean("action_prompt", on).apply();
                             NativeInput.nativeSetActionPrompt(on);
                         });
+                toggle(list, "Button names in text", "With Button actions, the game's instructions for the stylus "
+                        + "name the buttons that do it instead.",
+                        prefs.getBoolean("button_text", false), on -> {
+                            prefs.edit().putBoolean("button_text", on).apply();
+                            NativeInput.nativeSetButtonText(on);
+                        });
             }
             if (cfg.achievementsHandler != null) {
                 final File achFile = new File(gameFilesDir(), "saves/achievements.txt");

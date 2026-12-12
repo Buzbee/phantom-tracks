@@ -53,6 +53,7 @@ extern std::atomic<int> sail_speed;      // 0 Normal, 1 1.5x, 2 2x
 extern std::atomic<int> sea_cam_invert;  // 0 off, 1 on
 extern std::atomic<int> free_cam;        // 0 off, 1 on
 extern std::atomic<int> rumble;          // 0 off, 1 on
+extern std::atomic<int> button_text;     // PH: button names in text (0 off, 1 on); -1: no change
 extern std::atomic<int> action_prompt;   // 0 off, 1 on
 // The phone's pad editor: its gamepad map ("pad_map" as in settings.ini), new when pad_map_new is set.
 extern std::mutex pad_map_mutex;

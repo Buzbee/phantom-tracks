@@ -113,6 +113,8 @@ public final class NativeInput {
     public static native void nativeSetFreeCam(boolean on);
     public static native void nativeSetRumble(boolean on);
     public static native void nativeSetActionPrompt(boolean on);
+    /** Phantom Hourglass: the game's stylus instructions name the player's buttons (Button actions). */
+    public static native void nativeSetButtonText(boolean on);
 
     /** Widescreen mode: 0 off, 1 16:9, 2 21:9, 3 16:10. */
     public static native void nativeSetWide(int mode);
