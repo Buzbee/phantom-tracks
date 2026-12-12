@@ -21,6 +21,9 @@ static bool close_to(float a, float b, float eps = 0.6f) { return std::fabs(a - 
 static bool inside(const Rect& r, float w, float h) {
     return r.x >= -0.01f && r.y >= -0.01f && r.x + r.w <= w + 0.01f && r.y + r.h <= h + 0.01f;
 }
+static bool overlap(const Rect& a, const Rect& b) {
+    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
 constexpr int k169 = 43;  // 16:9's widescreen extra ((192 * 16 / 9 - 256) / 2)
 
 static void test_scenes() {
@@ -28,7 +31,7 @@ static void test_scenes() {
     f.playing = 1, f.wide_layer = 1;
     CHECK(single_scene(f) == SingleScene::Field);
     f.wide_layer = 0;
-    CHECK(single_scene(f) == SingleScene::Touch);
+    CHECK(single_scene(f) == SingleScene::Map);
     f.playing = 0;
     CHECK(single_scene(f) == SingleScene::Touch);
     // Not known: the screens decide (3D on the touch screen is the field; on top it may be the title).
@@ -74,6 +77,25 @@ static void test_field() {
     CHECK(x == 0);
 }
 
+static void test_map() {
+    const float W = 1920, H = 1080;
+    const SingleViews s = compute_single_views(W, H, SingleScene::Map, k169, 0);
+    // The map (touch screen, 2D, 4:3) at full height on the left; the 3D (top, wide) in the column beside it.
+    CHECK(s.views.bottom_shown && s.views.top_shown && s.framed);
+    CHECK(close_to(s.views.bottom.x, 0) && close_to(s.views.bottom.h, H));
+    CHECK(close_to(s.views.bottom.w, H * 4 / 3));
+    CHECK(s.views.top.x >= s.views.bottom.x + s.views.bottom.w);
+    CHECK(inside(s.views.top, W, H) && !overlap(s.views.top, s.views.bottom));
+    CHECK(close_to(s.views.top.w / s.views.top.h, (256 + 2 * k169) / 192.0f, 0.01f));
+    // A click on the map's centre: the DS's centre.
+    int x = 0, y = 0;
+    to_ds(s.views.bottom, 0, s.views.bottom.x + s.views.bottom.w / 2, H / 2, x, y);
+    CHECK(x == 128 && y == 96);
+    // A 4:3 window: the map leaves a quarter of the width for the 3D.
+    const SingleViews q = compute_single_views(1024, 768, SingleScene::Map, 0, 0);
+    CHECK(close_to(q.views.bottom.w, 768) && q.views.top.w > 0 && inside(q.views.top, 1024, 768));
+}
+
 static void test_layout_single_is_touch() {
     // Code that asks compute_views for Layout::Single gets the touch screen (the Field's main view).
     const Views a = compute_views(1280, 720, Layout::Single, false, k169, 1);
@@ -87,6 +109,7 @@ static void test_layout_single_is_touch() {
 int main() {
     test_scenes();
     test_field();
+    test_map();
     test_layout_single_is_touch();
     if (failures) {
         std::fprintf(stderr, "test_single_screen: %d failure(s)\n", failures);

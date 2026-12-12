@@ -19,6 +19,7 @@ namespace ntr {
 
 enum class SingleScene {
     Field,     // the 3D on the touch screen (land, sea, dungeons): it fills the picture, wide; the top screen a minimap
+    Map,       // the 3D on the top screen, the touch screen 2D (a map to draw on): the map at full height, the 3D beside
     Touch,     // a vehicle with its own touch controls (Spirit Tracks' train): the Touch layout, unchanged
 };
 
@@ -35,13 +36,15 @@ inline SingleScene single_scene(const SingleFrame& f) {
     if (f.vehicle || f.dual_3d) return SingleScene::Touch;
     if (f.playing == 0) return SingleScene::Touch;  // (menus: the touch screen for now)
     if (f.wide_layer == 1) return SingleScene::Field;
-    // (3D on the top screen: the touch screen alone for now.)
-    return SingleScene::Touch;
+    // (3D on the top screen while playing: the touch screen holds a map. Not known to be playing: the title's 3D
+    // is on top too, so it is shown as panels.)
+    return f.playing == 1 ? SingleScene::Map : SingleScene::Touch;
 }
 
 inline const char* single_scene_name(SingleScene s) {
     switch (s) {
         case SingleScene::Field: return "field";
+        case SingleScene::Map: return "map";
         case SingleScene::Touch: return "touch";
     }
     return "?";
@@ -70,6 +73,8 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
                                         bool map_allowed = true, bool at_sea = false) {
     SingleViews s;
     s.scene = scene;
+    const float top_w = 256.0f + (wide_layer != 1 ? 2.0f * float(wide_extra) : 0.0f);
+    const float touch_w = 256.0f + (wide_layer != 0 ? 2.0f * float(wide_extra) : 0.0f);
     switch (scene) {
         case SingleScene::Field:
         case SingleScene::Touch: {
@@ -81,6 +86,22 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
                 s.mini = {p.x + p.w - w - m, p.y + p.h * (at_sea ? 0.035f : 0.185f), w, h};
                 s.mini_shown = true;
             }
+            break;
+        }
+        case SingleScene::Map: {
+            // The map at full height on the left (at least a quarter of the width left for the column); the 3D framed
+            // in the column to its right, centred.
+            const float sc = std::max(0.0f, std::min(win_h / 192.0f, 0.75f * win_w / touch_w));
+            const float mw = touch_w * sc, mh = 192.0f * sc;
+            Views& v = s.views;
+            v.bottom_shown = v.top_shown = true;
+            v.bottom = {0, (win_h - mh) / 2, mw, mh};
+            const float col = win_w - mw, gap = std::min(col, win_h) * 0.06f;
+            const float cs = std::max(0.0f, std::min((col - 2 * gap) / top_w, (win_h - 2 * gap) / 192.0f));
+            const float tw = top_w * cs, th = 192.0f * cs;
+            v.top = {mw + (col - tw) / 2, (win_h - th) / 2, tw, th};
+            s.picture = {0, 0, win_w, win_h};
+            s.framed = true;
             break;
         }
     }
