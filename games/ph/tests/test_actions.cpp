@@ -228,6 +228,19 @@ void test_grab_step() {
     }
 }
 
+// Gongoron's run held on the buttons: its touch duration, which the game rolls him on from 21 (2 a frame).
+void test_goron_run() {
+    using ph::padhooks::goron_touch_duration;
+    int duration = goron_touch_duration(-1, true);
+    CHECK(duration == 0);  // (the first frame: a new touch)
+    int frames = 1;
+    while (duration < 21 && frames < 100) duration = goron_touch_duration(duration, true), frames++;
+    CHECK(frames == 12);
+    CHECK(goron_touch_duration(duration, false) == 0);  // (a walk: never long, or the game makes it a run)
+    for (int i = 0; i < 40000; i++) duration = goron_touch_duration(duration, true);
+    CHECK(duration == 0x7FFF);  // (kept within the game's s16)
+}
+
 // A patched ROM: which dumps Button actions take over from, and the flag a hook sets before a branch the patch may
 // have turned round (beq on a clean ROM, bne on the patch's), so that the branch goes the clean ROM's way.
 void test_patched_rom() {
@@ -264,6 +277,7 @@ int main() {
     test_select_tap();
     test_select_up();
     test_grab_step();
+    test_goron_run();
     test_patched_rom();
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);

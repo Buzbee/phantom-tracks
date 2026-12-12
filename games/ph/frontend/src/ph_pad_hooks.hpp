@@ -48,6 +48,16 @@ inline GrabStep grab_step(int way, int facing) {
     return kGrabNone;
 }
 
+// Gongoron (the Goron Temple, the Goron Game) has no roll gesture: he rolls once the stylus has been held far from him
+// for long enough (PlayerControl's touch duration at 21 or more, and the speed at 0.6 or more; ov023, EUR 02177e24).
+// So a run held on the buttons counts its frames as the game counts a touch's: 0 on the first, then 2 a frame (`last`:
+// the frame before's; -1: not running then). Anything else is 0: his walk stays a walk (from 4 on, the game takes the
+// walk's distance for full speed).
+inline int goron_touch_duration(int last, bool run) {
+    if (!run || last < 0) return 0;
+    return last < 0x7FFD ? last + 2 : 0x7FFF;
+}
+
 // A patched dump where Button actions take over from the patch's own code (its SHA-1, lower-case hex): every place
 // its patch changes has a hook (hooks.txt). So far StraDaMa's D-pad patch on the USA dump; the others (its PT-BR and
 // Europe versions, the Button controls patch) are not checked and keep their own controls.
