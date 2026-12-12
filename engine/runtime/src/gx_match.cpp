@@ -475,18 +475,78 @@ Blend blend(const std::vector<Entry>& a, const std::vector<Entry>& b, std::vecto
     };
     // The matrix mode each command of `b` runs in: object matrices are the ones in the position modes.
     std::vector<uint8_t> mode(b.size(), 0);
-    for (size_t i = 0, m = 0; i < b.size(); i += entry_count(b[i].op)) {
+    // For texture coordinates: the texture (TEXIMAGE_PARAM) each command of `b` is drawn with, and the polygon (vertex
+    // list, BEGIN_VTXS .. END_VTXS) it belongs to: texture coordinates set before a BEGIN_VTXS are for its list.
+    std::vector<uint32_t> tex(b.size(), 0), list(b.size(), 0);
+    size_t lists = 0;
+    for (size_t i = 0, m = 0, t = 0; i < b.size(); i += entry_count(b[i].op)) {
         if (b[i].op == 0x10) m = b[i].param & 3;
+        if (b[i].op == 0x2A) t = b[i].param;
+        if (b[i].op == 0x40) ++lists;
         mode[i] = uint8_t(m);
+        tex[i] = uint32_t(t);
+        list[i] = uint32_t(lists);
     }
+    // Each vertex list's span of its texture (12.4 texels; at least one texel), for telling a slide from a jump.
+    struct Span {
+        int32_t s0 = INT32_MAX, s1 = INT32_MIN, t0 = INT32_MAX, t1 = INT32_MIN;
+    };
+    std::vector<Span> spans(lists + 2);
+    {
+        bool open = false;
+        for (size_t i = 0; i < b.size(); i += entry_count(b[i].op)) {
+            if (b[i].op == 0x40) open = true;
+            if (b[i].op == 0x41) open = false;
+            if (b[i].op != 0x22) continue;
+            const size_t l = open ? list[i] : list[i] + 1;
+            list[i] = uint32_t(l);
+            const int32_t s = int16_t(b[i].param & 0xFFFF), t = int16_t(b[i].param >> 16);
+            Span& sp = spans[l];
+            sp.s0 = std::min(sp.s0, s), sp.s1 = std::max(sp.s1, s);
+            sp.t0 = std::min(sp.t0, t), sp.t1 = std::max(sp.t1, t);
+        }
+    }
+    const auto lerp_tex = [&](int32_t from, int32_t d) {  // from the new value back by d (the old one's difference)
+        return int32_t(from - int64_t(d) * (den - num) / den);
+    };
+    // Texture coordinates that slid between the scenes (scrolling sea, sky and spray) are blended; ones that jumped
+    // (an animation swapping pictures in one sheet) are not. A slide is less than half the polygon's own span of the
+    // texture, the short way round a repeating texture. From LinkFarore's PH-PC-Recomp (runtime/src/interp3d.c,
+    // render_pair; GPL-2.0-or-later). Returns whether it changed the command.
+    const auto blend_texcoord = [&](size_t ja, size_t jb) {
+        const uint32_t pa = a[ja].param, pb = b[jb].param;
+        if (pa == pb) return false;
+        const Span& sp = spans[list[jb]];
+        const int32_t span_s = sp.s1 >= sp.s0 ? std::max(16, sp.s1 - sp.s0) : 16;
+        const int32_t span_t = sp.t1 >= sp.t0 ? std::max(16, sp.t1 - sp.t0) : 16;
+        const uint32_t tp = tex[jb];
+        const int32_t sa = int16_t(pa & 0xFFFF), ta = int16_t(pa >> 16);
+        const int32_t sb = int16_t(pb & 0xFFFF), tb = int16_t(pb >> 16);
+        int32_t ds = sb - sa, dt = tb - ta;
+        const auto short_way = [](int32_t& d, int32_t size) {
+            d %= size;
+            if (d > size / 2) d -= size;
+            if (d < -size / 2) d += size;
+        };
+        if (tp & (1u << 16)) short_way(ds, 16 * (8 << ((tp >> 20) & 7)));  // (repeating in s: the width in 12.4)
+        if (tp & (1u << 17)) short_way(dt, 16 * (8 << ((tp >> 23) & 7)));
+        if (std::abs(ds) * 2 > span_s || std::abs(dt) * 2 > span_t) return false;
+        const int32_t s = lerp_tex(sb, ds), t = lerp_tex(tb, dt);
+        out[jb].param = (uint32_t(uint16_t(int16_t(t))) << 16) | uint16_t(int16_t(s));
+        return true;
+    };
     size_t blended = 0, snapped = 0;
-    // Blends the matrix commands of a run of commands that is the same in both scenes.
+    // Blends the matrix commands and texture coordinates of a run of commands that is the same in both scenes.
     const auto blend_range = [&](size_t ia, size_t ib, size_t n) {
         for (size_t k = 0; k < n;) {
             const uint8_t op = out[ib + k].op;
             const size_t len = std::min<size_t>(entry_count(op), n - k);
             const size_t ja = ia + k, jb = ib + k;
             k += len;
+            if (op == 0x22) {
+                blended += blend_texcoord(ja, jb);
+                continue;
+            }
             if (!is_matrix_param_op(op) || len != size_t(entry_count(op))) continue;
             bool changed = false;
             for (size_t p = 0; p < len; p++) changed |= a[ja + p].param != b[jb + p].param;

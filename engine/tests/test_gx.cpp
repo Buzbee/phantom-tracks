@@ -334,6 +334,78 @@ void test_camera_preserved_when_first_object_culled() {
     CHECK(param(out, 0x1C, 0) == 0x2000);     // object 2 still blended
 }
 
+
+// A textured quad: the camera, the texture (TEXIMAGE_PARAM `teximage`), and one vertex list whose texture coordinates
+// are a 16x16-texel square starting at (s, t) (12.4 fixed point: 16 = one texel).
+std::vector<Entry> textured(uint32_t teximage, int32_t s, int32_t t) {
+    std::vector<Entry> e;
+    const auto add = [&](uint8_t op, uint32_t p) { e.push_back({op, p}); };
+    add(0x10, 2);
+    const uint32_t camera[12] = {0x1000, 0, 0, 0, 0x1000, 0, 0, 0, 0x1000, 0, 0, 0};
+    for (uint32_t p : camera) add(0x17, p);
+    add(0x29, 0x001F00C0);
+    add(0x2A, teximage);
+    add(0x40, 1);
+    const int32_t corners[4][2] = {{0, 0}, {256, 0}, {256, 256}, {0, 256}};
+    for (const auto& c : corners) {
+        add(0x22, (uint32_t(uint16_t(int16_t(t + c[1]))) << 16) | uint16_t(int16_t(s + c[0])));
+        add(0x23, 0x00100010), add(0x23, 0x10);
+    }
+    add(0x41, 0);
+    add(0x50, 0);
+    return e;
+}
+int32_t tex_s(const std::vector<Entry>& e, int n) { return int16_t(param(e, 0x22, n) & 0xFFFF); }
+int32_t tex_t(const std::vector<Entry>& e, int n) { return int16_t(param(e, 0x22, n) >> 16); }
+
+// TEXIMAGE_PARAM sizes: 64x64 texels (8 << 3), repeating in s and t (bits 16, 17) or not.
+constexpr uint32_t kTex64 = (3u << 20) | (3u << 23);
+constexpr uint32_t kTex64Repeat = kTex64 | (1u << 16) | (1u << 17);
+
+// Scrolling water: the texture coordinates slid 4 texels in s and 2 in t (less than half the quad's 16): blended.
+void test_texcoord_slide() {
+    const auto a = textured(kTex64Repeat, 0, 0);
+    const auto b = textured(kTex64Repeat, 64, -32);
+    auto out = b;
+    const auto r = ntr::gx::blend(a, b, out, 1, 2);
+    CHECK(!r.cut);
+    CHECK(r.blended == 4);
+    for (int v = 0; v < 4; v++) {
+        CHECK(tex_s(out, v) == tex_s(b, v) - 32);
+        CHECK(tex_t(out, v) == tex_t(b, v) + 16);
+    }
+    auto quarter = b;
+    ntr::gx::blend(a, b, quarter, 1, 4);
+    CHECK(tex_s(quarter, 0) == 16);  // a quarter of the way from 0 to 64
+}
+
+// An animation swapping pictures in one sheet: the coordinates jumped 32 texels, more than half the quad's span, so
+// they are not blended (slid across the sheet, other pictures would show in between).
+void test_texcoord_jump() {
+    const auto a = textured(kTex64, 0, 0);
+    const auto b = textured(kTex64, 512, 0);
+    auto out = b;
+    const auto r = ntr::gx::blend(a, b, out, 1, 2);
+    CHECK(r.blended == 0);
+    for (int v = 0; v < 4; v++) CHECK(param(out, 0x22, v) == param(b, 0x22, v));
+}
+
+// A repeating texture scrolled past its edge: from s = 62 texels to 0.5 texel (the same as 64.5), 2.5 texels on the
+// short way round, not 61.5 back.
+void test_texcoord_wraps_short_way() {
+    const auto a = textured(kTex64Repeat, 62 * 16, 0);
+    const auto b = textured(kTex64Repeat, 8, 0);
+    auto out = b;
+    const auto r = ntr::gx::blend(a, b, out, 1, 2);
+    CHECK(r.blended == 4);
+    CHECK(tex_s(out, 0) == 8 - 20);  // half of 40 (2.5 texels) back from the new place
+    CHECK(tex_s(out, 1) == 8 + 256 - 20);
+    // Not repeating: the same values are a jump of 61.5 texels, left as they are.
+    const auto c = textured(kTex64, 62 * 16, 0), d = textured(kTex64, 8, 0);
+    auto out2 = d;
+    CHECK(ntr::gx::blend(c, d, out2, 1, 2).blended == 0);
+    CHECK(tex_s(out2, 0) == 8);
+}
 }  // namespace
 
 // The game-frame clock (Pacer): the game's scenes arrive every 2 frames, every fifth held 3. Shown 4 times a frame, the
@@ -406,6 +478,9 @@ int main() {
     test_repeated_chunks_frustum_shift();
     test_repeated_view_model_first_culled();
     test_camera_preserved_when_first_object_culled();
+    test_texcoord_slide();
+    test_texcoord_jump();
+    test_texcoord_wraps_short_way();
     test_pacer_even_pace();
     test_pacer_restarts();
     if (failures) {

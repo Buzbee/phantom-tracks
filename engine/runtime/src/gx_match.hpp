@@ -50,7 +50,9 @@ std::vector<std::pair<size_t, size_t>> align(const std::vector<Chunk>& a, const 
 // match (the same opcodes, or aligned chunks). Object matrices (position mode, other than the camera) have their 3x3
 // part blended as a rotation along the shortest arc plus a linear scale/shear; everything else is blended
 // element-wise. Matrix commands that jumped are left as they are in `b`; if the camera jumped, nothing is blended and
-// `cut` is set.
+// `cut` is set. Texture coordinates (TEXCOORD) that slid by less than half their polygon's span of the texture are
+// blended too, the short way round a repeating texture; ones that jumped further (another picture in the sheet) are
+// left as they are in `b`.
 struct Blend {
     size_t blended = 0;  // parameters changed (0: nothing to interpolate)
     size_t snapped = 0;  // matrix commands that jumped, left as they are in `b`
