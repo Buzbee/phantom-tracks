@@ -65,6 +65,7 @@ struct GameEntry {
     bool installed = false;
     bool can_play = false;
     std::string rom_line;
+    std::string rom_note;  // a D-pad patched ROM: ntr::kDpadPatchedNote
     std::string game_line;
     std::string resume_time;
     std::string migrate_line;
@@ -98,6 +99,7 @@ struct View {
     int art = 0;              // 0 = sea, 1 = railway
     uint32_t accent = 0x22B8CF;
     std::string rom_line;
+    std::string rom_note;  // shown under the ROM line, in the warning colour
     std::string game_line;
     std::string data_dir;
     std::string resume_time;
