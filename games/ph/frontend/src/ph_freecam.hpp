@@ -8,9 +8,11 @@
 // plain play (the sea, the pause screen, the game's screens) it eases back to the game's own view and in again after.
 //
 // Ported from LinkFarore's PH-PC-Recomp (commit 4797c2a): runtime/src/assist.c hle_camera_update, free_cam_frame and
-// camera(). Its addresses are the USA release's (AZEE): the camera manager 0x027E0F64, the touch-screen mode
-// 0x027E077C and the main-RAM table 0x02056BE4. The Europe release's table is not known, so main.cpp keeps the free
-// camera off there (and its hook is in azee/hooks.txt only).
+// camera(). Its addresses are the USA release's (AZEE): the camera manager 0x027E0F64 and the touch-screen mode
+// 0x027E077C (both in DTCM, the same on Europe). The reference reads the per-mode table at 0x02056BE4, but that is the
+// Europe release's address (the decomp's `data_02056be4`, byte[64]): its relocs.txt has the USA code load the table
+// from 0x02056BA0 (68 places) and never from 0x02056BE4, which on USA is 0x44 past the table's end. So USA uses
+// 0x02056BA0. The free camera stays off on Europe until it is played there (its hook is in azee/hooks.txt only).
 //
 // Pure here: the game's memory through `peek` (tests/test_freecam.cpp); the hook and its state are in ph_freecam.cpp.
 #pragma once
@@ -25,11 +27,16 @@ using Peek = std::function<uint32_t(uint32_t)>;
 
 constexpr uint32_t kCameraManager = 0x027E0F64;  // -> +4 the field's camera, +8 the other one
 constexpr uint32_t kUiMode = 0x027E077C;         // the touch screen's mode: 1 in play
-constexpr uint32_t kCameraTable = 0x02056BE4;    // per mode, bit 0: the camera at +8
-constexpr uint32_t kGameMode = 0x027E0618;       // 2: in the game
+// Per touch-screen mode, a byte; bit 0: the camera at +8 (decomp `data_02056be4`, byte[64], main RAM, so it moves).
+constexpr uint32_t kCameraTableUsa = 0x02056BA0;     // AZEE
+constexpr uint32_t kCameraTableEurope = 0x02056BE4;  // AZEP (not used yet: the free camera and prompt are USA-only)
+constexpr uint32_t kCameraTable = kCameraTableUsa;
+constexpr uint32_t kGameMode = 0x027E0618;  // 2: in the game
+
+constexpr uint32_t camera_table(bool europe) { return europe ? kCameraTableEurope : kCameraTableUsa; }
 
 // The camera the game projects the field through (0: none), as the reference's camera().
-uint32_t active_camera(const Peek& peek);
+uint32_t active_camera(const Peek& peek, uint32_t table = kCameraTable);
 
 // A camera swung round its look-at point `l` from `p`: by `yaw` radians and, for `h` -1 (lower, closer) .. 1 (higher,
 // farther), lowered or raised. Fills the new position and the camera's 4x3 matrix (Q12, row-major as the game keeps
@@ -63,12 +70,12 @@ inline float q12(uint32_t v) { return float(int32_t(v)) / 4096.0f; }
 inline int32_t to_q12(float v) { return int32_t(std::lround(v * 4096.0f)); }
 }  // namespace detail
 
-inline uint32_t active_camera(const Peek& peek) {
+inline uint32_t active_camera(const Peek& peek, uint32_t table) {
     const uint32_t m = peek(kCameraManager);
     if (!detail::in_ram(m)) return 0;
     const uint32_t mode = peek(kUiMode);
-    if (mode > 255) return 0;
-    const uint32_t cam = peek(m + ((detail::byte_at(peek, kCameraTable + mode) & 1) ? 8 : 4));
+    if (mode >= 64) return 0;  // (the table has 64 modes)
+    const uint32_t cam = peek(m + ((detail::byte_at(peek, table + mode) & 1) ? 8 : 4));
     return detail::in_ram(cam) ? cam : 0;
 }
 
