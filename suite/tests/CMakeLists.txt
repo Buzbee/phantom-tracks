@@ -40,3 +40,9 @@ if(WIN32)
   target_link_libraries(test_suite_launcher PRIVATE winhttp)
 endif()
 add_test(NAME suite_launcher COMMAND test_suite_launcher)
+
+# The 3D texture filters (third_party/texfilter): sizes, the RGB6A5 range, on / off transparency, the soft
+# see-through fallback.
+add_executable(test_texfilter ${NTR_ENGINE_DIR}/tests/test_texfilter.cpp)
+target_link_libraries(test_texfilter PRIVATE ntr_texfilter)
+add_test(NAME texfilter COMMAND test_texfilter)
