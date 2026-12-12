@@ -170,7 +170,8 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     r[kShip] = {"Ship: controller controls", {"Off", "On"}, (s.boat & 1) ? 1 : 0, {true, true}, {}, {}};
     r[kSailSpeed] = {"Sailing speed", {"Normal", "1.5x", "2x"}, std::clamp(s.sail_speed, 0, 2), {true, true, true}, {}, {}};
     r[kSeaCam] = {"Sea camera", {"Normal", "Inverted"}, s.sea_cam_invert ? 1 : 0, {true, true}, {}, {}};
-    r[kFreeCam] = {"Free camera", {"Off", "On"}, s.free_cam ? 1 : 0, {true, true}, {}, {}};
+    // (the free camera: the USA release only, ph_freecam.hpp)
+    r[kFreeCam] = {"Free camera", {"Off", "On"}, s.free_cam && !s.europe ? 1 : 0, {true, !s.europe}, {}, {}};
     r[kRumble] = {"Rumble", {"Off", "On"}, s.rumble ? 1 : 0, {true, true}, {}, {}};
     r[kActionPrompt] = {"Action prompt", {"Off", "On"}, s.action_prompt ? 1 : 0, {true, true}, {}, {}};
     // Button actions: Link's sword, roll and talk on the buttons (ph_actions.hpp); a patched ROM has its own.

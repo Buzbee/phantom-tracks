@@ -88,6 +88,7 @@
 #define PH_DATA_NAME "PhantomHourglass"
 #endif
 #include "ph_hooks.hpp"
+#include "ph_freecam.hpp"
 #include "ph_crest.hpp"
 #include "ph_temple.hpp"
 #include "ph_warp.hpp"  // (the Android menu's warp rows)
@@ -623,6 +624,7 @@ struct Shared {
     std::atomic<int> boat{1};                     // the Ship controls settings (Settings::boat)
     std::atomic<bool> sea_cam_invert{false};      // Settings::sea_cam_invert (ph_boat.hpp)
     std::atomic<int> sail_speed{0};               // Settings::sail_speed (ph_assist.hpp)
+    std::atomic<bool> free_cam{false};            // Settings::free_cam (ph_freecam.hpp)
     std::atomic<uint64_t> rumble{0};  // a pulse for the controllers: lo | hi << 16 | ms << 32 (ph_assist.hpp)
     std::atomic<uint32_t> boat_buttons{0};        // the ship's actions held (VehicleButton bits; the main loop, by boat_map)
     // Button actions' pointer is up (ph_actions.hpp): with the top screen alone shown, the touch screen is shown
@@ -938,6 +940,22 @@ public:
         // stays for the rest (B, the right stick). In a cutscene, where the pointer stays away, A also turns a
         // message's page (a tap on it: the same on every ROM). A finger or the mouse on the touch screen still comes
         // first.
+        // The free camera (the Free camera setting, ph_freecam.hpp): in plain play on land the right stick turns the
+        // camera round Link instead of bringing up the pointer. The USA release's addresses: off on the Europe one.
+        bool free_cam_steer = false;
+        {
+            const bool enabled = s_.free_cam.load() && !s_.europe;
+            const char* course = ph::warp::course_name(ph::warp::current_course());
+            const auto is = [course](const char* name) { return course && std::strcmp(course, name) == 0; };
+            const bool on = enabled && rt_->peek32(ph::freecam::kGameMode) == 2 && !is("sea") && !is("boss_last2") &&
+                            !is("demo_title") && !boat_on && rt_->peek32(ph::freecam::kUiMode) == 1;
+            free_cam_steer = on && live && !message && !cutscene && link_free && !aiming;
+            const uint32_t cam =
+                free_cam_steer ? ph::freecam::active_camera([this](uint32_t a) { return rt_->peek32(a); }) : 0;
+            ph::freecam::set_enabled(enabled);
+            ph::freecam::state().frame(enabled, on, cam != 0, float(s_.right_x.load()) / 1000.0f,
+                                       float(s_.right_y.load()) / 1000.0f, cam ? rt_->peek32(cam + 0x160) : 0);
+        }
         const float stick_x = live ? float(s_.pointer_stick_x.load()) / 1000.0f : 0.0f;
         const float stick_y = live ? float(s_.pointer_stick_y.load()) / 1000.0f : 0.0f;
         {
@@ -1010,7 +1028,8 @@ public:
                 if (debug) log_menu(objs, seq, match, f);
             }
             ntr::MenuYield::In yi;
-            if (live && !boat_on)  // (at sea the right stick is the view's, and the pointer the cannon's sight)
+            if (live && !boat_on && !free_cam_steer)  // (at sea the right stick is the view's, and the pointer the
+                                                      // cannon's sight; the free camera's on land)
                 yi.right_x = float(s_.right_x.load()) / 1000.0f, yi.right_y = float(s_.right_y.load()) / 1000.0f;
             yi.pointer_up = pointer_.shown() && pointer_.summoned(), yi.looking = can, yi.bar = match.panel != nullptr;
             yi.select = (held & ntr::KeySelect) != 0;
@@ -1076,7 +1095,8 @@ public:
         if (boat_on) pin.held &= ~ntr::KeyA, pin.pressed &= ~ntr::KeyA;
         if (live) {
             if (!choice_.active && !shop_.active) pin.stick_x = stick_x, pin.stick_y = stick_y;
-            if (!boat_on) pin.right_x = float(s_.right_x.load()) / 1000.0f, pin.right_y = float(s_.right_y.load()) / 1000.0f;
+            if (!boat_on && !free_cam_steer)  // (the free camera's right stick is not the pointer's)
+                pin.right_x = float(s_.right_x.load()) / 1000.0f, pin.right_y = float(s_.right_y.load()) / 1000.0f;
         }
         pointer_.set_speed(s_.pointer_speed.load());
         const bool was_pointing = pointer_.shown();
@@ -3728,6 +3748,7 @@ int main(int argc, char** argv) {
         shared.boat = settings.boat;
         shared.sea_cam_invert = settings.sea_cam_invert;
         shared.sail_speed = settings.sail_speed;
+        shared.free_cam = settings.free_cam;
         // The Rumble setting: the game thread's pulse, on every controller (PC and Android alike, through SDL).
         if (const uint64_t r = shared.rumble.exchange(0); r && settings.rumble)
             for (SDL_Gamepad* p : pads) SDL_RumbleGamepad(p, uint16_t(r), uint16_t(r >> 16), uint32_t(r >> 32));

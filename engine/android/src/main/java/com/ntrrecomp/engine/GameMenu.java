@@ -337,7 +337,9 @@ final class GameMenu {
                     NativeInput.nativeSetSeaCamInvert(i == 1);
                     refresh();
                 }, null);
-                toggle(list, "Free camera", "Orbit the camera around Link on land.",
+                // (the free camera: the USA release's addresses only, games/ph/frontend/src/ph_freecam.hpp)
+                toggle(list, "Free camera", eur ? "USA release only: off on this Europe ROM."
+                                                : "Right stick orbits the camera around Link on land.",
                         prefs.getBoolean("free_cam", false), on -> {
                             prefs.edit().putBoolean("free_cam", on).apply();
                             NativeInput.nativeSetFreeCam(on);

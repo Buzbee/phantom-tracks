@@ -208,7 +208,7 @@ Analysis analyze(const Program& program) {
         out.functions[i].extent = s.size;
     }
     // A hook on a function that is not listed (e.g. one a ROM patch added) is placed once discovery has found it,
-    // below. Only `before` and `instead` hooks can wait: a `replace` hook changes how the function is explored.
+    // below. Only `before`, `instead` and `after` hooks can wait: a `replace` hook changes how the function is explored.
     std::vector<const Hook*> later;
     for (const Hook& h : program.config.hooks) {
         if (h.at || h.expect) {  // (placed once every body is known: below)
@@ -217,12 +217,12 @@ Analysis analyze(const Program& program) {
         }
         auto it = out.index.find({h.module, h.addr});
         if (it == out.index.end()) {
-            if (h.instead || h.before) later.push_back(&h);
+            if (h.instead || h.before || h.after) later.push_back(&h);
             else out.warnings.push_back("hook target is not a known function: " + hex(h.addr));
             continue;
         }
         Function& f = out.functions[it->second];
-        (h.instead ? f.hook_instead : h.before ? f.hook_before : f.hook) = h.replacement;
+        (h.instead ? f.hook_instead : h.before ? f.hook_before : h.after ? f.hook_after : f.hook) = h.replacement;
     }
     size_t seeds = out.functions.size();
 
@@ -272,7 +272,7 @@ Analysis analyze(const Program& program) {
                 continue;
             }
         }
-        (h->instead ? f.hook_instead : f.hook_before) = h->replacement;
+        (h->instead ? f.hook_instead : h->after ? f.hook_after : f.hook_before) = h->replacement;
     }
     out.discovered = out.functions.size() - seeds;
     return out;

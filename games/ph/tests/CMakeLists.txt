@@ -141,3 +141,8 @@ add_test(NAME texfilter COMMAND test_texfilter)
 add_executable(test_assist test_assist.cpp)
 target_include_directories(test_assist PRIVATE ${NTR_GAME_DIR}/frontend/src)
 add_test(NAME assist COMMAND test_assist)
+
+# The free camera (frontend/src/ph_freecam.hpp): the camera found, the orbit round the look-at point, the easing.
+add_executable(test_freecam test_freecam.cpp)
+target_include_directories(test_freecam PRIVATE ${NTR_GAME_DIR}/frontend/src)
+add_test(NAME freecam COMMAND test_freecam)
