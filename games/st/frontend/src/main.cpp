@@ -96,6 +96,9 @@
 #include "touch_seq.hpp"
 #include "touch_zones.hpp"
 #include "choice_select.hpp"
+#include "shop_select.hpp"
+#include "menu_select.hpp"
+#include "st_menus.hpp"
 #include "vehicle_input.hpp"
 #include "st_actions.hpp"
 #include "item_aim.hpp"
@@ -563,6 +566,7 @@ struct Shared {
     bool rom_patched = false;  // a game built from a D-pad patched ROM: its own code plays Link (no Button actions)
     // Input, written by the main thread.
     std::atomic<uint32_t> held{0};
+    std::atomic<uint32_t> held_buttons{0};  // held, but the buttons alone: no left stick read as the D-pad
     std::atomic<uint32_t> pressed{0};  // went down since the game thread last took them (taps shorter than a frame)
     std::atomic<bool> touching{false};
     std::atomic<int> touch_x{0}, touch_y{0};
@@ -730,6 +734,7 @@ public:
         resume_pending_ = false;
         have_last_ = false;
         st::hd_text_reset();
+        shop_sel_.reset(), menu_sel_.reset(), menu_yield_.reset();
     }
 
     bool on_frame(const ntr::Frame& frame) override {
@@ -757,6 +762,7 @@ public:
         // (A scripted run takes only the script's input, so it does the same thing whatever happens in the window.)
         const bool live = script_.empty();
         uint32_t held = live ? s_.held.load() : 0;
+        uint32_t held_buttons = live ? s_.held_buttons.load() : 0;  // (the menu selector's: menu_select.hpp)
         uint32_t pressed = s_.pressed.exchange(0);
         if (!live) pressed = 0;
         bool touching = live && s_.touching.load();
@@ -777,7 +783,7 @@ public:
                 if (st.load_slot) s_.state_load = st.load_slot;
             }
             if (f >= st.frame && f < st.frame + st.frames) {
-                held |= st.buttons;
+                held |= st.buttons, held_buttons |= st.buttons;
                 if (f == st.frame) pressed |= st.buttons;
                 if (st.tx >= 0) touching = true, tx = st.tx, ty = st.ty;
                 if (st.blow) blow = true;
@@ -922,6 +928,7 @@ public:
         // the game). A finger or the mouse on the touch screen still comes first.
         {
             std::vector<ntr::ChoiceBox> answers;
+            std::vector<ntr::ShopWare> wares;
             ntr::ChoiceBox page;
             bool turn_page = false;
             if (pointer_on && s_.choice_select.load() && (dialogue || cutscene) && !flute_active) {
@@ -954,9 +961,78 @@ public:
                 last_choice_boxes_ = last_choice_lines_ = last_choice_answers_ = 0;
                 train_choice_keys_ = 0;
             }
+            if (pointer_on && s_.choice_select.load() && answers.empty()) wares = shop_wares(f);
+            if (!wares.empty()) turn_page = false;
             choice_ = choice_sel_.step(answers, held, pressed, stick_x, stick_y, turn_page ? &page : nullptr);
             held &= ~choice_.keys, pressed &= ~choice_.keys;
-            if (choice_.active) stick_x = stick_y = 0.0f, vraw_.lx = vraw_.ly = 0.0f;
+            // The shop's selector (shop_select.hpp): dormant until ov015 shop hooks/offsets are verified.
+            shop_ = shop_sel_.step(choice_.active ? std::vector<ntr::ShopWare>{} : wares, held, pressed, stick_x, stick_y);
+            held &= ~shop_.keys, pressed &= ~shop_.keys;
+            if (shop_.active != last_shop_ && st::pad_debug())
+                std::fprintf(stderr, "pad: shop selector %s (%d wares, frame %llu)\n", shop_.active ? "on" : "off",
+                             shop_sel_.count(), (unsigned long long)f);
+            last_shop_ = shop_.active;
+            if (choice_.active || shop_.active) stick_x = stick_y = 0.0f, vraw_.lx = vraw_.ly = 0.0f;
+        }
+        // The selector for the touch screen's menu bars (menu_select.hpp, st_menus.hpp): with a controller and Choices
+        // with D-pad on, while a measured bar is open on land, the D-pad moves a highlight between its buttons, A taps
+        // the button, B taps the bar's close arrow. Link still walks with the stick (a stick set to the D-pad does
+        // not move the highlight either: the selector has the buttons' own directions only); Select + D-pad still opens
+        // the game's screens. The right stick brings the pointer instead; MenuYield hands the bar back when the pointer
+        // is put away, on D-pad press, or when a bar opens. Off in a cutscene, dialogue, shop, flute, with an item
+        // held ready or aiming, and during a touch sequence; nothing but a measured bar in st_menus.hpp turns it on.
+        bool menu_put_away = false;  // (the pointer goes this frame: the selector has the bar)
+        {
+            const bool look = pointer_on && s_.choice_select.load();
+            st::set_touch_objs(look);
+            const bool lr_ready = link_free && !train && (held & (ntr::KeyL | ntr::KeyR));
+            const bool can = look && link_free && !cutscene && !dialogue && !item && !lr_ready && !aiming &&
+                             !seq_busy && !shop_.active && !flute_active;
+            ntr::MenuMatch match;
+            uint32_t seq = 0;
+            const bool debug = st::pad_debug();
+            if (can || (look && debug)) {  // (the debug log: the sprites of every screen, to measure bars)
+                std::vector<ntr::ObjRect> objs;
+                st::touch_objs(1, objs, seq);
+                if (can) ntr::find_panel(objs, st::menus::all(), match);
+                if (debug) log_menu(objs, seq, match, f);
+            }
+            ntr::MenuYield::In yi;
+            if (live && !train)  // (on the train the right stick is the view's)
+                yi.right_x = float(s_.right_x.load()) / 1000.0f, yi.right_y = float(s_.right_y.load()) / 1000.0f;
+            yi.pointer_up = pointer_.shown() && pointer_.summoned(), yi.looking = can, yi.bar = match.panel != nullptr;
+            yi.select = (held & ntr::KeySelect) != 0;
+            yi.held = ntr::MenuSelect::buttons_held(held, held_buttons), yi.pressed = pressed;
+            const ntr::MenuYield::Out yo = menu_yield_.step(yi);
+            held &= ~yo.keys, pressed &= ~yo.keys;
+            menu_put_away = yo.put_away;
+            if (yo.put_away && debug)
+                std::fprintf(stderr, "pad: menu takes the bar from the pointer (%s) (frame %llu)\n",
+                             yo.opened ? "a bar opened" : "D-pad", (unsigned long long)f);
+            ntr::MenuSelect::In mi;
+            mi.wanted = can && !yo.yield;
+            if (mi.wanted && match.panel) mi.match = &match;
+            mi.seq = seq;
+            if (mi.wanted != last_menu_wanted_ && debug)
+                std::fprintf(stderr, "pad: menu look %s (look %d free %d cutscene %d dialogue %d item %d aim %d seq %d "
+                             "yield %d) (frame %llu)\n", mi.wanted ? "on" : "off", int(look), int(link_free),
+                             int(cutscene), int(dialogue), int(item), int(aiming), int(seq_busy), int(yo.yield),
+                             (unsigned long long)f);
+            last_menu_wanted_ = mi.wanted;
+            mi.held = ntr::MenuSelect::buttons_held(held, held_buttons), mi.pressed = pressed;
+            mi.select = (held & ntr::KeySelect) != 0;
+            mi.touching = touching;
+            menu_ = menu_sel_.step(mi);
+            held &= ~menu_.keys, pressed &= ~menu_.keys;
+            held &= ~ntr::MenuSelect::stick_keys(menu_.active, mi.select);  // (the stick's directions: not the game's)
+            // (the debug log: the highlighted button and each tap, so a scripted run can check them)
+            const int focus = menu_sel_.panel() ? menu_sel_.focus() : -1;
+            const bool tap = menu_.touch && !last_menu_touch_;
+            if (debug && (focus != last_menu_focus_ || tap)) {
+                const std::string at = tap ? " tap " + std::to_string(menu_.x) + "," + std::to_string(menu_.y) : "";
+                std::fprintf(stderr, "pad: menu focus %d%s (frame %llu)\n", focus, at.c_str(), (unsigned long long)f);
+            }
+            last_menu_focus_ = focus, last_menu_touch_ = menu_.touch;
         }
         constexpr uint32_t kLeftRight = ntr::KeyLeft | ntr::KeyRight;
         ntr::Pointer::Input pin;
@@ -974,6 +1050,7 @@ public:
         const bool settled = !s_.choice_select.load() || (scene_quiet_ >= kSceneSettle && !scene_wait_);
         pin.needed = pointer_on && !scene && ((!link_free && settled) || (item && !aiming));
         pin.can_summon = pointer_on && live && !train && !aiming;  // (aiming: the right stick is the item's)
+        if (menu_put_away) pin.can_summon = false;  // (the menu selector took the bar: the pointer goes)
         pin.held = flute ? held & ~kLeftRight : held, pin.pressed = pressed;
         pin.item = item || (pad_play && train), pin.wide_extra = bot_extra;
         if (!flute) pin.stick_x = stick_x, pin.stick_y = stick_y;
@@ -994,6 +1071,8 @@ public:
         s_.pointer_shown = pointer_.visible(pointer_on) || aiming;
         if (ft.on && !touching) touching = true, tx = ft.x, ty = ft.y;
         if (choice_.touch && !touching) touching = true, tx = choice_.x, ty = choice_.y;  // (DS pixels already)
+        if (shop_.touch && !touching) touching = true, tx = shop_.x, ty = shop_.y;        // (the game's own pixels)
+        if (menu_.touch && !touching) touching = true, tx = menu_.x, ty = menu_.y;        // (DS pixels already)
         bool aim_touch = false;  // (the touch is the aiming's: Link may still walk, if the item lets him)
         if (aim.touch.on && !touching) touching = aim_touch = true, tx = aim.touch.x, ty = aim.touch.y;
         if (aim.blow) blow_sample = true;
@@ -1070,7 +1149,8 @@ public:
         // padhooks): the D-pad's moves decide from a direction held whether Link moves at all, the stick then the
         // exact way and speed. Without Button actions (a patched ROM: the patch's own code reads the game's D-pad)
         // the game gets that direction itself.
-        if (live && s_.stick_on.load() && (!touching || aim_touch) && !pointing && !aim.suppress_move) {
+        if (live && s_.stick_on.load() && (!touching || aim_touch) && !pointing && !choice_.active && !shop_.active &&
+            !aim.suppress_move) {
             const float sx = float(s_.stick_x.load()) / 1000.0f, sy = float(s_.stick_y.load()) / 1000.0f;
             st::set_stick(sx, sy);
             if (!pad_play) held |= st::stick_dpad(sx, sy);
@@ -1229,6 +1309,7 @@ public:
         }
         if (ok) {
             st::hd_text_reset();
+            shop_sel_.reset(), menu_sel_.reset(), menu_yield_.reset();
             if (!load_hd_text_.empty()) st::hd_text_restore(load_hd_text_);
         }
         load_hd_text_.clear();
@@ -1250,9 +1331,18 @@ private:
     // side): a ring with a dot, dark edged (aim_hud.hpp). While the choice selector is up (choice_select.hpp), its highlight on the
     // answer instead (`moves`: the HUD clusters the widescreen moved).
     void draw_pointer(const ntr::Rect& bottom, int extra, const ntr::HudMove* moves = nullptr, int count = 0) {
-        if (ntr::ChoiceBox b; choice_.active && choice_sel_.highlighted(b)) {
+        ntr::ChoiceBox b;
+        const bool lit = (choice_.active && choice_sel_.highlighted(b)) || (menu_.active && menu_sel_.highlighted(b));
+        if (lit) {
             ntr::HighlightRect rects[ntr::kHighlightRects];
             const int n = ntr::choice_highlight(b, bottom, extra, rects, moves, count);
+            for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
+            return;
+        }
+        if (ntr::ChoiceBox w; shop_.active && shop_sel_.highlighted(w)) {
+            ntr::HighlightRect rects[ntr::kHighlightRects];
+            const bool flat = shop_sel_.highlighted_flat();
+            const int n = ntr::choice_highlight(w, bottom, extra, rects, flat ? moves : nullptr, flat ? count : 0);
             for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
             return;
         }
@@ -1787,7 +1877,40 @@ private:
     st::actions::Pointer pointer_;   // Button actions' pointer on the game's screens (st_actions.hpp)
     ntr::ChoiceSelect choice_sel_;   // the selector for a conversation's choices (choice_select.hpp)
     ntr::ChoiceSelect::Out choice_;  // ... this frame
+    ntr::ShopSelect shop_sel_;       // the selector for a shop's wares (shop_select.hpp)
+    ntr::ShopSelect::Out shop_;      // ... this frame
+    bool last_shop_ = false;
     size_t last_choice_boxes_ = 0, last_choice_lines_ = 0, last_choice_answers_ = 0;  // (the debug log's: log_choices)
+    ntr::MenuSelect menu_sel_;   // the selector for the touch screen's menu bars (menu_select.hpp, st_menus.hpp)
+    ntr::MenuSelect::Out menu_;  // ... this frame
+    ntr::MenuYield menu_yield_;  // the pointer brought by the right stick has the bar meanwhile (menu_select.hpp)
+    bool last_menu_wanted_ = false;
+    int last_menu_focus_ = -1;
+    bool last_menu_touch_ = false;
+    const ntr::MenuPanel* last_menu_panel_ = nullptr;
+    uint32_t last_menu_hash_ = 0;
+    uint64_t last_menu_dump_ = 0;
+    // The debug log (pad-debug.txt): the bar found (or none) each time that changes, and the touch screen's sprites
+    // (raw attributes, box, palette, priority, mode) each time they change, at most once a second - to measure bars
+    // that st_menus.hpp does not know yet, and to check the ones it does.
+    void log_menu(const std::vector<ntr::ObjRect>& objs, uint32_t seq, const ntr::MenuMatch& match, uint64_t f) {
+        if (match.panel != last_menu_panel_) {
+            std::string t;
+            for (const ntr::MenuTarget& m : match.targets)
+                t += " " + std::to_string(m.id) + "@(" + std::to_string(int(m.box.cx())) + "," +
+                     std::to_string(int(m.box.cy())) + ")";
+            std::fprintf(stderr, "pad: menu %s:%s (seq %u, frame %llu)\n", match.panel ? match.panel->name : "none",
+                         t.c_str(), seq, (unsigned long long)f);
+            last_menu_panel_ = match.panel;
+        }
+        const uint32_t h = ntr::obj_hash(objs);
+        if (h == last_menu_hash_ || (last_menu_dump_ && f - last_menu_dump_ < 60)) return;
+        last_menu_hash_ = h, last_menu_dump_ = f;
+        std::fprintf(stderr, "pad: menu sprites %08x seq %u, %zu:%s (frame %llu)\n", h, seq, objs.size(),
+                     ntr::obj_list_text(objs).c_str(), (unsigned long long)f);
+    }
+    // Shop wares/buttons (shop_select.hpp): dormant until ov015 shop actor offsets & touch hooks are verified.
+    std::vector<ntr::ShopWare> shop_wares(uint64_t /*f*/) { return {}; }
     // The item-aware aiming (item_aim.hpp): on while an item is held ready, its marks drawn instead of the pointer.
     ntr::ItemAim aim_;
     ntr::ItemHold hold_;  // (the Item hold setting's Toggle)
@@ -3491,9 +3614,12 @@ int main(int argc, char** argv) {
         // Buttons held (the keyboard's only while the menu is closed), fast-forward on the ` key.
         const bool* keys = SDL_GetKeyboardState(nullptr);
         shared.pad_connected = !pads.empty();
-        uint32_t pad_held = 0;
+        uint32_t pad_held = 0, pad_buttons = 0;
         const ntr::VehicleBinds* train_binds = on_train ? &settings.train_binds : nullptr;
-        for (SDL_Gamepad* p : pads) pad_held |= gamepad_buttons(p, settings.stick, settings.buttons, train_binds);
+        for (SDL_Gamepad* p : pads) {
+            pad_held |= gamepad_buttons(p, settings.stick, settings.buttons, train_binds);
+            pad_buttons |= gamepad_buttons(p, true, settings.buttons, train_binds);  // (its buttons, never its stick)
+        }
         {  // the train's actions held: its own buttons and keys (vehicle_binds.hpp)
             uint32_t tb = 0;
             if (on_train && !menu_open) {
@@ -3516,12 +3642,19 @@ int main(int argc, char** argv) {
         shared.aim_speed = settings.aim_speed;
         shared.item_hold = settings.item_hold;
         shared.held = (menu_open ? 0u : keyboard_buttons(settings.buttons, train_binds) | pad_held) | ntr::pad::held.load();
+        // (the same, the buttons alone - the keyboard's, the pads', the on-screen pad's, whose stick holds no buttons)
+        shared.held_buttons =
+            (menu_open ? 0u : keyboard_buttons(settings.buttons, train_binds) | pad_buttons) | ntr::pad::held.load();
         if (const uint32_t p = ntr::pad::pressed.exchange(0); p && !menu_open) shared.pressed |= p;
-        if (hold_back_start) shared.held = shared.held & ~ntr::KeyStart, shared.pressed &= ~ntr::KeyStart;  // (on-screen presses)
+        if (hold_back_start)
+            shared.held = shared.held & ~ntr::KeyStart, shared.held_buttons &= ~ntr::KeyStart,
+            shared.pressed &= ~ntr::KeyStart;  // (on-screen presses)
 #ifndef __ANDROID__
         // (The minimap's edit mode closed by A, B or Start: the game does not see that press until it is let go.)
         map_hold_back &= keyboard_buttons(settings.buttons) | pad_held;
-        if (map_hold_back) shared.held = shared.held & ~map_hold_back, shared.pressed &= ~map_hold_back;
+        if (map_hold_back)
+            shared.held = shared.held & ~map_hold_back, shared.held_buttons &= ~map_hold_back,
+            shared.pressed &= ~map_hold_back;
 #endif
         // The analog stick: the gamepad's left stick or the phone's on-screen one, whichever is pushed farther.
         if (const int want = ntr::pad::stick_mode.exchange(-1); want >= 0) settings.stick = want != 0;
