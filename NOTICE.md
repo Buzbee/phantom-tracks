@@ -16,6 +16,7 @@ by both games and came in with the port of features from PH-PC-Recomp.
 | The xBR filter inside `texfilter.c` (`xbr_scale`) | written in C by LinkFarore from Hyllian's xBR-lv2 shader | MIT (notice at the top of `texfilter.c`) |
 | `engine/third_party/hqx/` (HQ2x, HQ3x, HQ4x) | [hqx](https://github.com/grom358/hqx) by Maxim Stepin and Cameron Zemek, with PH-PC-Recomp's changes (`engine/third_party/hqx/README.md`) | LGPL-2.1-or-later (`engine/third_party/hqx/COPYING`) |
 | `games/st/frontend/src/st_warp.cpp`, `st_warp.hpp` and its hooks in `st_dev.cpp` (the developer warp: the scene request and loader, the `EntranceInfo` fields) | the method and addresses of [PH-PC-Recomp](https://github.com/LinkFarore/PH-PC-Recomp) by LinkFarore (`runtime/src/st_warp.c`, `recomp/hle_st.txt`); names from [zeldaret/st](https://github.com/zeldaret/st) | GPL-2.0-or-later |
+| The story view (`engine/frontend/src/layout.hpp`, `compute_story_views`; Phantom Hourglass's `story_now` in `games/ph/frontend/src/main.cpp`: Niko's picture story framed on black, the narration's band under it) | the layout and the band's rows from [PH-PC-Recomp](https://github.com/LinkFarore/PH-PC-Recomp) by LinkFarore (`runtime/src/single.c`, `place_story` and `ph_story`, commit 4797c2a), rewritten for this program's presenter | GPL-2.0-or-later |
 
 GPL-2.0-or-later, LGPL-2.1-or-later and MIT code may be combined in a GPL-3.0 program; each file keeps its own notice.
 [`docs/st_assist_triage.md`](docs/st_assist_triage.md) records what was and was not taken from PH-PC-Recomp's Spirit
