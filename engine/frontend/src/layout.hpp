@@ -4,10 +4,13 @@
 #pragma once
 
 #include <algorithm>
+#include <cmath>
 
 namespace ntr {
 
-enum class Layout { Bottom, Top, Both };  // the touch screen, the top screen, or both stacked
+// the touch screen, the top screen, both stacked, or Single: both made into one picture scene by scene
+// (single_screen.hpp; to compute_views it is the touch screen, the Single layout's field view)
+enum class Layout { Bottom, Top, Both, Single };
 
 struct Rect {
     float x = 0, y = 0, w = 0, h = 0;
@@ -27,6 +30,7 @@ inline Views compute_views(float win_w, float win_h, Layout layout, bool stretch
                            int wide_layer = 1) {
     constexpr float kW = 256, kH = 192;
     Views v;
+    if (layout == Layout::Single) layout = Layout::Bottom;
     if (wide_layer == 2) layout = Layout::Both;
     if (stretch) {
         v.top_shown = layout != Layout::Bottom;
@@ -161,6 +165,39 @@ inline Views compute_flute_views(float win_w, float win_h, bool stretch = false,
                          : (win_h - kContentH * scale) / 2.0f;
     v.top = {tx, y, tw, th};
     v.bottom = {bx, y + th, bw, bh};
+    return v;
+}
+
+// A picture story (Phantom Hourglass's opening, Niko's pictures; ready for Spirit Tracks' storybook): on the DS the
+// picture is on the touch screen and the narration types out in white on the black top screen, around its middle rows.
+// With one screen shown, the narration was off screen (or tiny in the minimap). The story view shows the touch screen's
+// picture alone (its 256 DS pixels, never the widescreen sides: there they show the room the picture is set up in),
+// framed on black, and under it a band of the top screen, rows kStoryBandY0 up to kStoryBandY1, the words in it at a
+// whole-number scale so they stay sharp. `bottom` is the picture, `top` the band (show it with
+// v0 = kStoryBandV0, v1 = kStoryBandV1). Ported from LinkFarore's PH-PC-Recomp (runtime/src/single.c, place_story).
+constexpr int kStoryBandY0 = 64, kStoryBandY1 = 144;
+constexpr float kStoryBandV0 = float(kStoryBandY0) / 192.0f, kStoryBandV1 = float(kStoryBandY1) / 192.0f;
+
+inline Views compute_story_views(float win_w, float win_h) {
+    constexpr float kBandRows = float(kStoryBandY1 - kStoryBandY0);
+    Views v;
+    if (win_w <= 0 || win_h <= 0) return v;
+    v.top_shown = v.bottom_shown = true;
+    // The band: about a fifth of the window's height, at a whole-number scale (narrower windows: as wide as they are).
+    float st = std::max(1.0f, std::round(win_h * 0.22f / kBandRows));
+    if (256.0f * st > win_w) st = std::max(1.0f, std::floor(win_w / 256.0f));
+    float band_w = 256.0f * st, band_h = kBandRows * st;
+    if (band_w > win_w) band_w = win_w, band_h = win_w * kBandRows / 256.0f;
+    const float m = win_h * 0.025f;  // the gap between the picture and the band is half of this
+    // The picture: the rest of the height, at the DS's 4:3.
+    float pic_h = std::max(0.0f, win_h - band_h - 2.5f * m), pic_w = pic_h * 256.0f / 192.0f;
+    if (pic_w > win_w) pic_w = win_w, pic_h = win_w * 192.0f / 256.0f;
+    const float block_h = pic_h + 0.5f * m + band_h;
+    const bool tall = win_h > win_w * 1.25f;  // (as compute_views: the phone held upright keeps it at the top)
+    float y = (win_h - block_h) / 2.0f;
+    if (tall) y = std::max(0.0f, std::min(y, win_h * 0.035f));
+    v.bottom = {(win_w - pic_w) / 2.0f, y, pic_w, pic_h};
+    v.top = {std::round((win_w - band_w) / 2.0f), std::round(y + pic_h + 0.5f * m), band_w, band_h};
     return v;
 }
 

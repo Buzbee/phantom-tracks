@@ -1,6 +1,7 @@
 // Internal runtime state shared by the service implementations (runtime.cpp, swi.cpp, nitro.cpp).
 #pragma once
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -13,6 +14,7 @@
 #include "fiber.hpp"
 #include "gl_between.hpp"
 #include "input_latch.hpp"
+#include "layer_jobs.hpp"
 #include "gx_stream.hpp"
 #include "ntr/recomp.h"
 #include "ntr/runtime.hpp"
@@ -38,7 +40,28 @@ public:
     void run_system(u64 ts) { RunSystem(ts); }
     u64 next_target() { return NextTarget(); }
     melonDS::DMA& dma(int i) { return DMAs[i]; }
+    // One DS frame asleep, as melonDS's NDS::RunFrame runs it: the CPUs, timers and the LCD are stopped, only the RTC
+    // runs (the other events wait). True when the whole frame went by asleep (the frame is blank), false when woken
+    // during it.
+    bool run_sleep_frame() {
+        const u64 frame_end = SysTimestamp + 560190;  // (33.51 MHz cycles per DS frame)
+        while (SysTimestamp < frame_end) {
+            const u64 target = std::min(NextTargetSleep(), frame_end);
+            ARM9Timestamp = target << ARM9ClockShift;
+            ARM7Timestamp = target;
+            TimerTimestamp[0] = TimerTimestamp[1] = target;
+            GPU.GPU3D.Timestamp = target;
+            RunSystemSleep(target);
+            if (!(CPUStop & melonDS::CPUStop_Sleep)) return false;
+        }
+        GPU.BlankFrame();
+        return true;
+    }
 };
+
+// The lid pulse and the sleep status the frontend sees (melon_platform.cpp; ntr/runtime.hpp has the rest).
+bool step_lid_pulse_frame();  // one frame of the pulse: whether it holds the lid closed
+void set_sleeping(bool on);
 
 struct GuestFiber {
     Fiber* fiber = nullptr;
@@ -72,10 +95,16 @@ public:
     void set_fast_cart(bool on) override;
     void set_cpu_speed(int multiplier) override { pending_cpu_speed_ = multiplier; }
     unsigned render_between(double x) override;
+    void set_layer_jobs(const LayerJob* jobs, int count) override {
+        layer_jobs_.set(jobs, count, video_.renderer != Renderer::Software);
+    }
     void request_save_state() override;
     void request_load_state(std::vector<uint8_t> state) override;
     void set_state_flags(uint32_t flags) override { state_flags_ = flags; }
     uint32_t peek32(uint32_t address) const override;
+    bool poke32(uint32_t address, uint32_t value) override;
+    bool engine_a_on_top() const override;
+    bool screen_swap() const override;
 
     // ---- save states (savestate.cpp) ----
     bool save_requested() const { return save_requested_; }
@@ -151,6 +180,7 @@ private:
     void advance();
     void end_frame();
     void mic_fast_frame();  // (mic_fast: once per frame from end_frame)
+    void sleep_frame();     // advance() while the DS is asleep (CPUStop_Sleep): one blank frame, or the wake
     u64 mic_fast_acc_ = 0, mic_fast_samples_ = 0, mic_fast_frames_ = 0;
     int mic_fast_state_ = -1;  // -1 unknown, 0 real IRQ, 1 native
     const char* mic_fast_why_ = nullptr;
@@ -196,6 +226,7 @@ private:
     u32 current_fiber_ = 0;
     Fiber* root_fiber_ = nullptr;
     bool quit_ = false;
+    bool asleep_ = false;   // the DS was asleep at the last frame (logged on change)
     int exit_code_ = 0;
 
     VideoSettings video_;            // in use
@@ -239,7 +270,8 @@ private:
 
     // GX command streams: frame interpolation, --gx-probe, --gx-check.
     std::unique_ptr<gx::Streams> gx_;
-    std::unique_ptr<GlBetween> between_;  // frames between emulated frames (display_rate)
+    std::unique_ptr<GlBetween> between_;
+    LayerJobs layer_jobs_;  // the Single layout's layer renders (layer_jobs.hpp)  // frames between emulated frames (display_rate)
     double perf_host_s_ = 0, perf_max_s_ = 0;
     u64 perf_steps_mark_ = 0, perf_calls_mark_ = 0;
 };

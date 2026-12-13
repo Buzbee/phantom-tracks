@@ -1,10 +1,12 @@
 // Phantom Hourglass's hooks (frontend/config/<code>/hooks.txt): the NitroSDK routines the runtime replaces.
 #include "ph_hooks.hpp"
 #include "game.hpp"
+#include "ph_dialogue.hpp"
 #include "ph_pad_hooks.hpp"
 #include "ph_text.hpp"
 
 extern "C" int ph_find_exit(NtrCpu* c);  // ph_temple.cpp
+extern "C" void ph_camera_update(NtrCpu* c, const uint32_t* args);  // ph_freecam.cpp
 
 #include <atomic>
 #include <cstdint>
@@ -84,6 +86,7 @@ void* find_hook(const char* name) {
         {"ph_os_irq_handler", reinterpret_cast<void*>(&ph_os_irq_handler)},
         {"ph_perspective_aspect", reinterpret_cast<void*>(&ph_perspective_aspect)},
         {"ph_camera_planes", reinterpret_cast<void*>(&ph_camera_planes)},
+        {"ph_camera_update", reinterpret_cast<void*>(&ph_camera_update)},
         {"ntr_nitro_save_context", reinterpret_cast<void*>(&ntr_nitro_save_context)},
         {"ntr_nitro_load_context", reinterpret_cast<void*>(&ntr_nitro_load_context)},
         {"ntr_nitro_init_context", reinterpret_cast<void*>(&ntr_nitro_init_context)},
@@ -101,9 +104,20 @@ void* find_hook(const char* name) {
         {"ph_pad_roll", reinterpret_cast<void*>(&ph_pad_roll)},
         {"ph_pad_interact", reinterpret_cast<void*>(&ph_pad_interact)},
         {"ph_pad_dialog", reinterpret_cast<void*>(&ph_pad_dialog)},
+        {"ph_rub_clash", reinterpret_cast<void*>(&ph_rub_clash)},
         {"ph_shop_ware", reinterpret_cast<void*>(&ph_shop_ware)},
         {"ph_pad_push", reinterpret_cast<void*>(&ph_pad_push)},
         {"ph_pad_push_hold", reinterpret_cast<void*>(&ph_pad_push_hold)},
+        {"ph_keys_read", reinterpret_cast<void*>(&ph_keys_read)},
+        {"ph_keys_screens_load", reinterpret_cast<void*>(&ph_keys_screens_load)},
+        {"ph_keys_screens_down", reinterpret_cast<void*>(&ph_keys_screens_down)},
+        {"ph_keys_screens_left", reinterpret_cast<void*>(&ph_keys_screens_left)},
+        {"ph_keys_collection_load", reinterpret_cast<void*>(&ph_keys_collection_load)},
+        {"ph_keys_collection", reinterpret_cast<void*>(&ph_keys_collection)},
+        {"ph_keys_screens2_load", reinterpret_cast<void*>(&ph_keys_screens2_load)},
+        {"ph_keys_screens2_right", reinterpret_cast<void*>(&ph_keys_screens2_right)},
+        {"ph_bmg_load", reinterpret_cast<void*>(&ph_bmg_load)},
+        {"ph_bmg_entry", reinterpret_cast<void*>(&ph_bmg_entry)},
     };
     for (const auto& h : kHooks)
         if (std::strcmp(h.name, name) == 0) return h.fn;

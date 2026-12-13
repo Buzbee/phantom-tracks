@@ -9,7 +9,9 @@
 #include "achievement_view.hpp"
 #include "game.hpp"
 #include "game_info.hpp"
+#include "ntr/runtime.hpp"
 #include "pad_input.hpp"
+#include "rom_art.hpp"
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetButtons)(JNIEnv*, jclass, jint held) {
     const uint32_t was = ntr::pad::held.exchange(uint32_t(held));
@@ -26,6 +28,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetMicSample)(J
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetLid)(JNIEnv*, jclass, jboolean closed) {
     ntr::pad::lid.store(closed != JNI_FALSE);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativePulseLid)(JNIEnv*, jclass) {
+    ntr::pulse_lid_close();
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeShowScreen)(JNIEnv*, jclass, jint layout) {
@@ -58,6 +64,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetHdText)(JNIE
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSubtitles)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::subtitles.store(on != JNI_FALSE ? 1 : 0);
 }
+// The Single layout's "Two-screen scenes" (GameMenu.java): 0 the two halves one above the other, 1 one camera.
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetOneCamera)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::one_camera.store(on != JNI_FALSE ? 1 : 0);
+}
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPadMode)(JNIEnv*, jclass, jint mode) {
     ntr::pad::pad_mode.store(mode >= 0 && mode <= 2 ? mode : 0);
@@ -88,6 +98,31 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetAimMode)(JNI
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetAimSpeed)(JNIEnv*, jclass, jint v) {
     ntr::pad::aim_speed.store(v >= 0 && v <= 4 ? v : 2);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPointerSpeed)(JNIEnv*, jclass, jint v) {
+    ntr::pad::pointer_speed.store(v >= 0 && v <= 2 ? v : 1);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetMenuHold)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::menu_hold.store(on != JNI_FALSE);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetChoiceSelect)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::choice_select.store(on ? 1 : 0);
+}
+
+// The menu's picture in `slot` (rom_art.hpp, from the player's ROM as the game started): {w, h, argb...}, or null.
+extern "C" JNIEXPORT jintArray JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeMenuPicture)(JNIEnv* env, jclass, jint slot) {
+    const ntr::RomPicture p = ntr::published_menu_picture(slot);
+    if (p.empty() || p.argb.size() != size_t(p.w) * size_t(p.h)) return nullptr;
+    const jsize n = jsize(2 + p.argb.size());
+    jintArray out = env->NewIntArray(n);
+    if (!out) return nullptr;
+    const jint size[2] = {p.w, p.h};
+    env->SetIntArrayRegion(out, 0, 2, size);
+    env->SetIntArrayRegion(out, 2, jsize(p.argb.size()), reinterpret_cast<const jint*>(p.argb.data()));
+    return out;
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetItemHold)(JNIEnv*, jclass, jint v) {
@@ -162,11 +197,59 @@ extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeComputeFail
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetTextures)(JNIEnv*, jclass, jint mode) {
-    ntr::pad::textures.store(int(mode));
+    ntr::pad::textures.store(std::clamp(int(mode), 0, 7));
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetInterpolate)(JNIEnv*, jclass, jboolean on) {
-    ntr::pad::interpolate.store(on ? 1 : 0);
+    const int v = on != JNI_FALSE ? 1 : 0;
+    ntr::pad::interpolate.store(v);
+    ntr::pad::frame_rate.store(v);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFrameRate)(JNIEnv*, jclass, jint rateIndex) {
+    const int idx = std::clamp(int(rateIndex), 0, 5);
+    ntr::pad::frame_rate.store(idx);
+    ntr::pad::interpolate.store(idx > 0 ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSailSpeed)(JNIEnv*, jclass, jint speed) {
+    ntr::pad::sail_speed.store(std::clamp(int(speed), 0, 2));
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSeaCamInvert)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::sea_cam_invert.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFreeCam)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::free_cam.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetRumble)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::rumble.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetActionPrompt)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::action_prompt.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetZeldaMove)(JNIEnv*, jclass, jint mode) {
+    ntr::pad::zelda_move.store(mode != 0 ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetZeldaKey)(JNIEnv*, jclass, jboolean held) {
+    ntr::pad::zelda_key.store(held != JNI_FALSE);
+}
+
+extern "C" JNIEXPORT jint JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeZeldaHud)(JNIEnv*, jclass) {
+    return ntr::pad::zelda_hud.load();
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetButtonText)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::button_text.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeButtonTextRules)(JNIEnv*, jclass) {
+    return ntr::pad::button_text_rules.load() ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetWide)(JNIEnv*, jclass, jint mode) {
@@ -368,6 +451,18 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeWarpArm)(JNIEnv
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeWarpCancel)(JNIEnv*, jclass) {
     ntr::pad::warp_cancel_req.store(true);
+}
+
+// "Go now": the game's own warp at once (a game whose adapter can, nativeWarpNowSupported). The flag is stored before
+// the course, which the game thread takes first.
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeWarpGo)(JNIEnv*, jclass, jint course, jint exitIdx) {
+    ntr::pad::warp_now_req.store(true);
+    ntr::pad::warp_arm_exit_req.store(int(exitIdx));
+    ntr::pad::warp_arm_course_req.store(int(course));
+}
+
+extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeWarpNowSupported)(JNIEnv*, jclass) {
+    return ntr::pad::warp_now_supported.load() ? JNI_TRUE : JNI_FALSE;
 }
 
 #endif

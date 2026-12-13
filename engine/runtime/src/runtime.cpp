@@ -224,6 +224,10 @@ void RuntimeImpl::map_pages() {
     }
     for (u32 a = 0; a < std::min<u32>(arm9.ITCMSize, 0x02000000); a += 0x1000)
         read_pages_[a >> 12] = arm9.ITCM + (a & (melonDS::ITCMPhysicalSize - 1));
+    // Port memory (ntr/recomp.h): main RAM's array past what a DS uses (DS mode only: a DSi uses all of it).
+    if (n.MainRAMMask + 1 <= NTR_PORT_MEM_RAM_OFFSET && NTR_PORT_MEM_RAM_OFFSET + NTR_PORT_MEM_SIZE <= n.MainRAMMaxSize)
+        for (u32 off = 0; off < NTR_PORT_MEM_SIZE; off += 0x1000)
+            read_pages_[(NTR_PORT_MEM_BASE + off) >> 12] = n.MainRAM + NTR_PORT_MEM_RAM_OFFSET + off;
     write_pages_ = read_pages_;
     cpu.read_pages = read_pages_.data();
     cpu.write_pages = write_pages_.data();
@@ -307,8 +311,13 @@ void RuntimeImpl::advance() {
     melonDS::NDS& n = *nds;
     RecompNDS& r = *nds;
     if (u64(cpu.cycles) > n.ARM9Timestamp) n.ARM9Timestamp = u64(cpu.cycles);
-    const u32 arm9_stall = melonDS::CPUStop_DMA9 | melonDS::CPUStop_GXStall;
+    // (Asleep, the ARM9 is stopped as well: time goes by a frame at a time until the DS wakes.)
+    const u32 arm9_stall = melonDS::CPUStop_DMA9 | melonDS::CPUStop_GXStall | melonDS::CPUStop_Sleep;
     while (n.ARM9Timestamp >= n.ARM9Target || (n.CPUStop & arm9_stall)) {
+        if (n.CPUStop & melonDS::CPUStop_Sleep) {
+            sleep_frame();
+            continue;
+        }
         if (n.CPUStop & melonDS::CPUStop_GXStall) {
             int32_t cycles = n.GPU.GPU3D.CyclesToRunFor();
             n.ARM9Timestamp = std::min(n.ARM9Target, n.ARM9Timestamp + (u64(cycles) << n.ARM9ClockShift));
@@ -329,6 +338,9 @@ void RuntimeImpl::advance() {
                 n.ARM7.Execute<CPUExecuteMode::Interpreter>();
             }
             n.RunTimers(1);
+            // The ARM7 put the DS to sleep (HALTCNT): it stops here. (Executing it again would wake it at once:
+            // melonDS's ARM7 leaves its sleep halt on the next Execute, its RunFrame never calls it while asleep.)
+            if (n.CPUStop & melonDS::CPUStop_Sleep) break;
         }
         r.run_system(target);
         n.CurCPU = 0;
@@ -340,10 +352,27 @@ void RuntimeImpl::advance() {
         }
         n.ARM9Target = r.next_target() << n.ARM9ClockShift;
         // While stalled the ARM9 makes no progress, so time jumps to the next event.
-        if ((n.CPUStop & melonDS::CPUStop_GXStall) == 0 && (n.CPUStop & melonDS::CPUStop_DMA9) == 0) break;
+        if ((n.CPUStop & arm9_stall) == 0) break;
     }
     cpu.cycles = int64_t(n.ARM9Timestamp);
     cpu.next_event = int64_t(n.ARM9Target);
+}
+
+void RuntimeImpl::sleep_frame() {
+    melonDS::NDS& n = *nds;
+    // A frame asleep counts as halted (the busy probe), and ends like any frame: the frontend stays live, the lid's
+    // state is applied (open: the lid-open IRQ wakes the DS), a quit or a state load is taken.
+    const u64 before = n.ARM9Timestamp;
+    const bool whole = nds->run_sleep_frame();
+    halted_cycles_ += n.ARM9Timestamp - before;
+    if (whole) {
+        end_frame();
+        n.GPU.TotalScanlines = 0;  // (the LCD resumes mid-frame on waking, as in melonDS: no StartFrame)
+    }
+    if (!(n.CPUStop & melonDS::CPUStop_Sleep)) {
+        n.CPUStop &= ~melonDS::CPUStop_Wakeup;
+        n.ARM9Target = nds->next_target() << n.ARM9ClockShift;
+    }
 }
 
 
@@ -367,6 +396,12 @@ void RuntimeImpl::mic_fast_frame() {
     using namespace micfast;
     const char* why = nullptr;
     const melonDS::Timer& t3 = n.Timers[7];
+    if (n.CPUStop & melonDS::CPUStop_Sleep) {
+        // Asleep: the ARM7's timers are stopped, so there are no samples to write.
+        melonDS::FfccMicIrqOff = false;
+        mic_fast_acc_ = 0;
+        return;
+    }
     const u32 state = n.ARM7Read32(kState + 0x20);
     const u16 flags = n.ARM7Read16(kState + 0x24), mode = n.ARM7Read16(kState + 0x26);
     const u32 buf = n.ARM7Read32(kState + 0x28), size = n.ARM7Read32(kState + 0x30);
@@ -468,6 +503,21 @@ void RuntimeImpl::end_frame() {
             }
         }
     }
+    // (the layer jobs this frame drew, and the read of their pixels; none with the software renderer)
+    layer_jobs_.finish_frame(frame, !frame.top, video_.scale);
+    for (int e = 0; e < 2; e++) {
+        const melonDS::GPU2D& u = e ? n.GPU.GPU2D_B : n.GPU.GPU2D_A;
+        frame.dispcnt[e] = u.DispCnt;
+        for (int b = 0; b < 4; b++) frame.bgcnt[e][b] = u.BGCnt[b];
+        frame.master_bright[e] = e ? n.GPU.MasterBrightnessB : n.GPU.MasterBrightnessA;
+        int shown = 0;
+        for (int i = 0; i < 128; i++) {
+            const u8* o = &n.GPU.OAM[(e ? 0x400 : 0) + i * 8];
+            if ((o[1] & 3) == 2 || (o[0] >= 192 && o[0] < 224)) continue;
+            shown++;
+        }
+        frame.obj_count[e] = shown;
+    }
     if (perf_mark_ != std::chrono::steady_clock::time_point{})
         frame.emu_ms = std::chrono::duration<double, std::milli>(emulated_until - perf_mark_).count();
     frame.render_ms = double(melonDS::FfccRenderNs) / 1e6;  // (0 unless set_render_timing)
@@ -500,7 +550,18 @@ void RuntimeImpl::end_frame() {
         n.TouchScreen(u16(touch_x_), u16(touch_y_));
     else
         n.ReleaseScreen();
-    if (const bool closed = ntr::lid_closed(); closed != n.IsLidClosed()) n.SetLidClosed(closed);
+    // The lid: held closed (ntr::set_lid_closed) or a tap (ntr::pulse_lid_close). Open while the DS is asleep, the
+    // lid-open IRQ is raised every frame until the DS wakes: a lid opened just before the game went to sleep (a tap
+    // shorter than its sleep handshake) still wakes it, as the hardware's lid switch would.
+    const bool asleep = (n.CPUStop & melonDS::CPUStop_Sleep) != 0;
+    const bool pulse = ntr::step_lid_pulse_frame();
+    if (const bool closed = ntr::lid_closed() || pulse; closed != n.IsLidClosed() || (asleep && !closed))
+        n.SetLidClosed(closed);
+    if (asleep != asleep_) {
+        asleep_ = asleep;
+        log("sleep: frame %llu: the DS %s\n", (unsigned long long)frames_, asleep ? "is asleep" : "woke up");
+    }
+    ntr::set_sleeping(asleep);
     if (video_dirty_) {
         video_dirty_ = false;
         apply_video(pending_video_);
@@ -1013,6 +1074,7 @@ int RuntimeImpl::run() {
         std::string error;
         const bool ok = load_state_now(error);
         if (!ok) log("state: not loaded: %s\n", error.c_str());
+        if (ok && gx_) gx_->reset();  // (3D interpolation: nothing from before the load is blended or put back)
         host.on_state_loaded(ok, error);
         fiber_switch(root_fiber_, fibers_[current_fiber_].fiber);  // the loaded state's first thread, or the same one
     }
@@ -1086,7 +1148,8 @@ void RuntimeImpl::apply_video(VideoSettings s) {
     s.wide_extra = std::clamp(s.wide_extra, 0, 512);
     melonDS::FfccWideExtra = s.wide_extra;
     melonDS::FfccStableUV = s.stable_textures;
-    melonDS::FfccSmoothTex = s.renderer == Renderer::OpenGL ? int(s.texture_smoothing) : 0;
+    // (a change empties the texture cache, which decodes and filters each texture again: GPU3D_Texcache.h's patch)
+    melonDS::FfccTexFilter = s.renderer == Renderer::OpenGL ? std::clamp(int(s.tex_filter), 0, 7) : 0;
     s.hud_scale = std::clamp(s.hud_scale, 50, 200);
     melonDS::FfccHudEdges = s.hud_edges && s.wide_extra;
     melonDS::FfccHudScale = s.hud_scale;
@@ -1096,6 +1159,9 @@ void RuntimeImpl::apply_video(VideoSettings s) {
     melonDS::FfccWideFollowScene = s.wide_follow_scene;
     // (A new width needs the renderer's textures made again: a new renderer does that.)
     if (!video_applied_ || s.renderer != video_.renderer || s.wide_extra != video_.wide_extra) {
+        // (the layer jobs' textures: deleted in the context they were made in while a GL renderer follows one; with
+        // the software renderer next they are forgotten, as after Android's lost context)
+        layer_jobs_.reset(video_applied_ && video_.renderer != Renderer::Software && s.renderer != Renderer::Software);
         // A GL renderer whose shaders do not compile or link does not start: try the next one (fallback_renderer).
         for (;;) {
             if (s.renderer == Renderer::Software) {
@@ -1111,7 +1177,7 @@ void RuntimeImpl::apply_video(VideoSettings s) {
             if (s.renderer != Renderer::Compute) melonDS::FfccComputeOutputWidth = 0;
             if (s.renderer == Renderer::Software)
                 s.wide_extra = 0, melonDS::FfccWideExtra = 0, melonDS::FfccHudEdges = 0, melonDS::FfccHudSides = 0;
-            melonDS::FfccSmoothTex = s.renderer == Renderer::OpenGL ? int(s.texture_smoothing) : 0;
+            melonDS::FfccTexFilter = s.renderer == Renderer::OpenGL ? std::clamp(int(s.tex_filter), 0, 7) : 0;
         }
     }
     melonDS::RendererSettings rs{s.scale, s.threaded, s.hires_coordinates, s.better_polygons};
@@ -1156,6 +1222,10 @@ void RuntimeImpl::touch(int x, int y) {
 }
 void RuntimeImpl::release_touch() { touch_x_ = touch_y_ = -1; }
 
+// (POWCNT1 as the game wrote it - PowerControl9, which a save state brings back - not GPU.ScreenSwap: after a load
+// that keeps the screens of the moment before until the game writes POWCNT1 again)
+bool RuntimeImpl::screen_swap() const { return nds && (nds->PowerControl9 & 0x8000) != 0; }
+
 uint32_t RuntimeImpl::peek32(uint32_t a) const {
     const size_t page = a >> 12;
     if (page >= read_pages_.size() || !read_pages_[page]) return 0;
@@ -1163,6 +1233,16 @@ uint32_t RuntimeImpl::peek32(uint32_t a) const {
     std::memcpy(&v, read_pages_[page] + (a & 0xFFCu), 4);
     return v;
 }
+
+bool RuntimeImpl::poke32(uint32_t a, uint32_t v) {
+    if (a < 0x02000000u || a >= 0x02400000u) return false;
+    const size_t page = a >> 12;
+    if (page >= write_pages_.size() || !write_pages_[page]) return false;
+    std::memcpy(write_pages_[page] + (a & 0xFFCu), &v, 4);
+    return true;
+}
+
+bool RuntimeImpl::engine_a_on_top() const { return nds && nds->GPU.ScreenSwap; }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Coprocessor

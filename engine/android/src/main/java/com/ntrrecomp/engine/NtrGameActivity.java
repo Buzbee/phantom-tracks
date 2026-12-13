@@ -104,15 +104,19 @@ public class NtrGameActivity extends SDLActivity {
         if (getIntent() != null && getIntent().getBooleanExtra("join_screens", false)) args.add("--join-screens");
         if (hardware && prefs.getInt("wide_mode", 1) == 2) args.add("--wide21");
         if (hardware && prefs.getInt("wide_mode", 1) == 3) args.add("--wide1610");
-        final String[] textures = {"pixels", "smooth", "sharp", "xbr"};
+        final int texFilter = ScopedPrefs.getTexFilter(prefs);
         args.add("--textures");
-        args.add(textures[Math.max(0, Math.min(3, prefs.getInt("textures", 0)))]);
+        args.add(ScopedPrefs.TEX_FILTER_ARGS[texFilter]);
         args.add("--fixes");
         args.add(String.valueOf(Math.max(0, Math.min(3, prefs.getInt("fixes", 0)))));
         args.add("--language");
         args.add(prefs.getString("language", "auto"));
         if (prefs.getBoolean("hd_text", false)) args.add("--hd-text");
-        if (prefs.getBoolean("interpolate", false)) args.add("--interpolate");
+        final int frameRate = ScopedPrefs.getFrameRate(prefs);
+        if (frameRate > 0) {
+            args.add("--frame-rate");
+            args.add(ScopedPrefs.FRAME_RATE_ARGS[frameRate]);
+        }
         // Developer option (the launcher's Settings, Developer): the frame timing log in log.txt too (perf_log.hpp).
         if (prefs.getBoolean("perf_log", false)) args.add("--perf-log");
         return args.toArray(new String[0]);
@@ -148,22 +152,30 @@ public class NtrGameActivity extends SDLActivity {
         runOnUiThread(this::applyOrientation);
     }
 
-    /** Ask for a display mode that is a whole multiple of 60 Hz while the game is on screen. The DS runs at ~60 fps;
-     *  on a 90 Hz panel (adaptive phones go there while the screen is touched) a 60 fps game judders. The highest
+    /** The display rate the 3D frame rate setting asks for: 120, 144, 165 or 240 Hz (frame_rate 2..5), else 0. */
+    static final int[] DISPLAY_HZ = {0, 0, 120, 144, 165, 240};
+
+    /** Ask for a display mode that suits the game while it is on screen. With the 3D frame rate at 120 to 240 (the
+     *  game draws a picture for each of the display's frames, render_between) the mode of that rate, else the fastest
+     *  one below it. Otherwise, and when no mode is fast enough, a whole multiple of 60 Hz: the DS runs at ~60 fps; on
+     *  a 90 Hz panel (adaptive phones go there while the screen is touched) a 60 fps game judders. The highest
      *  multiple of 60 is preferred (120 Hz: every frame shows for exactly two refreshes, and a frame that runs late
      *  waits only 8.3 ms, where a plain 60 Hz mode makes it wait a whole 16.7 ms); without one, the mode closest to
      *  60 Hz. Same resolution as the current mode; Android switches back when the game leaves the screen. */
-    private void prefer60Hz() {
+    void preferDisplayRate(int frameRate) {
         if (Build.VERSION.SDK_INT < 23) return;
+        final int want = DISPLAY_HZ[Math.max(0, Math.min(5, frameRate))];
         android.view.Display display = getWindowManager().getDefaultDisplay();
-        android.view.Display.Mode current = display.getMode(), best = null, closest = null;
+        android.view.Display.Mode current = display.getMode(), best = null, closest = null, fast = null;
         for (android.view.Display.Mode m : display.getSupportedModes()) {
             if (m.getPhysicalWidth() != current.getPhysicalWidth() || m.getPhysicalHeight() != current.getPhysicalHeight()) continue;
             float hz = m.getRefreshRate(), multiple = hz / 60f;
             boolean of60 = multiple >= 0.99f && Math.abs(multiple - Math.round(multiple)) < 0.01f;
             if (of60 && (best == null || hz > best.getRefreshRate())) best = m;
             if (closest == null || Math.abs(hz - 60f) < Math.abs(closest.getRefreshRate() - 60f)) closest = m;
+            if (want > 0 && hz > 100f && hz <= want + 1f && (fast == null || hz > fast.getRefreshRate())) fast = m;
         }
+        if (fast != null) best = fast;
         if (best == null) best = closest;
         if (best == null) return;
         WindowManager.LayoutParams lp = getWindow().getAttributes();
@@ -177,7 +189,7 @@ public class NtrGameActivity extends SDLActivity {
         setRequestedOrientation(portrait() ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                                            : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        prefer60Hz();
+        preferDisplayRate(ScopedPrefs.getFrameRate(getSharedPreferences(c.prefsName, MODE_PRIVATE)));
         if (Build.VERSION.SDK_INT >= 28) {
             getWindow().getAttributes().layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
@@ -203,8 +215,10 @@ public class NtrGameActivity extends SDLActivity {
         NativeInput.nativeSetSmooth(prefs.getBoolean("smooth", false));
         NativeInput.nativeSetHdText(prefs.getBoolean("hd_text", false));
         NativeInput.nativeSetSubtitles(prefs.getBoolean("subtitles", false));
+        NativeInput.nativeSetOneCamera(prefs.getBoolean("one_camera", false));
         NativeInput.nativeSetPadPlay(prefs.getBoolean("pad_play", true));
         if (c.trainControls) GameMenu.sendTrainOptions(prefs);
+        if (c.trainControls) NativeInput.nativeSetZeldaMove(prefs.getInt("zelda_move", 0));  // (Phantom Zelda)
         else if (c.boatControls) GameMenu.sendShipOptions(prefs);
         pad.sendVehicleOverlay();
         // The Controls setting, and the touch controls back when the last controller goes away (Auto).
@@ -213,6 +227,9 @@ public class NtrGameActivity extends SDLActivity {
         NativeInput.nativeSetAimMode(prefs.getInt("aim_mode", 0));
         NativeInput.nativeSetAimSpeed(prefs.getInt("aim_speed", 2));
         NativeInput.nativeSetItemHold(prefs.getInt("item_hold", 0));
+        NativeInput.nativeSetPointerSpeed(prefs.getInt("pointer_speed", 1));
+        NativeInput.nativeSetChoiceSelect(prefs.getBoolean("choice_select", true));
+        if (c.trainControls) NativeInput.nativeSetFluteAutoDuet(pad.autoDuet());
         final InputManager inputs = (InputManager) getSystemService(INPUT_SERVICE);
         if (inputs != null) inputs.registerInputDeviceListener(new InputManager.InputDeviceListener() {
             @Override public void onInputDeviceAdded(int id) { }
@@ -228,6 +245,16 @@ public class NtrGameActivity extends SDLActivity {
         if (prefs.contains("key_map")) {
             NativeInput.nativeSetKeyMap(prefs.getString("key_map", ""));
         }
+        NativeInput.nativeSetTextures(ScopedPrefs.getTexFilter(prefs));
+        NativeInput.nativeSetFrameRate(ScopedPrefs.getFrameRate(prefs));
+        if (c.boatControls) {
+            NativeInput.nativeSetSailSpeed(prefs.getInt("sail_speed", 0));
+            NativeInput.nativeSetSeaCamInvert(prefs.getBoolean("sea_cam_invert", false));
+            NativeInput.nativeSetFreeCam(prefs.getBoolean("free_cam", false));
+            NativeInput.nativeSetRumble(prefs.getBoolean("rumble", false));
+        }
+        NativeInput.nativeSetActionPrompt(prefs.getBoolean("action_prompt", false));  // (both games)
+        NativeInput.nativeSetButtonText(prefs.getBoolean("button_text", false));  // (both games)
         NativeInput.nativeSetFixes(Math.max(0, Math.min(3, prefs.getInt("fixes", 0))));
         NativeInput.nativeSetFps(false);  // (the phone's counter is the FpsBadge, not drawn in the picture)
         setFpsShown(prefs.getBoolean("fps", false));
@@ -237,6 +264,8 @@ public class NtrGameActivity extends SDLActivity {
         pad.setWide(wideMode);
         NativeInput.nativeSetWide(wideMode);
         if (portrait()) pad.setScreen(NativeInput.SCREEN_BOTH);
+        // (The Single layout is kept from last time, as a way to play; the others start on the touch screen.)
+        else if (prefs.getInt("screen", 0) == NativeInput.SCREEN_SINGLE) pad.setScreen(NativeInput.SCREEN_SINGLE);
         dual = new DualDisplay(this, prefs);
         clearBarBackgrounds();
         hideSystemBars();
@@ -397,7 +426,8 @@ public class NtrGameActivity extends SDLActivity {
     /* A gamepad or keyboard drives the game through SDL; the touch controls step aside until the screen is touched.
      * Select + Start (either first) opens or closes the menu, as on PC; while it is open the controller drives it. */
     private boolean startDown, selectDown;
-    private int menuStickDirection;  // the stick's or hat's last direction in the menu (-1, 0, +1)
+    private int menuStickDirection;  // the stick's or hat's last direction in the menu (dx * 3 + dy)
+    private boolean startAlone;      // Start went down in the menu without Select: its release closes the menu
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
@@ -410,16 +440,30 @@ public class NtrGameActivity extends SDLActivity {
             if (start) startDown = down;
             if (select) selectDown = down;
             if (down && event.getRepeatCount() == 0 && ((start && selectDown) || (select && startDown))) {
+                startAlone = false;
                 if (menu.isOpen()) menu.close();
                 else menu.open();
-                return super.dispatchKeyEvent(event);
+                // (The chord is the menu's: its second button never reaches the game. Its key up, later, does, which
+                // changes nothing there.)
+                return true;
             }
             if (key == KeyEvent.KEYCODE_BUTTON_THUMBL && down && event.getRepeatCount() == 0 && !menu.isOpen() && pad != null)
                 pad.swapScreens();  // L3: the other screen, as on PC
             if (menu.isOpen()) {
                 // (key ups still reach the game too, so a button held when the menu opened is let go there)
                 if (!down) super.dispatchKeyEvent(event);
-                if (start || select) return true;
+                if (start) {  // Start alone closes the menu (as on PC); the chord's Start does not
+                    if (down && event.getRepeatCount() == 0) startAlone = !selectDown;
+                    else if (!down && startAlone) {
+                        startAlone = false;
+                        menu.close();
+                    }
+                    return true;
+                }
+                if (select) {
+                    if (down) startAlone = false;
+                    return true;
+                }
                 return menu.onControllerKey(event);
             }
         }
@@ -434,11 +478,14 @@ public class NtrGameActivity extends SDLActivity {
                     ? event.getAxisValue(MotionEvent.AXIS_HAT_Y) : event.getAxisValue(MotionEvent.AXIS_Y);
             final float x = Math.abs(event.getAxisValue(MotionEvent.AXIS_HAT_X)) > 0.5f
                     ? event.getAxisValue(MotionEvent.AXIS_HAT_X) : event.getAxisValue(MotionEvent.AXIS_X);
-            final float v = Math.abs(y) >= Math.abs(x) ? y : x;
-            final int direction = v > 0.5f ? 1 : v < -0.5f ? -1 : 0;
+            // One way at a time (the stronger): up and down move between the rows, left and right change a value.
+            int dx = 0, dy = 0;
+            if (Math.abs(y) >= Math.abs(x)) dy = y > 0.5f ? 1 : y < -0.5f ? -1 : 0;
+            else dx = x > 0.5f ? 1 : x < -0.5f ? -1 : 0;
+            final int direction = dx * 3 + dy;
             if (direction != menuStickDirection) {
                 menuStickDirection = direction;
-                menu.onControllerMove(direction);
+                menu.onControllerMove(dx, dy);
             }
             return true;
         }
@@ -446,7 +493,7 @@ public class NtrGameActivity extends SDLActivity {
     }
 
     /** A gamepad or joystick is connected (a handheld's own controls count). */
-    private static boolean controllerConnected() {
+    static boolean controllerConnected() {
         for (int id : InputDevice.getDeviceIds()) {
             final InputDevice d = InputDevice.getDevice(id);
             if (d == null || d.isVirtual()) continue;
@@ -496,8 +543,8 @@ public class NtrGameActivity extends SDLActivity {
     /** Back asks first: a stray swipe must not end the game. The save is on disk already (the game writes it). */
     @Override
     public void onBackPressed() {
-        if (menu != null && menu.isOpen()) {  // Back closes the menu first
-            menu.close();
+        if (menu != null && menu.isOpen()) {  // Back closes the menu first (a page of it: back to its tab)
+            menu.back();
             return;
         }
         if (pad != null && pad.isEditing()) {  // and the layout editor (keeping what was moved)

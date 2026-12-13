@@ -45,11 +45,13 @@ constexpr Renderer fallback_renderer(Renderer r) {
     return r == Renderer::Compute ? Renderer::OpenGL : Renderer::Software;
 }
 
-// Filtering of the game's 3D textures (OpenGL renderer): the DS reads each texture with nearest sampling, so upscaled
-// textures show their texels as blocks. Smooth blends the four texels around a point; Sharp keeps the texels crisp and
-// blends only in a band one pixel wide between them. Xbr redraws the texels' edges as lines (xBR level 2, the pixel-art
-// scaler of the xBRZ family, worked out per pixel at any scale: third_party/ffcc_smooth_tex.glsl).
-enum class TextureSmoothing { Off, Smooth, Sharp, Xbr };
+// The texture filter for the game's 3D textures (OpenGL renderer only; Compute and Software draw them as the DS does):
+// the DS reads each texture with nearest sampling, so upscaled textures show their texels as blocks. Smooth blends the
+// four texels around a point (in the 3D shader: third_party/ffcc_smooth_tex.glsl). The others enlarge each texture on
+// the CPU once, when the texture cache decodes it (third_party/texfilter, from LinkFarore's PH-PC-Recomp): xBR (Hyllian's
+// level 2) or HQx (Maxim Stepin's) at 2x, 3x or 4x; a texture they leave at its size (one that keeps changing, a soft
+// see-through one, one too large) is drawn smoothed. The values are the settings' tex_filter (0..7).
+enum class TextureFilter { Off, Smooth, Xbr2, Xbr3, Xbr4, Hq2, Hq3, Hq4 };
 
 // The game's HUD, for VideoSettings::hud_sides (third_party: the HUD sides patch, FfccHudProfile).
 struct HudProfile {
@@ -67,7 +69,7 @@ struct VideoSettings {
     bool hires_coordinates = true;   // Compute: keep sub-pixel vertex positions when upscaling
     bool stable_textures = false;    // all renderers: cut quads whose texture coordinates no perspective transform fits
                                      // into a grid, so the texture stays on the surface (the DS bends it by the view)
-    TextureSmoothing texture_smoothing = TextureSmoothing::Off;  // OpenGL: filtering of the game's textures
+    TextureFilter tex_filter = TextureFilter::Off;  // OpenGL: the game's 3D textures smoothed or enlarged
     bool threaded = true;            // Software: render 3D on a worker thread
     bool interpolate = false;        // 3D at 60 fps: blend the game's 30 Hz scenes (one frame of latency)
     bool display_rate = false;       // with interpolate and a GL renderer: blend for each displayed frame instead,
@@ -82,6 +84,25 @@ struct VideoSettings {
     bool wide_follow_scene = false;  // widescreen: a full-screen viewport is set again each frame from the scene's
                                      // wide state (a game that sets its viewport once per scene: Spirit Tracks)
 };
+
+// A layer job (GL renderers): a picture of chosen 2D layers of one engine, made with the frame beside the screens
+// (Runtime::set_layer_jobs). The Single screen layout builds its scenes from them: a title's logo without its sky, a
+// message box without the field, a menu's board without its content. (The idea and the layer rules are LinkFarore's,
+// PH-PC-Recomp's include/layers.h, GPL-2.0-or-later.)
+struct LayerJob {
+    enum : uint8_t { BG0 = 1, BG1 = 2, BG2 = 4, BG3 = 8, OBJ = 16, ALL = 31 };
+    int engine = 0;              // 0 engine A (the one with the 3D), 1 engine B
+    uint8_t layers = ALL;        // BG0-BG3 and OBJ; BG0 is the 3D on engine A while its 3D is on
+    bool backdrop = false;       // keep the backdrop colour (else alpha 0 where only it shows)
+    bool no_bitmap = false;      // leave out bitmap backgrounds and bitmap sprites (display capture's pictures)
+    bool cpu = false;            // also give its pixels (Frame::LayerPicture::pixels, a frame older), for analysis
+    bool operator==(const LayerJob& o) const {
+        return engine == o.engine && layers == o.layers && backdrop == o.backdrop && no_bitmap == o.no_bitmap &&
+               cpu == o.cpu;
+    }
+    bool operator!=(const LayerJob& o) const { return !(*this == o); }
+};
+constexpr int kMaxLayerJobs = 16;
 
 // One finished frame of both screens.
 struct Frame {
@@ -104,6 +125,29 @@ struct Frame {
     int hud_moves = 0;
     int hud_absent = 0;  // frames without the game's HUD on screen (GPU renderers; 0 with the software one)
     HudMove hud_move[32]{};
+    // The layer jobs asked for (Runtime::set_layer_jobs), in the same order, as this frame drew them (GL renderers;
+    // none with the software one). gl_texture: a one-layer GL_TEXTURE_2D_ARRAY, `width` x 192 DS pixels at `scale`
+    // (engine A's is as wide as its widescreen picture, the DS's 256 in the middle; engine B's 256), 0 if the frame did
+    // not draw it. pixels: with LayerJob::cpu, the picture at 1x (width x 192, 0xAARRGGBB), from the frame before
+    // (null until there is one); valid until the next frame.
+    struct LayerPicture {
+        LayerJob job;
+        unsigned gl_texture = 0;
+        int width = 0;
+        const uint32_t* pixels = nullptr;
+        int pixels_width = 0;  // (the width of `pixels`, which may be an older picture's)
+    };
+    int layer_count = 0;
+    LayerPicture layer[kMaxLayerJobs]{};
+    // The 2D engines' registers as the frame ended (both renderers; [0] engine A, [1] engine B): DISPCNT, BG0-3CNT,
+    // MASTER_BRIGHT. (Which layers are on, their priorities, a fade the final pass applies to the screens but not to
+    // the layer jobs.)
+    uint32_t dispcnt[2]{};
+    uint16_t bgcnt[2][4]{};
+    uint16_t master_bright[2]{};
+    // The sprites each engine shows (OAM entries not disabled and not parked below the screen, y 192-223): a title's
+    // banner is many sprites, a field's HUD a few.
+    int obj_count[2]{};
     // Measurements of the emulation up to this frame (testing, see docs/TESTING.md).
     double emu_ms = 0;               // host time spent emulating this frame (not the frontend's pacing or presenting)
     double render_ms = 0;            // of that, melonDS's renderers on the CPU (only with set_render_timing on)
@@ -201,6 +245,15 @@ public:
     // Frame::gl_texture (valid until the next call), or 0 when the current frame is the one to show.
     virtual unsigned render_between(double x) = 0;
 
+    // Layer jobs (GL renderers) for the frames after this one, until set again (`count` 0: none). Call from
+    // Host::on_frame: the next frame draws them, and its Frame::layer holds the pictures. Asking one frame ahead
+    // costs nothing in latency for a scene chosen from the frame before. Up to kMaxLayerJobs; each is one more
+    // pass of the 2D compositor over the engine's screen.
+    virtual void set_layer_jobs(const LayerJob* jobs, int count) {
+        (void)jobs;
+        (void)count;
+    }
+
     // Save states: the whole console and the game's threads, in a byte string (savestate.cpp). Both from
     // Host::on_frame. A state is taken at the next moment every guest thread but the running one is parked, which
     // comes within a frame or two (Host::on_state_saved gets it); after about five seconds without one the request
@@ -216,6 +269,15 @@ public:
     // Reads the ARM9's view of main RAM, DTCM or ITCM (a game hook in the frontend looking at the game's state),
     // without touching the bus: 0 elsewhere. From Host::on_frame.
     virtual uint32_t peek32(uint32_t address) const = 0;
+    // Writes a word of main RAM (0x02000000-0x023FFFFF; aligned down to 4) between frames, as a game hook in the
+    // frontend changing the game's state (Phantom Hourglass's faster sailing). False, and nothing written, elsewhere.
+    // From Host::on_frame.
+    virtual bool poke32(uint32_t, uint32_t) { return false; }
+    // Engine A (the 3D one) shows on the top screen now (POWCNT1 bit 15), as the game last set it. Phantom Hourglass
+    // moves it there when the map comes down to the touch screen. From Host::on_frame.
+    virtual bool engine_a_on_top() const { return false; }
+    // POWCNT1 bit 15: engine A (the 3D) on the top screen this frame. From Host::on_frame.
+    virtual bool screen_swap() const { return false; }
 };
 
 // A save state's marks (Runtime::set_state_flags).
@@ -247,6 +309,12 @@ bool mic_shout();
 // runtime applies it at the next frame boundary. Thread-safe.
 void set_lid_closed(bool closed);
 bool lid_closed();
+// One tap of the lid: closed for `frames` emulated frames (with set_lid_closed's own hold, either one closes it), then
+// open again, which wakes a DS that went to sleep. Another tap meanwhile only lengthens it. Thread-safe.
+constexpr int kLidPulseFrames = 30;
+void pulse_lid_close(int frames = kLidPulseFrames);
+// Whether the DS is asleep (its lid closed, the game put it to sleep): the screens are off. Thread-safe.
+bool is_sleeping();
 
 // The message of the last fatal error ("" if there was none). A crash report quotes it: the log may not have it yet.
 const char* last_fatal();

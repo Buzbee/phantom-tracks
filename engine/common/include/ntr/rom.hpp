@@ -149,6 +149,15 @@ struct KnownRom {
 };
 
 std::span<const KnownRom> known_roms();  // the game's table: game/known_roms.cpp
+
+// A D-pad patched dump (StraDaMa's patches, "D-pad" in the region). Both games now do what the patch does (Button
+// actions, the D-pad controls), so the launchers recommend a clean dump: kDpadPatchedNote, the same on PC and phone
+// (the phone's list: engine/android/.../PatchedRom.java).
+inline bool is_dpad_patched(const KnownRom* r) {
+    return r && r->region && std::string_view(r->region).find("D-pad") != std::string_view::npos;
+}
+inline constexpr const char* kDpadPatchedNote =
+    "Patched ROM: a clean dump is recommended (the D-pad controls are built in now)";
 const KnownRom* find_known_rom(const Sha1Digest& digest);
 // By SHA-1, else (for the entries without one) by CRC-32 and size.
 const KnownRom* find_known_rom(std::span<const uint8_t> rom);

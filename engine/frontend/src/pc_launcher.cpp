@@ -701,8 +701,8 @@ std::vector<Window::Stop> Window::layout(const View& view) const {
             stops.push_back(s);
         }
 
-        // 12 DS button rows + 2 extra key rows on right card
-        const float row_h = std::clamp((card_h - 52.0f) / 14.0f, 26.0f, 34.0f);
+        // 12 DS button rows + 3 extra key rows on right card
+        const float row_h = std::clamp((card_h - 52.0f) / 15.0f, 26.0f, 34.0f);
         float ry = card_y + 42.0f;
         const float btn_w = std::min(210.0f, right_w * 0.56f);
         const float btn_x = right_x + right_w - btn_w - 18.0f;
@@ -713,7 +713,7 @@ std::vector<Window::Stop> Window::layout(const View& view) const {
             stops.push_back(s);
             ry += row_h;
         }
-        for (int ex = 0; ex < 2; ex++) {
+        for (int ex = 0; ex < 3; ex++) {
             Stop s;
             s.at = {btn_x, ry + 2.0f, btn_w, row_h - 4.0f};
             s.control_extra = ex;
@@ -785,10 +785,11 @@ void Window::draw_sidebar(const View& view, const std::vector<Stop>& stops, uint
             const auto& g = view.games[size_t(s.rail_game)];
             text(s.at.x + 14.0f, s.at.y + 8.0f, fit(g.title, kBody, s.at.w - 30.0f), kBody,
                  active ? kText : kMuted);
-            const uint32_t dot = g.can_play ? kGood : g.installed ? kWarn : kDim;
+            const bool ready = g.can_play && !g.old_build;
+            const uint32_t dot = ready ? kGood : g.installed ? kWarn : kDim;
             round_rect({s.at.x + s.at.w - 14.0f, s.at.y + 19.0f, 7.0f, 7.0f}, 4, dot, 255);
-            text(s.at.x + 14.0f, s.at.y + 27.0f, g.can_play ? "Ready" : g.installed ? "Needs build" : "ROM required",
-                 kSmall, g.can_play ? kGood : kDim);
+            text(s.at.x + 14.0f, s.at.y + 27.0f, ready ? "Ready" : g.can_play ? "Old build" : g.installed ? "Needs build" : "ROM required",
+                 kSmall, ready ? kGood : kDim);
         } else if (s.rail_page == 0) {
             text(s.at.x + 14.0f, s.at.y + 13.0f, fit(view.title, kBody, s.at.w - 24.0f), kBody, active ? kText : kMuted);
         } else if (s.rail_page == 1) {
@@ -846,8 +847,9 @@ void Window::draw_hero(const View& view, const std::vector<Stop>& stops, uint32_
 
     // Bottom-left status pill + title + subtitle
     const float lx = cx + 32.0f;
-    const std::string status_txt = view.can_play ? "Ready" : !view.rom_line.empty() ? "Needs build" : "ROM required";
-    const uint32_t status_c = view.can_play ? kGood : !view.rom_line.empty() ? kWarn : kMuted;
+    const bool old_build = view.can_play && view.old_build;
+    const std::string status_txt = old_build ? "Old build: Play rebuilds it" : view.can_play ? "Ready" : !view.rom_line.empty() ? "Needs build" : "ROM required";
+    const uint32_t status_c = old_build ? kWarn : view.can_play ? kGood : !view.rom_line.empty() ? kWarn : kMuted;
     const float pill_w = text_width(status_txt, kSmall) + 28.0f;
     const SDL_FRect pill{lx, h_ - 156.0f, pill_w, 24.0f};
     round_rect(pill, 12, kCardBg, 235);
@@ -862,6 +864,7 @@ void Window::draw_hero(const View& view, const std::vector<Stop>& stops, uint32_
                                  ? ("Last played " + view.resume_time)
                                  : (!view.rom_line.empty() ? view.rom_line : "Drop a .nds ROM here or click Choose ROM");
     text(lx, h_ - 68.0f, fit(foot, kSmall, cw - 410.0f), kSmall, kDim);
+    if (!view.rom_note.empty()) text(lx, h_ - 48.0f, fit(view.rom_note, kSmall, cw - 410.0f), kSmall, kWarn);
 
     // Bottom-right CTAs
     for (size_t i = 0; i < stops.size(); i++) {
@@ -1115,12 +1118,12 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
         return;
     }
 
-    // Right card: 12 DS button rows + 2 extra key rows
+    // Right card: 12 DS button rows + 3 extra key rows
     round_rect({right_x, card_y, right_w, card_h}, 12, kCardBg, 255);
     round_border({right_x, card_y, right_w, card_h}, 12, kBorder, 255);
     text(right_x + 18.0f, card_y + 14.0f, "BUTTON & KEY BINDINGS", kSmall, kDim);
 
-    const float row_h = std::clamp((card_h - 52.0f) / 14.0f, 26.0f, 34.0f);
+    const float row_h = std::clamp((card_h - 52.0f) / 15.0f, 26.0f, 34.0f);
     float ry = card_y + 42.0f;
     for (int ds = 0; ds < ntr::kDsButtons; ds++) {
         const bool listening = (listening_ds_ == ds);
@@ -1143,9 +1146,9 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
         ry += row_h;
     }
 
-    const char* extra_names[2] = {"Mic blow key", "Lid close key"};
-    const int extra_vals[2] = {view.buttons.blow_key, view.buttons.lid_key};
-    for (int ex = 0; ex < 2; ex++) {
+    const char* extra_names[3] = {"Mic blow key", "Lid close key", "Phantom Zelda key (ST)"};
+    const int extra_vals[3] = {view.buttons.blow_key, view.buttons.lid_key, view.buttons.zelda_key};
+    for (int ex = 0; ex < 3; ex++) {
         const bool listening = (listening_extra_ == ex);
         text(right_x + 18.0f, ry + (row_h - 15.0f) * 0.5f, extra_names[ex], kBody, listening ? accent : kText);
         for (size_t i = 0; i < stops.size(); i++) {
@@ -1313,8 +1316,10 @@ void Window::draw_settings(const View& view, const std::vector<Stop>& stops, uin
             ry += kRowH;
         };
         const bool has_rom = !view.rom_line.empty();
-        draw_action_row("Game ROM", has_rom ? view.rom_line : "No ROM installed yet", Action::ChangeRom,
-                        has_rom ? "Change ROM..." : "Choose ROM...");
+        const std::string rom_row = !has_rom                 ? std::string("No ROM installed yet")
+                                    : view.rom_note.empty() ? view.rom_line
+                                                            : view.rom_line + ". " + view.rom_note;
+        draw_action_row("Game ROM", rom_row, Action::ChangeRom, has_rom ? "Change ROM..." : "Choose ROM...");
         draw_action_row("Built game", view.game_line, Action::Rebuild, "Rebuild");
         draw_action_row("Data folder", view.data_dir, Action::OpenFolder, "Open folder");
         draw_action_row("Uninstall game", "Removes ROM and compiled binary; keeps saves", Action::Uninstall, "Uninstall");
@@ -1881,7 +1886,9 @@ Action Window::run(View& view) {
                 }
                 if (listening_extra_ >= 0) {
                     if (sc != SDL_SCANCODE_ESCAPE) {
-                        int& slot = (listening_extra_ == 0) ? view.buttons.blow_key : view.buttons.lid_key;
+                        int& slot = listening_extra_ == 0   ? view.buttons.blow_key
+                                    : listening_extra_ == 1 ? view.buttons.lid_key
+                                                            : view.buttons.zelda_key;
                         ntr::bind_extra_key(slot, view.buttons, int(sc));
                         listening_extra_ = -1;
                         listening_action_ = -1;

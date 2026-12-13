@@ -27,14 +27,16 @@ extern std::atomic<bool> resume_request;  // write the resume state now (the app
 extern std::atomic<bool> resume_done;     // the resume state asked for is written (or could not be)
 extern std::atomic<int> stick_x, stick_y;  // the on-screen analog stick, -1000..1000 (y down); 0, 0 at rest
 extern std::atomic<int> stick_mode;        // the analog stick moves Link (1) or the D-pad does (0); -1: no change
-extern std::atomic<int> textures;          // the 3D textures asked for (0 pixels, 1 smooth, 2 sharp, 3 xBR); -1: no change
+extern std::atomic<int> textures;          // 3D texture filter (0 off, 1 smooth, 2..4 xBR 2x..4x, 5..7 HQ2x..4x); -1: no change
 extern std::atomic<int> compute;           // the compute renderer asked for (1) or the OpenGL one (0); -1: no change
 extern std::atomic<bool> compute_failed;   // the compute renderer cannot run on this phone (the OpenGL one does)
 extern std::atomic<int> interpolate;       // the 3D at 60 fps asked for (1 on, 0 off); -1: no change
+extern std::atomic<int> frame_rate;        // 3D frame rate (0 off, 1 60, 2 120, 3 144, 4 165, 5 240); -1: no change
 extern std::atomic<int> fixes;             // the 3D fixes asked for (bits: 1 fewer seams, 2 stable textures); -1: no change
 extern std::atomic<int> wide_mode;         // widescreen asked for (0 off, 1 16:9, 2 21:9, 3 16:10); -1: no change
 extern std::atomic<int> hd_text;           // HD vector dialogue text (0 off, 1 on); -1: no change
 extern std::atomic<int> subtitles;         // top text on touch (0 off, 1 on); -1: no change
+extern std::atomic<int> one_camera;        // the Single layout's two-screen scenes (0 two halves, 1 one camera); -1: no change
 extern std::atomic<int> pad_mode;          // the controls (0 Auto, 1 Controller, 2 Touch); -1: no change
 extern std::atomic<int> train_opts;        // Spirit Tracks' Train controls (bits: 1 on, 2 reverse detent, 4 queued switches), or Phantom Hourglass's Ship controls (bit 1 on); -1: no change
 extern std::atomic<int> pad_play;          // Button actions (0 off, 1 on); -1: no change
@@ -47,6 +49,25 @@ extern std::atomic<int> vehicle_flags;    // bits: 1 the touch zones on, 2 class
 extern std::atomic<int> aim_mode;  // Item aiming (0 Item-aware, 1 Classic pointer); -1: no change
 extern std::atomic<int> aim_speed;  // Aim speed (0..4); -1: no change
 extern std::atomic<int> item_hold;  // Item hold (0 Hold, 1 Toggle); -1: no change
+// Phantom Hourglass Phase 0 enhancement settings (-1: no change):
+extern std::atomic<int> sail_speed;      // 0 Normal, 1 1.5x, 2 2x
+extern std::atomic<int> sea_cam_invert;  // 0 off, 1 on
+extern std::atomic<int> free_cam;        // 0 off, 1 on
+extern std::atomic<int> rumble;          // 0 off, 1 on
+extern std::atomic<int> button_text;     // both games: button names in text (0 off, 1 on); -1: no change
+extern std::atomic<bool> button_text_rules;  // the game has rules for it (set by the game; the phone shows the row)
+extern std::atomic<int> action_prompt;   // 0 off, 1 on
+extern std::atomic<int> pointer_speed;  // Pointer speed (0 Slow, 1 Normal, 2 Fast); -1: no change
+extern std::atomic<int> choice_select;  // Choices with D-pad (0 off, 1 on); -1: no change
+// The game waits between frames while this is set: the menu is open with Pause in this menu on (the phone's menu sets
+// it through android_bridge.cpp; the PC's, the game's main thread).
+extern std::atomic<bool> menu_hold;
+// Spirit Tracks: Phantom Zelda (st_zelda.hpp). The setting (0 Drawn path, 1 Free move; -1: no change), the phone's
+// ZELDA button held, and what the game says the key does now, for the button (0 she is not there, else 1 + the
+// steering: 1 Link has the stick, 2 Zelda, 3 Drawn path, 4 drawing, 5 aboard her shield).
+extern std::atomic<int> zelda_move;
+extern std::atomic<bool> zelda_key;
+extern std::atomic<int> zelda_hud;
 // The phone's pad editor: its gamepad map ("pad_map" as in settings.ini), new when pad_map_new is set.
 extern std::mutex pad_map_mutex;
 extern std::string pad_map_text;
@@ -105,5 +126,7 @@ extern std::string warp_armed_text;
 extern std::atomic<int> warp_arm_course_req;  // -1: none
 extern std::atomic<int> warp_arm_exit_req;    // -1: none
 extern std::atomic<bool> warp_cancel_req;
+extern std::atomic<bool> warp_now_req;        // set with warp_arm_*_req: go there at once (the phone's "Go now")
+extern std::atomic<bool> warp_now_supported;  // the game can (ntr::dev::Adapter::can_warp_now; set by the game)
 
 }  // namespace ntr::pad

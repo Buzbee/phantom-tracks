@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "hd_text.hpp"
+#include "obj_rect.hpp"
 
 struct NtrCpu;
 struct stbtt_fontinfo;
@@ -48,6 +49,11 @@ void text_boxes(int layer, std::vector<TextBox>& out);
 // The lines of text in those boxes this frame (each: its characters' extent, DS pixels), HD text on or off: the
 // choice selector finds answers written as lines of one box (choice_select.hpp).
 void text_lines(int layer, std::vector<TextBox>& out);
+// The sprites shown on `layer` (its engine's OAM, read where the game flushes its OAM managers, so up to a flush old):
+// the touch menus' selector knows the game's menu bars by them (menu_select.hpp, st_menus.hpp). Read only while
+// set_touch_objs(true) (a controller and the setting on). `seq`: the snapshot's number, new with each flush.
+void set_touch_objs(bool on);
+void touch_objs(int layer, std::vector<ntr::ObjRect>& out, uint32_t& seq);
 
 // Two-screen 3D (main.cpp): while the game draws its 3D on the top and bottom screens on alternate frames, each screen
 // shows engine A's picture from the frame it was last there (engine B's copy of it is only 256 pixels wide), and so the

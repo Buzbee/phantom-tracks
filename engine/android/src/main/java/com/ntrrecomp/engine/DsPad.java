@@ -40,7 +40,7 @@ public final class DsPad extends View {
     private static final int KIND_BUTTON = 0, KIND_DPAD = 1, KIND_SHOULDER = 2, KIND_TOOL = 3, KIND_MAP = 4;
     private static final int LEFT = -1, RIGHT = 1;
     private static final int TOOL_MENU = 1, TOOL_MIC = 2, TOOL_LID = 3, TOOL_TOP = 4, TOOL_ROTATE = 5,
-            TOOL_MIC_SAMPLE = 6, TOOL_MAP = 7;
+            TOOL_MIC_SAMPLE = 6, TOOL_MAP = 7, TOOL_ZELDA = 8;
     private static final float HIT_GROW = 1.25f;  // a thumb lands off-centre: the hit area is a bit larger than the drawing
 
     /** One control. Groups switch on and off together (the menu's list). */
@@ -80,6 +80,7 @@ public final class DsPad extends View {
             {"rotate", "Rotate button (portrait, both screens)", "1"},
             {"map", "Minimap (the other screen; tap it to swap)", "1"},
             {"mapbutton", "Minimap button (shows / hides it)", "1"},
+            {"zelda", "Zelda button (shown while Phantom Zelda is there)", "1"},
     };
     private static final float[] OPACITY = {0.85f, 0.6f, 0.4f, 0.25f};
     private static final float[] SIZE = {0.85f, 1.0f, 1.2f};
@@ -94,6 +95,13 @@ public final class DsPad extends View {
     private final Path path = new Path();
     private int sentButtons = -1;
     private boolean micOn, micSampleOn, lidClosed, topShown, bothShown, hiddenForController;
+    // Phantom Zelda (Spirit Tracks): what the game says the key does now (nativeZeldaHud; 0 she is not there), and
+    // the ZELDA button held.
+    private int zeldaHud;
+    private boolean zeldaHeld;
+    // The Single layout (the native side draws its own minimap in the picture), and whether the top screen was asked
+    // for from it (the TOP button then goes back to Single, not to the touch screen).
+    private boolean singleShown, topFromSingle;
     private GameMenu menu;  // the ≡ button's panel (NtrGameActivity sets it)
     private boolean stickMode;   // the D-pad is an analog stick
     private int wideMode;        // 0: normal 4:3; 1: 16:9; 2: 21:9; 3: 16:10
@@ -132,6 +140,8 @@ public final class DsPad extends View {
         controls.add(new Control(KIND_TOOL, 0, TOOL_MIC, "mic", "MIC", "mic", RIGHT, 0.07f, 0.08f, 0.05f));
         controls.add(new Control(KIND_TOOL, 0, TOOL_LID, "lid", "LID", "lid", RIGHT, 0.19f, 0.08f, 0.05f));
         controls.add(new Control(KIND_TOOL, 0, TOOL_MIC_SAMPLE, "mic_sample", "BLOW", "mic_sample", RIGHT, 0.31f, 0.08f, 0.05f));
+        // Under the Mic button: Phantom Zelda's key (st_zelda.hpp), shown only while she is there.
+        controls.add(new Control(KIND_TOOL, 0, TOOL_ZELDA, "zelda", "ZELDA", "zelda", RIGHT, 0.07f, 0.19f, 0.05f));
         // The minimap: the screen not shown, small, in the bottom-left corner (landscape), like a game's corner map.
         controls.add(new Control(KIND_MAP, 0, 0, "map", "MAP", "map", LEFT, 0f, 0f, 0f));
         text.setTextAlign(Paint.Align.CENTER);
@@ -140,6 +150,7 @@ public final class DsPad extends View {
         setHapticFeedbackEnabled(true);
         for (int i = 0; i < toolRects.length; i++) toolRects[i] = new RectF();
         stickMode = prefs.getBoolean("stick", false);
+        autoDuet = prefs.getBoolean("auto_duet", false);
     }
 
     boolean stickMode() { return stickMode; }
@@ -192,6 +203,29 @@ public final class DsPad extends View {
         invalidate();
     }
 
+    /** The opacity's and size's steps by number (the menu's choices). */
+    int opacityIndex() { return Math.max(0, Math.min(OPACITY.length - 1, prefs.getInt("opacity", 1))); }
+
+    String[] opacityNames() {
+        final String[] out = new String[OPACITY.length];
+        for (int i = 0; i < OPACITY.length; i++) out[i] = Math.round(OPACITY[i] * 100) + "%";
+        return out;
+    }
+
+    void setOpacityIndex(int i) {
+        prefs.edit().putInt("opacity", Math.max(0, Math.min(OPACITY.length - 1, i))).apply();
+        sendVehicleOverlay();
+        invalidate();
+    }
+
+    int sizeIndex() { return Math.max(0, Math.min(SIZE.length - 1, prefs.getInt("size", 1))); }
+
+    void setSizeIndex(int i) {
+        prefs.edit().putInt("size", Math.max(0, Math.min(SIZE.length - 1, i))).apply();
+        sendVehicleOverlay();
+        invalidate();
+    }
+
     String sizeName() {
         final int s = prefs.getInt("size", 1);
         return s == 0 ? "small" : s == 1 ? "normal" : "large";
@@ -203,10 +237,20 @@ public final class DsPad extends View {
         invalidate();
     }
 
-    /** The screen(s) shown: NativeInput.SCREEN_TOUCH, SCREEN_TOP or SCREEN_BOTH. */
-    int screen() { return bothShown ? NativeInput.SCREEN_BOTH : topShown ? NativeInput.SCREEN_TOP : NativeInput.SCREEN_TOUCH; }
+    /** The screen(s) shown: NativeInput.SCREEN_TOUCH, SCREEN_TOP, SCREEN_BOTH or SCREEN_SINGLE. */
+    int screen() {
+        return bothShown ? NativeInput.SCREEN_BOTH : topShown ? NativeInput.SCREEN_TOP
+                : singleShown ? NativeInput.SCREEN_SINGLE : NativeInput.SCREEN_TOUCH;
+    }
+
+    // The TOP button, a tap on the minimap, L3: the top screen, and back (to Single when it came from there).
+    private int otherScreen() {
+        return topShown ? (topFromSingle ? NativeInput.SCREEN_SINGLE : NativeInput.SCREEN_TOUCH) : NativeInput.SCREEN_TOP;
+    }
 
     void setScreen(int screen) {
+        topFromSingle = screen == NativeInput.SCREEN_TOP && (singleShown || (topShown && topFromSingle));
+        singleShown = screen == NativeInput.SCREEN_SINGLE;
         topShown = screen == NativeInput.SCREEN_TOP;
         bothShown = screen == NativeInput.SCREEN_BOTH;
         NativeInput.nativeShowScreen(screen);
@@ -357,7 +401,7 @@ public final class DsPad extends View {
         return new RectF(x - hw, y - hh, x + hw, y + hh);
     }
 
-    private boolean mapShown(Control c) { return !portrait() && !bothShown && groupOn(c.group) && !c.hidden; }
+    private boolean mapShown(Control c) { return !portrait() && !bothShown && !singleShown && groupOn(c.group) && !c.hidden; }
 
     // The game hides its HUD (cutscenes): the frontend then leaves the minimap out, and so do its frame and its tap.
     // Asked a few times a second while the minimap is on.
@@ -393,7 +437,17 @@ public final class DsPad extends View {
                         | (prefs.getBoolean("throttle_left", false) ? 4 : 0));
     }
 
-    private static final String[] SONG_LABELS = {"Awakening", "Healing", "Birds", "Light", "Discovery"};
+    static final String[] SONG_LABELS = {"Awakening", "Healing", "Birds", "Light", "Discovery"};
+
+    /** Auto Duet (the drawer's switch and the menu's row: one setting, kept as "auto_duet"). */
+    boolean autoDuet() { return autoDuet; }
+
+    void setAutoDuet(boolean on) {
+        autoDuet = on;
+        prefs.edit().putBoolean("auto_duet", on).apply();
+        NativeInput.nativeSetFluteAutoDuet(on);
+        invalidate();
+    }
 
     // The minimap as drawn now: its place, slid up above a text box.
     private RectF mapShownRect(Control c) {
@@ -408,6 +462,17 @@ public final class DsPad extends View {
             final int dy = NativeInput.nativeMapOffset();
             final boolean f = NativeInput.nativeFluteActive();
             final boolean v = vehicleTouch(NativeInput.nativeVehicleMode());
+            final int z = NativeInput.nativeZeldaHud();
+            if (z != zeldaHud) {
+                zeldaHud = z;
+                if (z == 0 && zeldaHeld) {  // (she is gone: the key let go)
+                    zeldaHeld = false;
+                    NativeInput.nativeSetZeldaKey(false);
+                    for (int i = fingers.size() - 1; i >= 0; i--)
+                        if (fingers.valueAt(i).tool == TOOL_ZELDA) fingers.removeAt(i);
+                }
+                invalidate();
+            }
             if (v != vehicleActive) {
                 vehicleActive = v;
                 if (v) releaseAll();  // (a control held as the vehicle starts: let go, the game has the fingers now)
@@ -485,6 +550,7 @@ public final class DsPad extends View {
             return false;
         if (c.kind == KIND_MAP) return mapShown(c) && !mapHidden;
         if (c.tool == TOOL_MAP && portrait()) return false;  // (portrait shows both screens: no minimap)
+        if (c.tool == TOOL_ZELDA && zeldaHud == 0) return false;  // (only while Phantom Zelda is there)
         // (The ≡ button stays while a controller hides the rest, faintly: Controls set to Controller hid it too, and
         // the menu was then reachable only through Select + Start, which few know: Phantom Hourglass #54.)
         return groupOn(c.group) && !c.hidden && (!hiddenForController || c.tool == TOOL_MENU);
@@ -499,7 +565,7 @@ public final class DsPad extends View {
         for (Control c : controls) {
             if (editing ? !shownInEditor(c) : !visible(c)) continue;
             if (c.kind == KIND_MAP) {
-                if (!portrait() && !bothShown && (editing ? mapRect(c) : mapShownRect(c)).contains(x, y) && best == null) {
+                if (!portrait() && !bothShown && !singleShown && (editing ? mapRect(c) : mapShownRect(c)).contains(x, y) && best == null) {
                     best = c;
                     bestD = Float.MAX_VALUE / 2;  // (a round control over it still wins)
                 }
@@ -545,7 +611,7 @@ public final class DsPad extends View {
                     else drawDpad(canvas, c, alpha);
                     break;
                 case KIND_SHOULDER: drawShoulder(canvas, c, pressed, alpha); break;
-                case KIND_MAP: if (!portrait() && !bothShown) drawMap(canvas, c, alpha); break;
+                case KIND_MAP: if (!portrait() && !bothShown && !singleShown) drawMap(canvas, c, alpha); break;
                 default: drawRound(canvas, c, pressed, alpha); break;
             }
             if (editing && c == selected) {  // the selected one: a ring around it
@@ -667,8 +733,7 @@ public final class DsPad extends View {
                 }
             }
             if (fluteAutoDuetBtn.contains(x, y)) {
-                autoDuet = !autoDuet;
-                NativeInput.nativeSetFluteAutoDuet(autoDuet);
+                setAutoDuet(!autoDuet);
                 performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                 invalidate();
                 return true;
@@ -721,6 +786,7 @@ public final class DsPad extends View {
         if (c.tool == TOOL_MIC) return micOn;
         if (c.tool == TOOL_MIC_SAMPLE) return micSampleOn;
         if (c.tool == TOOL_LID) return lidClosed;
+        if (c.tool == TOOL_ZELDA) return zeldaHeld;
         if (c.tool == TOOL_TOP) return topShown;
         if (c.tool == TOOL_ROTATE) return portrait();
         if (c.tool == TOOL_MAP) return groupOn("map");  // (lit while the minimap is shown)
@@ -744,8 +810,17 @@ public final class DsPad extends View {
         body(pressed, alpha);
         canvas.drawCircle(x, y, r, fill);
         canvas.drawCircle(x, y, r, edge);
-        text.setTextSize(r * (c.label.length() > 2 ? 0.55f : 1.0f));
-        canvas.drawText(c.label, x, y - (text.descent() + text.ascent()) / 2, text);
+        final String label = c.tool == TOOL_ZELDA ? zeldaLabel() : c.label;
+        text.setTextSize(r * (label.length() > 2 ? 0.55f : 1.0f));
+        canvas.drawText(label, x, y - (text.descent() + text.ascent()) / 2, text);
+    }
+
+    // What the ZELDA button does now (pad_input.hpp zelda_hud): hand the stick back to Link, the pen drawing her path,
+    // else Zelda's (the stick to her, the view, a path).
+    private String zeldaLabel() {
+        if (zeldaHud == 2) return "LINK";
+        if (zeldaHud == 4) return "DRAW";
+        return "ZELDA";
     }
 
     private void drawShoulder(Canvas canvas, Control c, boolean pressed, int alpha) {
@@ -975,7 +1050,7 @@ public final class DsPad extends View {
         removeCallbacks(mapLongPress);
         if (mapState == MAP_PRESS && tapAllowed) {  // a tap: swap the screens
             performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-            setScreen(topShown ? NativeInput.SCREEN_TOUCH : NativeInput.SCREEN_TOP);
+            setScreen(otherScreen());
         } else if (mapState == MAP_DRAG || mapState == MAP_PINCH) {
             saveLayout();
         }
@@ -986,7 +1061,7 @@ public final class DsPad extends View {
     private void press(int id, Control c, float x, float y) {
         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
         if (c.kind == KIND_MAP) {  // a tap on the minimap swaps the screens
-            setScreen(topShown ? NativeInput.SCREEN_TOUCH : NativeInput.SCREEN_TOP);
+            setScreen(otherScreen());
             return;
         }
         if (c.kind == KIND_TOOL) {
@@ -994,12 +1069,18 @@ public final class DsPad extends View {
                 case TOOL_MENU: if (menu != null) menu.open(); return;
                 case TOOL_MIC: micOn = true; fingers.put(id, c); NativeInput.nativeSetMic(true); return;
                 case TOOL_MIC_SAMPLE: micSampleOn = true; fingers.put(id, c); NativeInput.nativeSetMicSample(true); return;
-                case TOOL_LID: lidClosed = !lidClosed; NativeInput.nativeSetLid(lidClosed); return;
-                case TOOL_TOP: setScreen(topShown ? NativeInput.SCREEN_TOUCH : NativeInput.SCREEN_TOP); return;
+                case TOOL_LID:  // a tap closes and opens the DS; held, it stays shut until let go
+                    lidClosed = true;
+                    fingers.put(id, c);
+                    NativeInput.nativePulseLid();
+                    NativeInput.nativeSetLid(true);
+                    return;
+                case TOOL_TOP: setScreen(otherScreen()); return;
                 case TOOL_ROTATE:
                     if (activity instanceof NtrGameActivity) ((NtrGameActivity) activity).setPortrait(!portrait());
                     return;
                 case TOOL_MAP: setGroup("map", !groupOn("map")); return;
+                case TOOL_ZELDA: zeldaHeld = true; fingers.put(id, c); NativeInput.nativeSetZeldaKey(true); return;
                 default: return;
             }
         }
@@ -1041,6 +1122,14 @@ public final class DsPad extends View {
         if (c != null && c.tool == TOOL_MIC_SAMPLE) {
             micSampleOn = false;
             NativeInput.nativeSetMicSample(false);
+        }
+        if (c != null && c.tool == TOOL_LID) {
+            lidClosed = false;
+            NativeInput.nativeSetLid(false);
+        }
+        if (c != null && c.tool == TOOL_ZELDA) {
+            zeldaHeld = false;
+            NativeInput.nativeSetZeldaKey(false);
         }
     }
 
@@ -1170,8 +1259,12 @@ public final class DsPad extends View {
         releaseStick();
         micOn = false;
         micSampleOn = false;
+        lidClosed = false;
         NativeInput.nativeSetMic(false);
         NativeInput.nativeSetMicSample(false);
+        NativeInput.nativeSetLid(false);
+        zeldaHeld = false;
+        NativeInput.nativeSetZeldaKey(false);
         songDrawerOpen = false;
         send();
         invalidate();
@@ -1179,7 +1272,7 @@ public final class DsPad extends View {
 
     /** A controller's L3: the other screen, as the TOP button (landscape; portrait shows both). */
     public void swapScreens() {
-        if (!portrait()) setScreen(topShown ? NativeInput.SCREEN_TOUCH : NativeInput.SCREEN_TOP);
+        if (!portrait()) setScreen(otherScreen());
     }
 
     /** The Controls setting: 0 Auto (the touch controls step aside while a controller is used), 1 Controller (always

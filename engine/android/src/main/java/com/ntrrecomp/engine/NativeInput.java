@@ -9,7 +9,8 @@ public final class NativeInput {
             UP = 1 << 6, DOWN = 1 << 7, R = 1 << 8, L = 1 << 9, X = 1 << 10, Y = 1 << 11;
 
     /* Screens the game can show (frontend Layout). */
-    public static final int SCREEN_TOUCH = 0, SCREEN_TOP = 1, SCREEN_BOTH = 2;
+    // SCREEN_SINGLE: both screens made into one picture, scene by scene (frontend/src/single_screen.hpp).
+    public static final int SCREEN_TOUCH = 0, SCREEN_TOP = 1, SCREEN_BOTH = 2, SCREEN_SINGLE = 3;
 
     /** Every DS button held on the pad now. */
     public static native void nativeSetButtons(int held);
@@ -21,6 +22,8 @@ public final class NativeInput {
 
     /** The Lid button: the DS closed (on) or open. */
     public static native void nativeSetLid(boolean closed);
+    /** A tap of the lid: the DS shut for a moment (half a second) and opened again, which wakes it if it slept. */
+    public static native void nativePulseLid();
 
     /** Which screen(s) to show: SCREEN_TOUCH, SCREEN_TOP or SCREEN_BOTH. */
     public static native void nativeShowScreen(int screen);
@@ -43,6 +46,10 @@ public final class NativeInput {
     /** Top text on touch: with only the touch screen shown, the top screen's dialogue as subtitles on it. */
     public static native void nativeSetSubtitles(boolean on);
 
+    /** The Single screen's two-screen scenes (a boss fight on both screens): one picture from one camera (on), or the
+     *  two halves one above the other (off). */
+    public static native void nativeSetOneCamera(boolean on);
+
     /** The pad editor's controller map (PadMap's text: the gamepad button each DS button is). */
     public static native void nativeSetPadMap(String map);
     /** A vehicle's buttons (VehicleMap's text: the DS button each action is); set: 0 the train, 1 the ship. */
@@ -63,6 +70,12 @@ public final class NativeInput {
     public static native void nativeSetAimMode(int v);
     /** Aim speed: 0..4 (the item-aware aiming's stick speed). */
     public static native void nativeSetAimSpeed(int v);
+    public static native void nativeSetPointerSpeed(int v);  // 0 Slow, 1 Normal, 2 Fast
+    public static native void nativeSetChoiceSelect(boolean on);
+    /** The game waits between frames while set (the menu open, Pause in this menu on). */
+    public static native void nativeSetMenuHold(boolean on);
+    /** The menu's picture in `slot` from the player's ROM (rom_art.hpp): {w, h, argb...}, or null. */
+    public static native int[] nativeMenuPicture(int slot);
     /** Item hold: 0 Hold (L / R held), 1 Toggle (a press holds the item ready until the next). */
     public static native void nativeSetItemHold(int v);
 
@@ -96,12 +109,30 @@ public final class NativeInput {
 
     public static native boolean nativeComputeFailed();
 
-    /** The 3D's textures with the GPU renderer: 0 the DS's pixels, 1 smooth, 2 sharp (crisp, soft only between texels),
-     *  3 xBR (the texels' edges redrawn as lines). */
+    /** 3D texture filter (OpenGL and Compute): 0 Off, 1 Smooth, 2..4 xBR 2x..4x, 5..7 HQ2x..4x. */
     public static native void nativeSetTextures(int mode);
 
     /** The 3D at 60 fps: each new 3D scene of the game's 30 is first shown blended with the one before. */
     public static native void nativeSetInterpolate(boolean on);
+
+    /** 3D frame rate index: 0 Off, 1 60, 2 120, 3 144, 4 165, 5 240. */
+    public static native void nativeSetFrameRate(int rateIndex);
+
+    /** Phantom Hourglass enhancements (Phase 0 settings): Sailing speed (0 Normal, 1 1.5x, 2 2x). */
+    public static native void nativeSetSailSpeed(int speed);
+    public static native void nativeSetSeaCamInvert(boolean on);
+    public static native void nativeSetFreeCam(boolean on);
+    public static native void nativeSetRumble(boolean on);
+    public static native void nativeSetActionPrompt(boolean on);
+    // Spirit Tracks: Phantom Zelda (st_zelda.hpp): the setting (0 Drawn path, 1 Free move), the ZELDA button held,
+    // and what the key does now (0: she is not there; else 1 + the steering, pad_input.hpp).
+    public static native void nativeSetZeldaMove(int mode);
+    public static native void nativeSetZeldaKey(boolean held);
+    public static native int nativeZeldaHud();
+    /** The game's stylus instructions name the player's buttons (Button actions). */
+    public static native void nativeSetButtonText(boolean on);
+    /** The game has rules for Button names in text (Spirit Tracks: once st_dialogue_rules.cpp has some). */
+    public static native boolean nativeButtonTextRules();
 
     /** Widescreen mode: 0 off, 1 16:9, 2 21:9, 3 16:10. */
     public static native void nativeSetWide(int mode);
@@ -183,4 +214,6 @@ public final class NativeInput {
     public static native String nativeWarpArmed();
     public static native void nativeWarpArm(int course, int exitIdx);
     public static native void nativeWarpCancel();
+    public static native void nativeWarpGo(int course, int exitIdx);
+    public static native boolean nativeWarpNowSupported();
 }

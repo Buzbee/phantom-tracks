@@ -13,6 +13,23 @@ add_executable(test_input ${NTR_ENGINE_DIR}/tests/test_input.cpp)
 target_include_directories(test_input PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
 add_test(NAME input COMMAND test_input)
 
+# The one-tap lid (runtime/src/lid_pulse.hpp): a pulse's length, repeated taps, the held lid alongside.
+add_executable(test_lid_pulse ${NTR_ENGINE_DIR}/tests/test_lid_pulse.cpp)
+target_include_directories(test_lid_pulse PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+find_package(Threads REQUIRED)
+target_link_libraries(test_lid_pulse PRIVATE Threads::Threads)
+add_test(NAME lid_pulse COMMAND test_lid_pulse)
+
+# The temple's crest door: the lid closed for the player when a sea chart is opened there (frontend/src/ph_crest.hpp).
+add_executable(test_crest test_crest.cpp)
+target_include_directories(test_crest PRIVATE ${NTR_GAME_DIR}/frontend/src)
+add_test(NAME crest COMMAND test_crest)
+
+# A purchase the shopkeeper turned down: A taps the button that goes on (frontend/src/ph_shop.hpp).
+add_executable(test_shop test_shop.cpp)
+target_include_directories(test_shop PRIVATE ${NTR_GAME_DIR}/frontend/src)
+add_test(NAME shop COMMAND test_shop)
+
 # Local offline achievements evaluator & persistence (RetroAchievements set #14323).
 if(TARGET SDL3::Headers)
 add_executable(test_achievements test_achievements.cpp ${NTR_GAME_DIR}/frontend/src/achievements.cpp)
@@ -30,6 +47,24 @@ add_test(NAME button_map COMMAND test_button_map)
 add_executable(test_minimap ${NTR_ENGINE_DIR}/tests/test_minimap.cpp)
 target_include_directories(test_minimap PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME minimap COMMAND test_minimap)
+# The Single screen layout (frontend/src/single_screen.hpp, header only): scenes, where each screen goes, touch.
+add_executable(test_single_screen ${NTR_ENGINE_DIR}/tests/test_single_screen.cpp)
+target_include_directories(test_single_screen PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME single_screen COMMAND test_single_screen)
+# The Single layout's layer renders (frontend/src/single_layers.hpp, header only): the jobs asked for, finding them.
+add_executable(test_single_layers ${NTR_ENGINE_DIR}/tests/test_single_layers.cpp)
+target_include_directories(test_single_layers PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME single_layers COMMAND test_single_layers)
+# The seam camera (runtime/include/ntr/seam_camera.h, frontend/src/single_screen.hpp, header only): the clip matrix's
+# move to the one wide view, which 3D renders are made, touches on the one picture.
+add_executable(test_seam_camera ${NTR_ENGINE_DIR}/tests/test_seam_camera.cpp)
+target_include_directories(test_seam_camera PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME seam_camera COMMAND test_seam_camera)
+
+# The game's text rewritten to name the player's controls (frontend/src/bmg_text.hpp): rules, page CRCs, BMG files.
+add_executable(test_bmg_text ${NTR_ENGINE_DIR}/tests/test_bmg_text.cpp ${NTR_ENGINE_DIR}/frontend/src/bmg_text.cpp)
+target_include_directories(test_bmg_text PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME bmg_text COMMAND test_bmg_text)
 
 # Button actions: what the game still sees of the buttons, and the pointer on the game's screens (no game needed).
 add_executable(test_actions test_actions.cpp ${NTR_GAME_DIR}/frontend/src/ph_actions.cpp)
@@ -48,11 +83,35 @@ add_executable(test_shop_select ${NTR_ENGINE_DIR}/tests/test_shop_select.cpp)
 target_include_directories(test_shop_select PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME shop_select COMMAND test_shop_select)
 
+# The touch menus' selector (frontend/src/menu_select.hpp): OAM boxes, panels by their pieces, the input contract.
+add_executable(test_menu_select ${NTR_ENGINE_DIR}/tests/test_menu_select.cpp)
+target_include_directories(test_menu_select PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME menu_select COMMAND test_menu_select)
+
+# Phantom Hourglass's menu bars (frontend/src/ph_menus.hpp) against the measured sprites of each bar and other screens.
+add_executable(test_menus test_menus.cpp)
+target_include_directories(test_menus PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME menus COMMAND test_menus)
+
 # The developer menu both games share (frontend/src/dev_menu.cpp): its rows, the test state library, the debug
 # overlay's layout at every window shape (no SDL needed).
 add_executable(test_dev_menu ${NTR_ENGINE_DIR}/tests/test_dev_menu.cpp ${NTR_ENGINE_DIR}/frontend/src/dev_menu.cpp)
 target_include_directories(test_dev_menu PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME dev_menu COMMAND test_dev_menu)
+
+# The PC menu both games share (frontend/src/menu.hpp, menu_model.hpp): its rows against tests/menu_manifest.txt,
+# every row of the menu before its tabs, the choices, and the keys, gamepad buttons and mouse (no window needed).
+if(TARGET SDL3::Headers)
+add_executable(test_menu ${NTR_ENGINE_DIR}/tests/test_menu.cpp ${NTR_ENGINE_DIR}/frontend/src/menu.cpp
+               ${NTR_ENGINE_DIR}/frontend/src/menu_model.cpp ${NTR_ENGINE_DIR}/frontend/src/ui_text.cpp
+               ${NTR_ENGINE_DIR}/frontend/src/dev_menu.cpp ${NTR_ENGINE_DIR}/frontend/src/button_map.cpp)
+target_include_directories(test_menu PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include
+                           ${NTR_ENGINE_DIR}/third_party/stb)
+target_compile_definitions(test_menu PRIVATE "MENU_MANIFEST=\"${NTR_ENGINE_DIR}/tests/menu_manifest.txt\""
+                           "MENU_TEST_FONT=\"${NTR_ENGINE_DIR}/frontend/res/fonts/Inter-Bold.ttf\"")
+target_link_libraries(test_menu PRIVATE SDL3::Headers)
+add_test(NAME menu COMMAND test_menu)
+endif()
 
 # Where the game's saves are written (frontend/src/save_sink.cpp): the player's file or the dev sandbox's; the
 # sandbox never writes the player's file (no SDL needed).
@@ -104,6 +163,33 @@ add_executable(test_item_aim ${NTR_ENGINE_DIR}/tests/test_item_aim.cpp ${NTR_ENG
 target_include_directories(test_item_aim PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME item_aim COMMAND test_item_aim)
 # The ship's controls (frontend/src/ph_boat.cpp): the lever read back and flipped, the jump, the cannon, the view.
-add_executable(test_boat test_boat.cpp ${NTR_GAME_DIR}/frontend/src/ph_boat.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
+add_executable(test_boat test_boat.cpp ${NTR_GAME_DIR}/frontend/src/ph_boat.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp
+                         ${NTR_ENGINE_DIR}/frontend/src/vehicle_input.cpp)
 target_include_directories(test_boat PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME boat COMMAND test_boat)
+
+# The 3D texture filters (third_party/texfilter): sizes, the RGB6A5 range, on / off transparency, the soft
+# see-through fallback.
+add_executable(test_texfilter ${NTR_ENGINE_DIR}/tests/test_texfilter.cpp)
+target_link_libraries(test_texfilter PRIVATE ntr_texfilter)
+add_test(NAME texfilter COMMAND test_texfilter)
+
+# Faster sailing, the hurt rumble and the map closed in a conversation (frontend/src/ph_assist.hpp): a made-up memory.
+add_executable(test_assist test_assist.cpp)
+target_include_directories(test_assist PRIVATE ${NTR_GAME_DIR}/frontend/src)
+add_test(NAME assist COMMAND test_assist)
+
+# The free camera (frontend/src/ph_freecam.hpp): the camera found, the orbit round the look-at point, the easing.
+add_executable(test_freecam test_freecam.cpp)
+target_include_directories(test_freecam PRIVATE ${NTR_GAME_DIR}/frontend/src)
+add_test(NAME freecam COMMAND test_freecam)
+
+# The action prompt and map objects (frontend/src/ph_prompt.hpp, ph_mapobj.hpp): made-up map files and memory.
+add_executable(test_prompt test_prompt.cpp ${NTR_GAME_DIR}/frontend/src/ph_prompt.cpp ${NTR_GAME_DIR}/frontend/src/ph_mapobj.cpp)
+target_include_directories(test_prompt PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME prompt COMMAND test_prompt)
+
+# The RUB! prompt of a sword clash (frontend/src/ph_rub.hpp): the buttons' rub, through the game's own count.
+add_executable(test_rub test_rub.cpp)
+target_include_directories(test_rub PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME rub COMMAND test_rub)

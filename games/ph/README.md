@@ -115,8 +115,9 @@ from the table below).
 - **Android (8+, arm64):** install `PhantomHourglass.apk`, open it, choose your ROM, and the game is built on the phone
   (about a minute). Later versions install over it and keep your saves.
 
-**Controller:** a clean dump is all you need: the D-pad patch's controls (and more) are built in. A dump with the
-D-pad patch still works and keeps the patch's own controls.
+**Controller:** a clean dump is all you need: the D-pad patch's controls (and more) are built in. The USA dump with
+the D-pad patch plays the same, Button actions and pointer included (they take over from the patch's own code). Other
+patched dumps still work and keep the patch's own controls.
 
 ## The launcher, changing the ROM, starting over (Windows)
 
@@ -161,8 +162,8 @@ Save states and the in-game save: a save state holds the game's save as it was w
   | Europe | `02be55db55cf254bd064d2b3eb368b92a5b4156d` |
   | Europe, D-pad patch | `8e3bbda6056c47f06fecf1a06d9f144a19283d88` |
 
-  A clean dump is the one to use: the D-pad patch's controls are built in. Patched dumps still work, with the
-  patch's own controls. Controller play is tested on the USA release; Europe uses the same code at its own addresses
+  A clean dump is the one to use: the D-pad patch's controls are built in. The USA D-pad patch plays as a clean dump
+  (Button actions take over from the patch's code); the other patched dumps still work, with the patch's own controls. Controller play is tested on the USA release; Europe uses the same code at its own addresses
   (reports welcome).
 - Windows 10/11 64-bit or Linux, about 10 GB of disk, and an OpenGL 3.3 GPU for the GPU renderer.
 - For Android: an Android 8+ arm64 phone (OpenGL ES 3.2 for the GPU renderer) and a USB cable.
@@ -188,13 +189,13 @@ See [the complete build guide](scripts/README.md) for setup, packaging, ROM sele
 ## Controls
 
 **PC:** mouse is the stylus. Arrows = D-pad, X/Z/S/A = A/B/X/Y, Q/W = L/R, Enter/Right Shift = Start/Select.
-M (hold) = blow into the microphone, N (hold) = shout into it (a blow and a shout are different sounds to the game: Eddo's Salvage Arm wants a shout), C = close the lid. F1 or Esc opens the menu. F5/F8 save/load a state, F9 continues.
+M (hold) = blow into the microphone, N (hold) = shout into it (a blow and a shout are different sounds to the game: Eddo's Salvage Arm wants a shout), C = close and open the lid (a tap; hold it to keep the DS shut, the menu's Game page has "DS lid: Close and open" too: at the Temple of the Ocean King's crest door, opening the Southwestern sea chart from the Sea Chart closes the lid for a second by itself once the chart is in view, which stamps the crest). F1 or Esc opens the menu. F5/F8 save/load a state, F9 continues.
 Tab/F2 switch screens, F11 fullscreen, \` (hold) fast-forward. Gamepads work too.
 
 **Gamepad (PC and Android):** see Features for Link's moves, the pointer and Item aiming (right stick, RT, LT). Start taps the game's Menu button (on the touch screen), Select + Start (either first) opens or closes the menu, L3 swaps the screen shown, R3 blows into the microphone, L3 + R3 together shout into it. In the menu: D-pad, A to choose, B to close, L / R for the settings' categories (Display, Graphics, Game, Dev), Select for the next page.
 
 **Android:** touch is the stylus. The small buttons are the menu (≡), TOP (top screen), ⟳ (portrait), MAP (the minimap), MIC (a shout), BLOW (a blow) and
-LID.
+LID (a tap closes and opens the DS, held it stays shut; the menu's Game page has the same).
 The menu has the renderer, save states and "Move and resize controls".
 
 **Temple of the Ocean King checkpoints:** every floor Link walks down to is remembered (in `temple_floors.txt`, in

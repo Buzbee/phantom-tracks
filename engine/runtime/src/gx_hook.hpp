@@ -31,12 +31,21 @@ extern int FfccHudSides;
 extern int FfccHudProfile;
 // A cluster at a side edge in the middle band goes to that edge too (ntr::set_hud_edge_controls: a vehicle's controls).
 extern int FfccHudEdgeMid;
+// GPU2D_OpenGL.cpp: layer jobs (ntr::LayerJob), set between frames: job k draws engine FfccLayerJobEngine[k]'s layers
+// FfccLayerJobMask[k] (bits 0-3 BG, 4 sprites, 5 backdrop kept, 6 no bitmaps) into FfccLayerJobTex[k], a one-layer
+// GL_TEXTURE_2D_ARRAY of FfccLayerJobW x FfccLayerJobH texels; FfccLayerJobDone[k] is set when its last line is drawn.
+extern int FfccLayerJobCount;
+extern int FfccLayerJobEngine[16], FfccLayerJobMask[16], FfccLayerJobDone[16];
+extern unsigned FfccLayerJobTex[16];
+extern int FfccLayerJobW[16], FfccLayerJobH[16];
+// A new renderer: the jobs' textures deleted (`names_valid`: the GL context they were made in is current) or forgotten.
+void FfccLayerJobsReset(bool names_valid);
 // GPU3D.cpp: a full-screen viewport follows the scene's wide state each frame (VBlank).
 extern int FfccWideFollowScene;
 // Stable texture mapping: quads with texture coordinates no perspective transform fits are cut into a grid.
 extern int FfccStableUV;
-// GPU3D_OpenGL.cpp: texture smoothing in the 3D shader (0 off, 1 smooth, 2 sharp).
-extern int FfccSmoothTex;
+// GPU3D_Texcache.h (OpenGL renderer): the texture filter (ntr::TextureFilter: 0 off, 1 smooth, 2-4 xBR, 5-7 HQx).
+extern int FfccTexFilter;
 // NDSCart.cpp: cartridge transfers without gaps, at 4 cycles a word.
 extern bool FfccFastCart;
 // GPU.cpp: the renderers' CPU time (ns) since last taken, measured while FfccRenderTiming is set (frame timing log).

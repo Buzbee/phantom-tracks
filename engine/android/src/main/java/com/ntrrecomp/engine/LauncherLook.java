@@ -87,6 +87,7 @@ final class LauncherLook {
         void onOpenGitHub();
         void onViewLog();
         void onImportTestState();
+        void onImportSavePack();
         void onLaunchTestState(File stateFile);
         void onRefresh();
     }
@@ -97,6 +98,7 @@ final class LauncherLook {
         boolean hasResume;
         String resumeTime;
         String romSummary;
+        String romNote;  // PatchedRom.NOTE for a D-pad patched ROM
         int foreignMigrateCount;
         String updateAvailable;
         boolean showMoveFromStandalone;
@@ -431,9 +433,15 @@ final class LauncherLook {
         }
         final String foot = hs.hasResume ? ("Last played " + hs.resumeTime)
                 : (hs.romSummary != null ? hs.romSummary : "Choose your own .nds ROM to get started.");
+        final boolean hasNote = hs.romNote != null && !hs.romNote.isEmpty();
         final TextView footTv = text(foot, 11.5f, DIM, false);
-        footTv.setPadding(0, 0, 0, dp(16));
+        footTv.setPadding(0, 0, 0, dp(hasNote ? 4 : 16));
         body.addView(footTv);
+        if (hasNote) {
+            final TextView noteTv = text(hs.romNote, 11.5f, WARN, false);
+            noteTv.setPadding(0, 0, 0, dp(16));
+            body.addView(noteTv);
+        }
 
         // Action buttons
         final LinearLayout actions = new LinearLayout(a);
@@ -556,13 +564,13 @@ final class LauncherLook {
         }
 
         if (settingsCategory == 0) { // Display
-            final String[] scr = {"Touch", "Top", "Both"};
-            final int sIdx = Math.max(0, Math.min(2, sp.getInt("screen", 0)));
+            final String[] scr = {"Touch", "Top", "Both", "Single"};
+            final int sIdx = Math.max(0, Math.min(3, sp.getInt("screen", 0)));
             stepperRow(rows, "Screen layout", scr[sIdx], accent, () -> {
-                ScopedPrefs.putInt(a, registry, settingsScope, "screen", (sIdx + 2) % 3);
+                ScopedPrefs.putInt(a, registry, settingsScope, "screen", (sIdx + 3) % 4);
                 host.onRefresh();
             }, () -> {
-                ScopedPrefs.putInt(a, registry, settingsScope, "screen", (sIdx + 1) % 3);
+                ScopedPrefs.putInt(a, registry, settingsScope, "screen", (sIdx + 1) % 4);
                 host.onRefresh();
             });
             toggleRow(rows, "Portrait (stacked screens)", sp.getBoolean("portrait", false), accent, v -> {
@@ -599,13 +607,20 @@ final class LauncherLook {
                 ScopedPrefs.putInt(a, registry, settingsScope, "scale", sc == 4 ? 2 : 4);
                 host.onRefresh();
             });
-            final int tex = Math.max(0, Math.min(3, sp.getInt("textures", 0)));
-            final String[] texs = {"Pixels", "Smooth", "Sharp", "xBR"};
-            stepperRow(rows, "3D textures (OpenGL)", texs[tex], accent, () -> {
-                ScopedPrefs.putInt(a, registry, settingsScope, "textures", (tex + 3) % 4);
+            final int tex = ScopedPrefs.getTexFilter(sp);
+            final String[] texs = ScopedPrefs.TEX_FILTER_NAMES;
+            // (the OpenGL renderer only, the default: with Software the row shows Off and no xBR / HQ choices; the
+            // setting is kept for when OpenGL is chosen again)
+            final boolean texOn = gpu;
+            stepperRow(rows, "Texture filter", texOn ? texs[tex] : "Off (OpenGL only)", accent, () -> {
+                if (!texOn) return;
+                ScopedPrefs.putInt(a, registry, settingsScope, "tex_filter", (tex + texs.length - 1) % texs.length);
+                ScopedPrefs.remove(a, registry, settingsScope, "textures");
                 host.onRefresh();
             }, () -> {
-                ScopedPrefs.putInt(a, registry, settingsScope, "textures", (tex + 1) % 4);
+                if (!texOn) return;
+                ScopedPrefs.putInt(a, registry, settingsScope, "tex_filter", (tex + 1) % texs.length);
+                ScopedPrefs.remove(a, registry, settingsScope, "textures");
                 host.onRefresh();
             });
             toggleRow(rows, "Smooth picture filter", sp.getBoolean("smooth", false), accent, v -> {
@@ -638,8 +653,15 @@ final class LauncherLook {
                 if (nw != 0) ScopedPrefs.putInt(a, registry, settingsScope, "wide_mode", nw);
                 host.onRefresh();
             });
-            toggleRow(rows, "3D at 60 fps (test)", sp.getBoolean("interpolate", false), accent, v -> {
-                ScopedPrefs.putBoolean(a, registry, settingsScope, "interpolate", v);
+            final int fr = ScopedPrefs.getFrameRate(sp);
+            final String[] frs = ScopedPrefs.FRAME_RATE_NAMES;
+            stepperRow(rows, "3D frame rate", frs[fr], accent, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "frame_rate", (fr + frs.length - 1) % frs.length);
+                ScopedPrefs.remove(a, registry, settingsScope, "interpolate");
+                host.onRefresh();
+            }, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "frame_rate", (fr + 1) % frs.length);
+                ScopedPrefs.remove(a, registry, settingsScope, "interpolate");
                 host.onRefresh();
             });
         } else if (settingsCategory == 2) { // Controls
@@ -679,6 +701,58 @@ final class LauncherLook {
                 ScopedPrefs.putString(a, registry, settingsScope, "language", langValues[(li + 1) % langValues.length]);
                 host.onRefresh();
             });
+            final boolean showPh = !registry.isSuite() ? cfg.boatControls
+                    : (settingsScope == 0 || registry.games().get(
+                            Math.max(0, Math.min(registry.games().size() - 1, settingsScope - 1))).boatControls);
+            if (showPh) {
+                final String[] sailNames = {"Normal", "1.5x", "2x"};
+                final int sailIdx = Math.max(0, Math.min(2, sp.getInt("sail_speed", 0)));
+                stepperRow(rows, "Sailing speed (PH)", sailNames[sailIdx], accent, () -> {
+                    ScopedPrefs.putInt(a, registry, settingsScope, "sail_speed", (sailIdx + 2) % 3);
+                    host.onRefresh();
+                }, () -> {
+                    ScopedPrefs.putInt(a, registry, settingsScope, "sail_speed", (sailIdx + 1) % 3);
+                    host.onRefresh();
+                });
+                final boolean seaInv = sp.getBoolean("sea_cam_invert", false);
+                stepperRow(rows, "Sea camera (PH)", seaInv ? "Inverted" : "Normal", accent, () -> {
+                    ScopedPrefs.putBoolean(a, registry, settingsScope, "sea_cam_invert", !seaInv);
+                    host.onRefresh();
+                }, () -> {
+                    ScopedPrefs.putBoolean(a, registry, settingsScope, "sea_cam_invert", !seaInv);
+                    host.onRefresh();
+                });
+                toggleRow(rows, "Free camera (PH)", sp.getBoolean("free_cam", false), accent, v -> {
+                    ScopedPrefs.putBoolean(a, registry, settingsScope, "free_cam", v);
+                    host.onRefresh();
+                });
+                toggleRow(rows, "Rumble (PH)", sp.getBoolean("rumble", false), accent, v -> {
+                    ScopedPrefs.putBoolean(a, registry, settingsScope, "rumble", v);
+                    host.onRefresh();
+                });
+            }
+            // (both games: the same row, as on the PC's launcher)
+            toggleRow(rows, "Action prompt", sp.getBoolean("action_prompt", false), accent, v -> {
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "action_prompt", v);
+                host.onRefresh();
+            });
+            toggleRow(rows, "Button names in text", sp.getBoolean("button_text", false), accent, v -> {
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "button_text", v);
+                host.onRefresh();
+            });
+            // Spirit Tracks: Phantom Zelda (st_zelda.hpp; the PC launcher's "Phantom Zelda"), the USA release's.
+            final boolean showSt = !registry.isSuite() ? cfg.trainControls
+                    : (settingsScope == 0 || registry.games().get(
+                            Math.max(0, Math.min(registry.games().size() - 1, settingsScope - 1))).trainControls);
+            if (showSt) {
+                final String[] zeldaNames = {"Drawn path (DS)", "Free move"};
+                final int zi = Math.max(0, Math.min(1, sp.getInt("zelda_move", 0)));
+                final Runnable flip = () -> {
+                    ScopedPrefs.putInt(a, registry, settingsScope, "zelda_move", 1 - zi);
+                    host.onRefresh();
+                };
+                stepperRow(rows, "Phantom Zelda (ST)", zeldaNames[zi], accent, flip, flip);
+            }
             if (cfg.achievementsHandler != null) {
                 final File achFile = new File(filesDir(), "saves/achievements.txt");
                 actionRow(rows, "Achievements", cfg.achievementsHandler.menuLabel(achFile, false), "View", accent,
@@ -702,7 +776,8 @@ final class LauncherLook {
                 });
             }
         } else if (settingsCategory == 5) { // Games
-            actionRow(rows, "Game ROM", hs.romSummary != null ? hs.romSummary : "Not installed", "Choose", accent,
+            actionRow(rows, "Game ROM", hs.romSummary == null ? "Not installed"
+                    : hs.romNote != null && !hs.romNote.isEmpty() ? hs.romSummary + ". " + hs.romNote : hs.romSummary, "Choose", accent,
                     host::onPickRom);
             actionRow(rows, "Save file (.sav)", "Import or export battery save", "Manage", accent, host::onSaveFile);
             if (cfg.shell && hs.hasRom) {
@@ -732,6 +807,10 @@ final class LauncherLook {
             });
             actionRow(rows, "View / share log.txt", "Inspect runtime diagnostics", "Open", accent, host::onViewLog);
             actionRow(rows, "Report a bug", "Attach log and open GitHub Issues", "Report", accent, host::onReportBug);
+            if (gamePrefs.getBoolean("dev", false)) {  // (as on PC: only with the Dev menu on)
+                actionRow(rows, "Dev saves (.zip)", "A save pack for the Dev menu's Story saves (both games)", "Import",
+                        accent, host::onImportSavePack);
+            }
             actionRow(rows, "Import test state (.state)", "Add state to teststates/ for quick launch", "Import", accent,
                     host::onImportTestState);
             for (File st : hs.testStates) {

@@ -68,7 +68,7 @@ ffcc_patch(gpu3d_src GPU3D.cpp "void GPU3D::SubmitPolygon() noexcept\n{\n"
 ffcc_patch(gpu3d_src GPU3D.cpp "#include <algorithm>\n"
   "#include <algorithm>\n#include <cmath>\n")
 ffcc_patch(gpu3d_src GPU3D.cpp "bool FfccGxReplaying = false;\n"
-  "bool FfccGxReplaying = false;\nint FfccStableUV = 0; // ffcc patch\nint FfccSmoothTex = 0; // ffcc patch\nstatic bool ffcc_subdividing = false;\nstatic int ffcc_added_p = 0, ffcc_added_v = 0, ffcc_replay_added_p = 0, ffcc_replay_added_v = 0, ffcc_base_p = 0, ffcc_base_v = 0, ffcc_last_p = 0, ffcc_last_v = 0;\n#define FFCC_UV_GRID 4\n")
+  "bool FfccGxReplaying = false;\nint FfccStableUV = 0; // ffcc patch\nint FfccTexFilter = 0; // ffcc patch: the texture filter (third_party/texfilter: 0 off, 1 smooth, 2-4 xBR, 5-7 HQx)\nstatic bool ffcc_subdividing = false;\nstatic int ffcc_added_p = 0, ffcc_added_v = 0, ffcc_replay_added_p = 0, ffcc_replay_added_v = 0, ffcc_base_p = 0, ffcc_base_v = 0, ffcc_last_p = 0, ffcc_last_v = 0;\n#define FFCC_UV_GRID 4\n")
 # Two-screen 3D shown joined (the frontend sets ffcc_join_screens: Spirit Tracks): the game splits one tall view between
 # the screens, the top one's projection shifted up by 2.19 screen heights (_21 = 8960) for the DS's gap between them.
 # Shown one above the other that gap was a seam; shifted by exactly 2 (8192) the two halves meet.
@@ -76,6 +76,14 @@ ffcc_patch(gpu3d_src GPU3D.cpp "                        MatrixLoad4x4(ProjMatrix
   "                        MatrixLoad4x4(ProjMatrix, (s32*)ExecParams);\n                        if (ffcc_join_screens && ProjMatrix[9] > 8192 && ProjMatrix[9] < 12288) ProjMatrix[9] = 8192; // ffcc patch (ffcc_join_screens)\n                        else if (ffcc_join_screens && ProjMatrix[9] < -8192 && ProjMatrix[9] > -12288) ProjMatrix[9] = -8192;\n")
 ffcc_patch(gpu3d_src GPU3D.cpp "bool FfccGxReplaying = false;\n"
   "bool FfccGxReplaying = false;\nextern \"C\" int ffcc_join_screens = 0; // the two screens are shown joined (frontend: Spirit Tracks)\nint FfccWideFollowScene = 0; // the full-screen viewport follows the scene each frame (VBlank; the game sets it: Spirit Tracks)\n")
+# The seam camera (runtime/include/ntr/seam_camera.h; the Single layout's one picture of a two-screen scene, after
+# LinkFarore's PH-PC-Recomp gpu3d.c update_clip): while the game thread sets ffcc_seam_k, the clip matrix is moved to
+# the one wide view. Rebuilt when the view changes too, not only the matrices. Vertices, BoxTest, PosTest and the
+# matrix read back by the game all see it, as on his, so the game's own culling follows the wider view.
+ffcc_patch(gpu3d_src GPU3D.cpp "void GPU3D::UpdateClipMatrix() noexcept\n{\n    if (!ClipMatrixDirty) return;\n    ClipMatrixDirty = false;\n\n    memcpy(ClipMatrix, ProjMatrix, 16*4);\n    MatrixMult4x4(ClipMatrix, PosMatrix);\n}\n"
+  "void GPU3D::UpdateClipMatrix() noexcept\n{\n    static int ffcc_seam_was[3] = {-1, 0x1000, 0}; // ffcc patch: the seam camera's view the matrix was made for\n    const bool ffcc_seam_moved = ffcc_seam_was[0] != ffcc_seam_k || ffcc_seam_was[1] != ffcc_seam_s || ffcc_seam_was[2] != ffcc_seam_cy;\n    if (!ClipMatrixDirty && !ffcc_seam_moved) return;\n    ClipMatrixDirty = false;\n    ffcc_seam_was[0] = ffcc_seam_k; ffcc_seam_was[1] = ffcc_seam_s; ffcc_seam_was[2] = ffcc_seam_cy;\n\n    memcpy(ClipMatrix, ProjMatrix, 16*4);\n    MatrixMult4x4(ClipMatrix, PosMatrix);\n    if (ffcc_seam_k >= 0) ffcc_seam_clip(ClipMatrix, ffcc_seam_s, ffcc_seam_cy, ffcc_seam_k); // ffcc patch\n}\n")
+ffcc_patch(gpu3d_src GPU3D.cpp "bool FfccGxReplaying = false;\n"
+  "bool FfccGxReplaying = false;\n}\n#include \"ntr/seam_camera.h\" // ffcc patch: the seam camera\nextern \"C\" { int ffcc_seam_k = -1; int32_t ffcc_seam_s = 0x1000, ffcc_seam_cy = 0; }\nnamespace melonDS\n{\n")
 ffcc_write_patched(gpu3d_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D.cpp)
 
 # GPU3D_OpenGL.cpp: with FfccWideExtra set, the 3D texture is (256 + 2 * extra) pixels wide (a widescreen picture; the
@@ -91,23 +99,16 @@ ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "namespace melonDS
 " "namespace melonDS
 {
 extern int FfccWideExtra; // ffcc patch
-extern int FfccSmoothTex; // ffcc patch
 ")
-# Texture smoothing: the setting goes to the 3D shader as the uSmoothTex uniform, set each time the render shader is used.
-ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "    if (CurShaderID == flags) return;
-    glUseProgram(RenderShader[flags]);
-    CurShaderID = flags;
-
-    RenderModeULoc = glGetUniformLocation(RenderShader[flags], \"uRenderMode\");
+# Texture filters: the texture cache (GPU3D_Texcache.h, patched below) says whether a texture is drawn smoothed (Smooth,
+# or a texture the enlarging filters left at its size); the polygon's texture layer word carries it to 3DRenderVS in bit
+# 14 (layers are < 64; 0xFFFF stays "no texture").
+ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "                    Texcache.GetTexture(texparam, texpal, curtexid, curtexlayer, halp);
+                    curtexlayer |= 0xFFFF0000;
 "
-"    if (CurShaderID != flags)
-    {
-        glUseProgram(RenderShader[flags]);
-        CurShaderID = flags;
-
-        RenderModeULoc = glGetUniformLocation(RenderShader[flags], \"uRenderMode\");
-    }
-    glUniform1i(glGetUniformLocation(RenderShader[flags], \"uSmoothTex\"), FfccSmoothTex); // ffcc patch
+"                    bool ffccsmooth = false; // ffcc patch: texture filters
+                    Texcache.GetTexture(texparam, texpal, curtexid, curtexlayer, halp, &ffccsmooth);
+                    curtexlayer |= 0xFFFF0000 | (ffccsmooth ? 0x4000 : 0);
 ")
 # The 3D textures' wrap modes through sampler objects (ph patch: smeared textures on a phone's GPU, see the code).
 ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "void GLRenderer3D::SetupPolygonTexture(const RendererPolygon* poly) const\n{\n"
@@ -120,6 +121,9 @@ ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "    glDrawElements(primtype, numindice
   "    glDrawElements(primtype, numindices, GL_UNSIGNED_SHORT, (void*)(uintptr_t)(rp->IndicesOffset * 2));\n    ph_unbind_wrap_samplers(); // ph patch\n")
 ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "    glDrawElements(GL_LINES, numindices, GL_UNSIGNED_SHORT, (void*)(uintptr_t)(rp->EdgeIndicesOffset * 2));\n"
   "    glDrawElements(GL_LINES, numindices, GL_UNSIGNED_SHORT, (void*)(uintptr_t)(rp->EdgeIndicesOffset * 2));\n    ph_unbind_wrap_samplers(); // ph patch\n")
+# The seam camera: a frame whose 3D render GPU.cpp skips keeps the last picture (FfccSeamSkip3D, patched there).
+ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "void GLRenderer3D::RenderFrame()\n{\n"
+  "extern bool FfccSeamSkip3D; // ffcc patch\nvoid GLRenderer3D::RenderFrame()\n{\n    if (FfccSeamSkip3D) return; // ffcc patch: the seam camera shows the other screen's view\n")
 ffcc_write_patched(gpu3d_gl_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_OpenGL.cpp)
 
 # GPU_OpenGL.cpp: with FfccWideExtra set, the final output (both screens' layers) is (256 + 2 * extra) pixels wide: engine
@@ -211,6 +215,107 @@ ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "        if (x0 <= x1)\n        {\n    
   "        if (x0 <= x1)\n        {\n            cfg.WinPos[0] = x0;\n            cfg.WinPos[1] = x1;\n            if (FfccWideExtra && x0 <= 16 && x1 >= 240) { cfg.WinPos[0] = -FfccWideExtra; cfg.WinPos[1] = 256 + FfccWideExtra; } // ffcc patch: a letterbox spans the wide picture\n")
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "        if (x0 <= x1)\n        {\n            cfg.WinPos[2] = x0;\n            cfg.WinPos[3] = x1;\n"
   "        if (x0 <= x1)\n        {\n            cfg.WinPos[2] = x0;\n            cfg.WinPos[3] = x1;\n            if (FfccWideExtra && x0 <= 16 && x1 >= 240) { cfg.WinPos[2] = -FfccWideExtra; cfg.WinPos[3] = 256 + FfccWideExtra; } // ffcc patch\n")
+# Layer jobs, for the Single screen layout (the design is LinkFarore's, PH-PC-Recomp runtime/src/gpu2d.c and
+# include/layers.h, GPL-2.0-or-later): pictures of chosen layers of one engine (BG0-3, the sprites; the backdrop kept
+# or see-through), made with the frame. The runtime sets them between frames (FfccLayerJob*, gx_hook.hpp); each time
+# an engine's compositor draws a section of its screen, it draws that section again for each of its jobs, into the
+# job's own texture (a one-layer array texture, as wide as the engine's picture), with the compositor shader's uJob
+# mask (2DCompositorFS below). FfccLayerJobDone is set once a job's last line is drawn.
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "int FfccHudSeen = 1000; // frames since the game's HUD was last on engine A's screen\n" [=[
+int FfccHudSeen = 1000; // frames since the game's HUD was last on engine A's screen
+int FfccLayerJobCount = 0; // ffcc patch: layer jobs
+int FfccLayerJobEngine[16] = {}, FfccLayerJobMask[16] = {}, FfccLayerJobDone[16] = {};
+unsigned FfccLayerJobTex[16] = {};
+int FfccLayerJobW[16] = {}, FfccLayerJobH[16] = {};
+static GLuint ffcc_job_fb[16] = {};
+// The job's texture and framebuffer, (re)made at this size; returns the framebuffer.
+static GLuint ffcc_job_target(int k, int w, int h)
+{
+    if (!FfccLayerJobTex[k] || !ffcc_job_fb[k])
+    {
+        GLuint t = 0;
+        glGenTextures(1, &t);
+        glGenFramebuffers(1, &ffcc_job_fb[k]);
+        FfccLayerJobTex[k] = t;
+        FfccLayerJobW[k] = FfccLayerJobH[k] = 0;
+    }
+    if (FfccLayerJobW[k] != w || FfccLayerJobH[k] != h)
+    {
+        glActiveTexture(GL_TEXTURE7); // (the mosaic table's unit: a 2D texture, its array binding is free)
+        glBindTexture(GL_TEXTURE_2D_ARRAY, FfccLayerJobTex[k]);
+        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, w, h, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, ffcc_job_fb[k]);
+        glFramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, FfccLayerJobTex[k], 0, 0);
+        const GLenum att = GL_COLOR_ATTACHMENT0;
+        glDrawBuffers(1, &att);
+        FfccLayerJobW[k] = w;
+        FfccLayerJobH[k] = h;
+    }
+    return ffcc_job_fb[k];
+}
+// A new renderer (or none, the GL context lost): the jobs' textures deleted (`names_valid`) or forgotten.
+void FfccLayerJobsReset(bool names_valid)
+{
+    for (int k = 0; k < 16; k++)
+    {
+        if (names_valid && FfccLayerJobTex[k]) { GLuint t = FfccLayerJobTex[k]; glDeleteTextures(1, &t); }
+        if (names_valid && ffcc_job_fb[k]) glDeleteFramebuffers(1, &ffcc_job_fb[k]);
+        FfccLayerJobTex[k] = 0; ffcc_job_fb[k] = 0;
+        FfccLayerJobW[k] = FfccLayerJobH[k] = FfccLayerJobDone[k] = 0;
+    }
+    FfccLayerJobCount = 0;
+}
+]=])
+# (a blank screen: the jobs are blank too, see-through without the backdrop)
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "        glClear(GL_COLOR_BUFFER_BIT);\n\n        glDisable(GL_SCISSOR_TEST);\n        return;\n" [=[
+        glClear(GL_COLOR_BUFFER_BIT);
+        if (FfccLayerJobCount > 0) // ffcc patch: layer jobs
+        {
+            GLfloat cc[4];
+            glGetFloatv(GL_COLOR_CLEAR_VALUE, cc);
+            for (int k = 0; k < FfccLayerJobCount && k < 16; k++)
+            {
+                if (FfccLayerJobEngine[k] != (int)GPU2D.Num) continue;
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, ffcc_job_target(k, ScreenW, ScreenH));
+                if (FfccLayerJobMask[k] & 0x20) glClearColor(cc[0], cc[1], cc[2], cc[3]);
+                else glClearColor(0, 0, 0, 0);
+                glClear(GL_COLOR_BUFFER_BIT);
+                if (yend >= 192) FfccLayerJobDone[k] = 1;
+            }
+            glClearColor(cc[0], cc[1], cc[2], cc[3]);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, OutputFB);
+        }
+
+        glDisable(GL_SCISSOR_TEST);
+        return;
+]=])
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "    glDisable(GL_SCISSOR_TEST);\n}\n\nvoid GLRenderer2D::DrawSprites(u32 line)\n" [=[
+    if (FfccLayerJobCount > 0) // ffcc patch: layer jobs, this section again with only their layers
+    {
+        const GLint job = glGetUniformLocation(CompositorShader, "uJob");
+        for (int k = 0; k < FfccLayerJobCount && k < 16; k++)
+        {
+            if (FfccLayerJobEngine[k] != (int)GPU2D.Num) continue;
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, ffcc_job_target(k, ScreenW, ScreenH));
+            glUniform1i(job, (FfccLayerJobMask[k] & 0x7F) | 0x80);
+            if (ph_adreno5) glFlush();
+            glDrawArrays(GL_TRIANGLES, 0, 2*3);
+            if (yend >= 192) FfccLayerJobDone[k] = 1;
+        }
+        glUniform1i(job, 0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, OutputFB);
+    }
+
+    glDisable(GL_SCISSOR_TEST);
+}
+
+void GLRenderer2D::DrawSprites(u32 line)
+]=])
 ffcc_write_patched(gpu2d_gl_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU2D_OpenGL.cpp)
 
 # NDSCart.cpp: fast cartridge transfers. The game reads the card with the CPU waiting on every word, at the card's
@@ -308,6 +413,8 @@ ffcc_patch(gpu3d_compute_src GPU3D_Compute.cpp "            GLuint prevShader = 
   "            GLuint prevShader = 0;\n            GLuint prevTexture = 0;\n            GLuint prevSamplers[3] = {0, 0, 0};\n            for (int i = 0; i < numVariants; i++)\n            {\n                GLuint shader = 0;\n                if (variants[i].Texture == 0)\n                {\n                    shader = shadersNoTexture[variants[i].BlendMode];\n                }\n                else\n                {\n                    shader = shadersUseTexture[variants[i].BlendMode];\n\n                    // ph patch: track sampler per texture unit and compute texunit unconditionally for repeated capture variants\n                    GLuint texunit = (variants[i].Texture == (GLuint)-1) ? 1 : (variants[i].Texture == (GLuint)-2) ? 2 : 0;\n                    if (variants[i].Texture != prevTexture)\n                    {\n                        if (texunit == 0)\n                            glBindTexture(GL_TEXTURE_2D_ARRAY, variants[i].Texture);\n                        prevTexture = variants[i].Texture;\n                    }\n                    if (variants[i].Sampler != prevSamplers[texunit])\n                    {\n                        glBindSampler(texunit, variants[i].Sampler);\n                        prevSamplers[texunit] = variants[i].Sampler;\n                    }\n                }\n")
 ffcc_patch(gpu3d_compute_src GPU3D_Compute.cpp "    glBindSampler(0, 0);\n    glBindSampler(1, 0);\n"
   "    glBindSampler(0, 0);\n    glBindSampler(1, 0);\n    glBindSampler(2, 0); // ph patch\n")
+ffcc_patch(gpu3d_compute_src GPU3D_Compute.cpp "void ComputeRenderer3D::RenderFrame()\n{\n"
+  "extern bool FfccSeamSkip3D; // ffcc patch\nvoid ComputeRenderer3D::RenderFrame()\n{\n    if (FfccSeamSkip3D) return; // ffcc patch: the seam camera (GPU.cpp)\n")
 ffcc_write_patched(gpu3d_compute_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_Compute.cpp)
 file(READ ${MS}/GPU3D_Compute_shaders.h gpu3d_compute_sh)
 string(REPLACE "\r\n" "\n" gpu3d_compute_sh "${gpu3d_compute_sh}")
@@ -334,9 +441,190 @@ ffcc_patch(gpu_src GPU.cpp "        Rend->Start3DRendering();\n" "        { Ffcc
 ffcc_patch(gpu_src GPU.cpp "        Rend->DrawSprites(0);\n" "        { FfccRenderTimer ffcc_t; Rend->DrawSprites(0); }\n")
 ffcc_patch(gpu_src GPU.cpp "    Rend->SwapBuffers();\n" "    { FfccRenderTimer ffcc_t; Rend->SwapBuffers(); }\n")
 ffcc_patch(gpu_src GPU.cpp "        Rend->Finish3DRendering();\n" "        { FfccRenderTimer ffcc_t; Rend->Finish3DRendering(); }\n")
+# The seam camera (runtime/include/ntr/seam_camera.h): only the chosen screen's 3D is drawn, the other screen's renders
+# are skipped (his g_3d_skip_parity), so engine A's 3D keeps the one view whichever screen engine A is on. The GL and
+# Compute renderers leave their last picture when told to skip (FfccSeamSkip3D); the software one, whose render thread
+# must be started for each frame it waits on, always renders (the Single layout has no layer renders there and does not
+# ask for the seam camera).
+ffcc_patch(gpu_src GPU.cpp "        { FfccRenderTimer ffcc_t; Rend->Start3DRendering(); }\n"
+  "        static FfccSeamSkip ffcc_seam_st = {0, -1, 0}; // ffcc patch: the seam camera\n        FfccSeamSkip3D = !ffcc_seam_render(&ffcc_seam_st, ffcc_seam_k, ScreenSwap ? 1 : 0, ffcc_seam_drawn_swap);\n        { FfccRenderTimer ffcc_t; Rend->Start3DRendering(); }\n")
+ffcc_patch(gpu_src GPU.cpp "        if (line < 191)\n            { FfccRenderTimer ffcc_t; Rend->DrawSprites(line+1); }\n"
+  "        if (line < 191)\n            { FfccRenderTimer ffcc_t; Rend->DrawSprites(line+1); }\n        if (line == 191) ffcc_seam_drawn_swap = ScreenSwap ? 1 : 0; // ffcc patch: the seam camera\n")
+ffcc_patch(gpu_src GPU.cpp "#include <chrono> // ffcc patch\n"
+  "#include <chrono> // ffcc patch\n#include \"ntr/seam_camera.h\" // ffcc patch: the seam camera\n")
+ffcc_patch(gpu_src GPU.cpp "int FfccRenderTiming = 0;\n"
+  "int FfccRenderTiming = 0;\nbool FfccSeamSkip3D = false; // ffcc patch: the seam camera skips this frame's 3D render (GL and Compute renderers)\nstatic int ffcc_seam_drawn_swap = 0;\n")
 ffcc_write_patched(gpu_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU.cpp)
 
 set(melonDS_HOMEPAGE_URL "https://melonds.kuribo64.net")
+# ---- Texture filters (third_party/texfilter, from LinkFarore's PH-PC-Recomp): the OpenGL renderer's texture cache ----
+# FfccTexFilter (GPU3D.cpp): 0 off, 1 smooth, 2-4 xBR 2x-4x, 5-7 HQ2x-4x. With an enlarging filter a texture is enlarged
+# on the CPU once, when it is decoded, and kept enlarged in the cache; the 3D shader then reads it as it is. Textures the
+# filter leaves at their size (ones that keep changing, soft see-through ones, too large ones) are drawn smoothed, as
+# with Smooth. The Compute renderer shares this cache code: its loader answers filter 0, so it is unchanged.
+#
+# The cache's class gains members, so every file that sees the class must see the patched header: GPU3D_Texcache.h and
+# the headers that include it (TexcacheOpenGL, GPU3D_OpenGL, GPU3D_Compute, GPU_OpenGL; copies) go to melonds_patched,
+# which comes before melonDS's src in the include path, and the two melonDS files that include them from src are
+# compiled from copies there too (a file's own folder is searched first).
+file(READ ${MS}/GPU3D_Texcache.h texcache_h)
+string(REPLACE "\r\n" "\n" texcache_h "${texcache_h}")
+ffcc_patch(texcache_h GPU3D_Texcache.h "#include \"xxhash/xxhash.h\"\n"
+  "#include \"xxhash/xxhash.h\"\n#include \"texfilter.h\" // ffcc patch: texture filters\n")
+# A change of filter empties the cache (the next frame decodes every texture again) and reports a change, so a still
+# scene (RenderFrameIdentical) is drawn again. The frame count feeds the animated-texture check.
+ffcc_patch(texcache_h GPU3D_Texcache.h "    bool Update(u8& clrBitmapDirty)
+    {
+" "    bool Update(u8& clrBitmapDirty)
+    {
+        FfccFrame++; // ffcc patch: texture filters
+        const bool ffccChanged = TexLoader.FfccFilter() != FfccLastFilter;
+        if (ffccChanged)
+        {
+            Reset();
+            FfccLastFilter = TexLoader.FfccFilter();
+        }
+
+")
+ffcc_patch(texcache_h GPU3D_Texcache.h "            return true;
+        }
+
+        return false;
+    }
+" "            return true;
+        }
+
+        return ffccChanged; // ffcc patch
+    }
+")
+ffcc_patch(texcache_h GPU3D_Texcache.h "                FreeTextures[entry.WidthLog2][entry.HeightLog2].push_back(entry.Texture);"
+  "                FreeTextures[entry.FfccScale][entry.WidthLog2][entry.HeightLog2].push_back(entry.Texture); // ffcc patch")
+# GetTexture: smooth (optional) says whether the texture is to be drawn smoothed.
+ffcc_patch(texcache_h GPU3D_Texcache.h "    void GetTexture(u32 texParam, u32 palBase, TexHandleT& textureHandle, u32& layer, u32*& helper)
+    {
+" "    void GetTexture(u32 texParam, u32 palBase, TexHandleT& textureHandle, u32& layer, u32*& helper, bool* smooth = nullptr) // ffcc patch
+    {
+")
+ffcc_patch(texcache_h GPU3D_Texcache.h "            helper = &it->second.LastVariant;
+            return;
+" "            helper = &it->second.LastVariant;
+            if (smooth) *smooth = it->second.FfccSmooth; // ffcc patch
+            return;
+")
+# Enlarge (texfilter_run) unless the texture keeps changing (texfilter_changing), the result would pass the largest
+# texture side (the card's, and 2048 to bound memory on phones), or the filter declines (a soft see-through picture).
+# Enlarged textures go to arrays of their scale only (FfccScale: 0 = 1x, 1-3 = 2x-4x), so a 1x and an enlarged texture
+# never share a GL_TEXTURE_2D_ARRAY; an array holds at least one layer (a 2048 x 2048 one is over the 8 MB budget).
+ffcc_patch(texcache_h GPU3D_Texcache.h "        auto& texArrays = TexArrays[widthLog2][heightLog2];
+        auto& freeTextures = FreeTextures[widthLog2][heightLog2];
+" "        // ffcc patch: texture filters
+        u32* ffccData = DecodingBuffer;
+        u32 texW = width, texH = height;
+        const int ffccMode = TexLoader.FfccFilter();
+        const int ffccK = texfilter_scale(ffccMode);
+        entry.FfccSmooth = ffccMode == TF_SMOOTH;
+        if (ffccK > 1)
+        {
+            const u64 picture = entry.TextureHash[0] ^ (entry.TextureHash[1] * 0x9E3779B97F4A7C15ull) ^ (entry.TexPalHash * 0xC2B2AE3D27D4EB4Full);
+            const bool changing = texfilter_changing(&FfccAnim, texParam, palBase, picture, FfccFrame) != 0;
+            const u32 maxSide = std::min<u32>(TexLoader.FfccMaxSide(), 2048);
+            uint8_t* big = nullptr;
+            int bigW = 0, bigH = 0;
+            if (!changing && width * ffccK <= maxSide && height * ffccK <= maxSide &&
+                texfilter_run(ffccMode, (const uint8_t*)DecodingBuffer, (int)width, (int)height, fmt != 1 && fmt != 6, &big, &bigW, &bigH))
+            {
+                ffccData = (u32*)big;
+                texW = (u32)bigW;
+                texH = (u32)bigH;
+                entry.FfccScale = (u8)(ffccK - 1);
+            }
+            else
+                entry.FfccSmooth = true;
+        }
+
+        auto& texArrays = TexArrays[entry.FfccScale][widthLog2][heightLog2];
+        auto& freeTextures = FreeTextures[entry.FfccScale][widthLog2][heightLog2];
+")
+ffcc_patch(texcache_h GPU3D_Texcache.h "            u32 layers = std::min<u32>((8*1024*1024) / (width*height*4), 64);
+" "            u32 layers = std::max<u32>(1, std::min<u32>((8*1024*1024) / (texW*texH*4), 64)); // ffcc patch
+")
+ffcc_patch(texcache_h GPU3D_Texcache.h "            array = TexLoader.GenerateTexture(width, height, layers);"
+  "            array = TexLoader.GenerateTexture(texW, texH, layers); // ffcc patch")
+ffcc_patch(texcache_h GPU3D_Texcache.h "        TexLoader.UploadTexture(storagePlace.TextureID, width, height, storagePlace.Layer, DecodingBuffer);"
+  "        TexLoader.UploadTexture(storagePlace.TextureID, texW, texH, storagePlace.Layer, ffccData); // ffcc patch")
+ffcc_patch(texcache_h GPU3D_Texcache.h "        helper = &Cache.emplace(std::make_pair(key, entry)).first->second.LastVariant;
+" "        helper = &Cache.emplace(std::make_pair(key, entry)).first->second.LastVariant;
+        if (smooth) *smooth = entry.FfccSmooth; // ffcc patch
+")
+ffcc_patch(texcache_h GPU3D_Texcache.h "        for (u32 i = 0; i < 8; i++)
+        {
+            for (u32 j = 0; j < 8; j++)
+            {
+                for (u32 k = 0; k < TexArrays[i][j].size(); k++)
+                    TexLoader.DeleteTexture(TexArrays[i][j][k]);
+                TexArrays[i][j].clear();
+                FreeTextures[i][j].clear();
+            }
+        }
+" "        for (u32 s = 0; s < 4; s++) // ffcc patch: and each scale
+        for (u32 i = 0; i < 8; i++)
+        {
+            for (u32 j = 0; j < 8; j++)
+            {
+                for (u32 k = 0; k < TexArrays[s][i][j].size(); k++)
+                    TexLoader.DeleteTexture(TexArrays[s][i][j][k]);
+                TexArrays[s][i][j].clear();
+                FreeTextures[s][i][j].clear();
+            }
+        }
+")
+ffcc_patch(texcache_h GPU3D_Texcache.h "        u8 WidthLog2 {}, HeightLog2 {};
+" "        u8 WidthLog2 {}, HeightLog2 {};
+        u8 FfccScale {};    // ffcc patch: 0 at its size, 1-3 enlarged 2x-4x
+        bool FfccSmooth {}; // ffcc patch: drawn smoothed
+")
+# (FfccAnim: the animated-texture places, kept across Reset(); a fixed 1024 places.)
+ffcc_patch(texcache_h GPU3D_Texcache.h "    std::vector<TexArrayEntry> FreeTextures[8][8] {};
+    std::vector<TexHandleT> TexArrays[8][8] {};
+" "    std::vector<TexArrayEntry> FreeTextures[4][8][8] {}; // ffcc patch: [scale]
+    std::vector<TexHandleT> TexArrays[4][8][8] {};
+    u32 FfccFrame = 0;
+    int FfccLastFilter = 0;
+    tf_anim FfccAnim {};
+")
+ffcc_write_patched(texcache_h ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_Texcache.h)
+# The loader says which filter applies (none for the Compute renderer) and the largest texture side.
+file(READ ${MS}/GPU3D_TexcacheOpenGL.h texcache_gl_h)
+string(REPLACE "\r\n" "\n" texcache_gl_h "${texcache_gl_h}")
+ffcc_patch(texcache_gl_h GPU3D_TexcacheOpenGL.h "    void DeleteTexture(GLuint handle);
+" "    void DeleteTexture(GLuint handle);
+    int FfccFilter() const; // ffcc patch: texture filters
+    u32 FfccMaxSide() const;
+")
+ffcc_write_patched(texcache_gl_h ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_TexcacheOpenGL.h)
+file(READ ${MS}/GPU3D_TexcacheOpenGL.cpp texcache_gl_src)
+string(REPLACE "\r\n" "\n" texcache_gl_src "${texcache_gl_src}")
+ffcc_patch(texcache_gl_src GPU3D_TexcacheOpenGL.cpp "void TexcacheOpenGLLoader::DeleteTexture(GLuint handle)
+" "extern int FfccTexFilter; // ffcc patch: texture filters (OpenGL renderer only)
+int TexcacheOpenGLLoader::FfccFilter() const
+{
+    return IsCompute ? 0 : FfccTexFilter;
+}
+
+u32 TexcacheOpenGLLoader::FfccMaxSide() const
+{
+    GLint side = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &side);
+    return side > 0 ? (u32)side : 2048;
+}
+
+void TexcacheOpenGLLoader::DeleteTexture(GLuint handle)
+")
+ffcc_write_patched(texcache_gl_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_TexcacheOpenGL.cpp)
+foreach(f GPU3D_OpenGL.h GPU3D_Compute.h GPU_OpenGL.h GPU3D_Texcache.cpp)
+  configure_file(${MS}/${f} ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/${f} COPYONLY)
+endforeach()
+
 set(melonDS_VERSION "1.1")
 set(MELONDS_VERSION_SUFFIX "-ffcc")
 configure_file(${MS}/version.h.in ${CMAKE_CURRENT_BINARY_DIR}/melonds_gen/version.h)
@@ -348,7 +636,7 @@ add_library(melonds_core STATIC
   ${MS}/DSi_DSP.cpp ${MS}/DSi_I2C.cpp ${MS}/DSi_I2S.cpp ${MS}/DSi_NAND.cpp ${MS}/DSi_NDMA.cpp ${MS}/DSi_NWifi.cpp
   ${MS}/DSi_SD.cpp ${MS}/DSi_SPI_TSC.cpp ${MS}/FATIO.cpp ${MS}/FATStorage.cpp ${MS}/GBACart.cpp
   ${MS}/GBACartMotionPak.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU.cpp ${MS}/GPU_Soft.cpp ${MS}/GPU2D.cpp ${MS}/GPU2D_Soft.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D.cpp
-  ${MS}/GPU3D_Soft.cpp ${MS}/GPU3D_Texcache.cpp ${MS}/Mic.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDSCart.cpp ${MS}/ROMList.cpp
+  ${MS}/GPU3D_Soft.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_Texcache.cpp ${MS}/Mic.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDSCart.cpp ${MS}/ROMList.cpp
   ${MS}/FreeBIOS.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/RTC.cpp ${MS}/Savestate.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPI.cpp ${MS}/SPI_Firmware.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPU.cpp
   ${MS}/Utils.cpp ${MS}/Wifi.cpp ${MS}/WifiAP.cpp
   ${MS}/DSP_HLE/UcodeBase.cpp ${MS}/DSP_HLE/AACUcode.cpp ${MS}/DSP_HLE/G711Ucode.cpp ${MS}/DSP_HLE/GraphicsUcode.cpp
@@ -360,9 +648,14 @@ add_library(melonds_core STATIC
   # OpenGL renderers (classic and compute-shader 3D, upscaled 2D) and the GL function loader they use.
   ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU_OpenGL.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU2D_OpenGL.cpp
   ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_OpenGL.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_Compute.cpp
-  ${MS}/GPU3D_TexcacheOpenGL.cpp ${MS}/OpenGLSupport.cpp ${MS}/frontend/glad/glad.c)
+  ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_TexcacheOpenGL.cpp ${MS}/OpenGLSupport.cpp ${MS}/frontend/glad/glad.c)
 set_target_properties(melonds_core PROPERTIES CXX_STANDARD 17)
 target_include_directories(melonds_core SYSTEM PUBLIC ${MS} ${CMAKE_CURRENT_BINARY_DIR}/melonds_gen)
+# (melonds_patched first: its texture cache headers replace melonDS's everywhere, see the texture filters above)
+target_include_directories(melonds_core SYSTEM BEFORE PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched)
+target_link_libraries(melonds_core PUBLIC ntr_texfilter)
+# (the seam camera's clip transform and render choice: runtime/include/ntr/seam_camera.h, in GPU3D.cpp and GPU.cpp)
+target_include_directories(melonds_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../runtime/include)  # (engine/third_party/texfilter; its header is in the cache's)
 # (PlatformOGL.h's fallback for MELONDS_GL_HEADER is double-quoted, so define it as melonDS's frontend does.)
 target_compile_definitions(melonds_core PUBLIC OGLRENDERER_ENABLED MELONDS_GL_HEADER=\"frontend/glad/glad.h\")
 
@@ -396,6 +689,44 @@ ffcc_patch(shader_2DCompositorFS 2DCompositorFS.glsl "        if (!uEnable3D) la
   "        if (!uEnable3D) layercol[0] = vec4(0);\n    }\n    if (uTextRect.z > uTextRect.x)  // (the pickup text of background 2, moved like the HUD)\n    {\n        vec2 a = uTextHud.xy, o = vec2(uTextHud.z, 0);\n        vec2 lo = a + (uTextRect.xy - a) * uTextHud.w + o, hi = a + (uTextRect.zw - a) * uTextHud.w + o;\n        vec2 p = fTexcoord.xy;\n        if (all(greaterThanEqual(p, lo)) && all(lessThan(p, hi)))\n        {\n            vec2 q = a + (p - o - a) / uTextHud.w;\n            layercol[2] = BG2CalcAndFetch(vec2(q.x, fract(q.y)), clamp(int(q.y), 0, 191));\n        }\n        else if (all(greaterThanEqual(p, uTextRect.xy)) && all(lessThan(p, uTextRect.zw)))\n            layercol[2] = vec4(0);\n    }\n")
 ffcc_patch(shader_2DCompositorFS 2DCompositorFS.glsl "    if (uScanline[line].MosaicSize.z > 0)\n    {\n        CalcSpriteMosaic("
   "    if (uScanline[line].MosaicSize.z > 0 && !outside)\n    {\n        CalcSpriteMosaic(")
+# Layer jobs (GPU2D_OpenGL.cpp above). uJob 0: the screen as the DS shows it. Else bit 7 set, and bits 0-3 the
+# backgrounds drawn (BG0 is the 3D when engine A's 3D is on), bit 4 the sprites, bit 5 the backdrop kept (else alpha 0
+# where only the backdrop shows, and a layer blended over the bare backdrop keeps its own share as its alpha), bit 6
+# no bitmaps (bitmap and display-capture backgrounds and bitmap sprites left out). Blending and fades work as on the DS
+# between the layers drawn.
+ffcc_patch(shader_2DCompositorFS 2DCompositorFS.glsl "uniform int uScaleFactor;\n"
+  "uniform int uScaleFactor;\nuniform int uJob; // ffcc patch: layer jobs\n")
+ffcc_patch(shader_2DCompositorFS 2DCompositorFS.glsl "    int winmask = uScanline[line].WinMask;\n" [=[
+    if (uJob != 0) // ffcc patch: a layer job draws only its layers
+    {
+        for (int i = 0; i < 4; i++)
+        {
+            int type = uBGConfig[i].Type;
+            bool bitmap = (type == 4) || (type == 5) || (type >= 7);
+            if (((uJob >> i) & 1) == 0 || (((uJob >> 6) & 1) != 0 && bitmap))
+                layercol[i] = vec4(0.0);
+        }
+        if (((uJob >> 4) & 1) == 0 || (((uJob >> 6) & 1) != 0 && objflags.r == 2))
+            layercol[4] = vec4(0.0);
+    }
+
+    int winmask = uScanline[line].WinMask;
+]=])
+ffcc_patch(shader_2DCompositorFS 2DCompositorFS.glsl "    if (effect == 1)\n    {\n        // blending\n"
+  "    ivec4 jobtop = col1; // ffcc patch: layer jobs (the top layer before blending)\n    if (effect == 1)\n    {\n        // blending\n")
+ffcc_patch(shader_2DCompositorFS 2DCompositorFS.glsl "    return vec4(vec3(col1.rgb << 2) / 255.0, 1);\n" [=[
+    if (uJob != 0 && ((uJob >> 5) & 1) == 0) // ffcc patch: a layer job without the backdrop
+    {
+        if (mask1 == 32)
+            return vec4(vec3(col1.rgb << 2) / 255.0, 0.0);
+        if (mask2 == 8192 && (effect == 1 || effect == 4))
+        {
+            float share = (effect == 4) ? float(eva) / 32.0 : min(float(eva), 16.0) / 16.0;
+            return vec4(vec3(jobtop.rgb << 2) / 255.0, share);
+        }
+    }
+    return vec4(vec3(col1.rgb << 2) / 255.0, 1);
+]=])
 ffcc_write_patched(shader_2DCompositorFS ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/2DCompositorFS.glsl)
 file(READ ${MS}/OpenGL_shaders/2DSpriteVS.glsl shader_2DSpriteVS)
 string(REPLACE "\r\n" "\n" shader_2DSpriteVS "${shader_2DSpriteVS}")
@@ -429,8 +760,9 @@ string(REPLACE "\r\n" "\n" ffcc_smooth_tex_body "${ffcc_smooth_tex_body}")
 file(READ ${MS}/OpenGL_shaders/3DRenderFS.glsl shader_3DRenderFS)
 string(REPLACE "\r\n" "\n" shader_3DRenderFS "${shader_3DRenderFS}")
 ffcc_patch(shader_3DRenderFS 3DRenderFS.glsl "vec4 FinalColor()\n{\n" "${ffcc_smooth_tex_body}vec4 FinalColor()\n{\n")
+# (texture filters: fPolygonAttr.z 3 is a texture drawn smoothed, set by 3DRenderVS below)
 ffcc_patch(shader_3DRenderFS 3DRenderFS.glsl "            tcol = vec4(texture(CurTexture, texcoord)) / vec4(63,63,63,31);\n"
-  "            tcol = (uSmoothTex == 0) ? (vec4(texture(CurTexture, texcoord)) / vec4(63,63,63,31)) : SmoothTexel(texcoord);\n")
+  "            tcol = vec4(texture(CurTexture, texcoord)) / vec4(63,63,63,31);\n        else if (fPolygonAttr.z == 3) // ffcc patch: smoothed\n            tcol = SmoothTexel(texcoord);\n")
 ffcc_write_patched(shader_3DRenderFS ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/3DRenderFS.glsl)
 # 3DRenderVS: the DS's "depth equal" test (polygon attribute bit 14) passes within a margin (0x200 in Z-buffer mode, 0xFF
 # in W-buffer mode); melonDS's OpenGL renderer uses plain GL_LEQUAL ("TODO: proper 'equal' depth test!" in
@@ -441,6 +773,12 @@ file(READ ${MS}/OpenGL_shaders/3DRenderVS.glsl shader_3DRenderVS)
 string(REPLACE "\r\n" "\n" shader_3DRenderVS "${shader_3DRenderVS}")
 ffcc_patch(shader_3DRenderVS 3DRenderVS.glsl "    fpos.z = (float(vPosition.z << zshift) / 8388608.0) - 1.0;\n#endif\n"
   "    fpos.z = (float(vPosition.z << zshift) / 8388608.0) - 1.0;\n#endif\n    if ((attr & 0x4000) != 0) // ffcc patch: depth-equal margin\n    {\n#ifdef WBuffer\n        fZ -= 255.0 / 16777216.0;\n#else\n        fpos.z -= 1024.0 / 16777216.0;\n#endif\n    }\n")
+# Texture filters: bit 14 of the texture layer word marks a texture drawn smoothed (GPU3D_OpenGL.cpp): fPolygonAttr.z 3
+# (0 is a texture read as it is; 1 and 2 the display captures, whose word has a y offset above, never -1).
+ffcc_patch(shader_3DRenderVS 3DRenderVS.glsl "    int capyoffset = vPolygonAttr.y >> 16;\n    int attrz = 0;\n"
+  "    int capyoffset = vPolygonAttr.y >> 16;\n    int attrz = 0;\n    int texlayer = vPolygonAttr.y & 0xFFFF; // ffcc patch: texture filters\n    if (capyoffset == -1 && texlayer != 0xFFFF && (texlayer & 0x4000) != 0)\n    {\n        attrz = 3;\n        texlayer = texlayer & 0x3FFF;\n    }\n")
+ffcc_patch(shader_3DRenderVS 3DRenderVS.glsl "    fPolygonAttr = ivec3(vPolygonAttr.x, vPolygonAttr.y & 0xFFFF, attrz);\n"
+  "    fPolygonAttr = ivec3(vPolygonAttr.x, texlayer, attrz); // ffcc patch\n")
 ffcc_write_patched(shader_3DRenderVS ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/3DRenderVS.glsl)
 
 # The phone: OpenGL ES 3.2 copies of all of them (ours where patched above), made by gles_shaders.cmake. NTR_GLES_SHADERS

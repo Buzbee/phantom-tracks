@@ -98,10 +98,13 @@ RowView row(int row, const State& s) {
             const int n = int(s.warps.size());
             const int at = n ? std::clamp(s.warp, 0, n - 1) : 0;
             const std::string name = n ? s.warps[size_t(at)] : std::string("No destinations");
-            return {s.warp_armed ? "Warp to (armed: take any exit)" : "Warp to (at the next exit)",
-                    {"<", name, ">", s.warp_armed ? "Cancel" : "Arm"},
-                    s.warp_armed ? 3 : -1,
-                    {n > 1, false, n > 1, n > 0}};
+            RowView v{s.warp_armed ? "Warp to (armed: take any exit)" : "Warp to (at the next exit)",
+                      {"<", name, ">", s.warp_armed ? "Cancel" : "Arm"},
+                      s.warp_armed ? 3 : -1,
+                      {n > 1, false, n > 1, n > 0}};
+            // A game that can warp at once (Adapter::can_warp_now): "Go now" starts the game's own warp there.
+            if (s.warp_now) v.choices.push_back("Go now"), v.enabled.push_back(n > 0);
+            return v;
         }
         case kWarpPlace:
             return {"",
@@ -163,6 +166,7 @@ Action choose(int row, int choice, State& s) {
                 s.warp = (std::clamp(s.warp, 0, n - 1) + (choice == 0 ? n - 1 : 1)) % n;
                 s.warp_room = s.warp_entrance = 0;
             } else if (choice == 3) a = s.warp_armed ? Action::WarpCancel : Action::WarpArm;
+            else if (choice == 4 && s.warp_now) a = Action::WarpNow;
             else a = Action::None;
             break;
         }

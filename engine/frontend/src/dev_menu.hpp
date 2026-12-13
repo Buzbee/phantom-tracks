@@ -39,8 +39,9 @@ struct WarpEntry {
 };
 
 // How a warp is taken. Armed: the next exit the player takes (a door, stairs, a map's edge) leads there instead, so the
-// game's own transition loads the place.
-enum class WarpMode { Armed };
+// game's own transition loads the place. Now: the game's own warp is started at once, as a door does (only a game whose
+// adapter says can_warp_now()).
+enum class WarpMode { Armed, Now };
 
 class Adapter {
 public:
@@ -64,6 +65,8 @@ public:
     }
     virtual void cancel_warp() {}
     virtual bool warp_armed() const { return false; }
+    // Whether warp(..., WarpMode::Now) works in this game (the Warp row's "Go now"; the phone's "Go now").
+    virtual bool can_warp_now() const { return false; }
 
     // The flag diff (an inspector for finding which bit an item, event or track sets): a copy of the game's flag
     // words now, then the bits that changed since, as lines ("items[1] bit 6: 0 -> 1"). A game without it: none (the
@@ -78,7 +81,7 @@ public:
 // What a choice asks the program to do (MenuResult::Dev; the program reads State::action).
 enum class Action { None, Changed, LoadTestState, DebugSave, DebugLoad, ReportBug, OpenLog, WarpArm, WarpCancel,
                     SandboxOn, SandboxOff, DevQuickSave, DevQuickLoad, FlagSnapshot, FlagCompare, LoadDevState,
-                    KeepDevState, DeleteDevState, LoadSandboxSave };
+                    KeepDevState, DeleteDevState, LoadSandboxSave, WarpNow };
 
 // What the Dev category shows and changes: part of ntr::MenuState. The main thread builds it (menu_state()); the game
 // thread draws the menu from a copy.
@@ -99,6 +102,7 @@ struct State {
     std::vector<std::string> warps;        // the warp destinations (labels: warp_labels(Adapter::warps()))
     int warp = 0, warp_room = 0, warp_entrance = 0;  // the destination chosen (an index into warps)
     bool warp_armed = false;
+    bool warp_now = false;                 // the game can warp at once (Adapter::can_warp_now): a "Go now" chip
     bool flag_diff = false;                // the game has the flag diff (Adapter::has_flag_diff)
     int flag_changes = -1;                 // the last compare's count of changed bits (-1: no snapshot yet / not compared)
     Action action = Action::None;          // set by choose()

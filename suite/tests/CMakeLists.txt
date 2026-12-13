@@ -23,6 +23,17 @@ add_test(NAME stroke COMMAND test_stroke)
 add_executable(test_item_aim ${NTR_ENGINE_DIR}/tests/test_item_aim.cpp ${NTR_ENGINE_DIR}/frontend/src/item_aim.cpp ${NTR_ENGINE_DIR}/frontend/src/stroke.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
 target_include_directories(test_item_aim PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME item_aim COMMAND test_item_aim)
+# The one-tap DS lid (runtime/src/lid_pulse.hpp): a pulse's length, repeated taps, the held lid alongside.
+add_executable(test_lid_pulse ${NTR_ENGINE_DIR}/tests/test_lid_pulse.cpp)
+target_include_directories(test_lid_pulse PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+find_package(Threads REQUIRED)
+target_link_libraries(test_lid_pulse PRIVATE Threads::Threads)
+add_test(NAME lid_pulse COMMAND test_lid_pulse)
+
+# Whether the built game is this program's (frontend/src/game_id.hpp): Play builds it again when it is not.
+add_executable(test_game_id ${NTR_ENGINE_DIR}/tests/test_game_id.cpp)
+target_include_directories(test_game_id PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME game_id COMMAND test_game_id)
 
 add_executable(test_suite_launcher
   ${NTR_ENGINE_DIR}/tests/test_suite_launcher.cpp
@@ -34,3 +45,28 @@ if(WIN32)
   target_link_libraries(test_suite_launcher PRIVATE winhttp)
 endif()
 add_test(NAME suite_launcher COMMAND test_suite_launcher)
+
+# The Single screen layout (frontend/src/single_screen.hpp, header only): scenes, where each screen goes, touch.
+add_executable(test_single_screen ${NTR_ENGINE_DIR}/tests/test_single_screen.cpp)
+target_include_directories(test_single_screen PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME single_screen COMMAND test_single_screen)
+# The Single layout's layer renders (frontend/src/single_layers.hpp, header only): the jobs asked for, finding them.
+add_executable(test_single_layers ${NTR_ENGINE_DIR}/tests/test_single_layers.cpp)
+target_include_directories(test_single_layers PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME single_layers COMMAND test_single_layers)
+# The seam camera (runtime/include/ntr/seam_camera.h, frontend/src/single_screen.hpp, header only): the clip matrix's
+# move to the one wide view, which 3D renders are made, touches on the one picture.
+add_executable(test_seam_camera ${NTR_ENGINE_DIR}/tests/test_seam_camera.cpp)
+target_include_directories(test_seam_camera PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME seam_camera COMMAND test_seam_camera)
+
+# The 3D texture filters (third_party/texfilter): sizes, the RGB6A5 range, on / off transparency, the soft
+# see-through fallback.
+add_executable(test_texfilter ${NTR_ENGINE_DIR}/tests/test_texfilter.cpp)
+target_link_libraries(test_texfilter PRIVATE ntr_texfilter)
+add_test(NAME texfilter COMMAND test_texfilter)
+
+# The recompiler's hooks (engine/recompiler): hooks.txt's kinds, and the code an "after" hook makes (no game needed).
+add_executable(test_recomp_hooks ${NTR_ENGINE_DIR}/tests/test_recomp_hooks.cpp)
+target_link_libraries(test_recomp_hooks PRIVATE ntr_recomp)
+add_test(NAME recomp_hooks COMMAND test_recomp_hooks)

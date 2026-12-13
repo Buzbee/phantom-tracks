@@ -34,6 +34,8 @@ const Addresses* A = &kUsa;
 constexpr uint32_t kCameraHolder = 0x027E0F64;  // UnkStruct_027e0f64* (DTCM)
 constexpr uint32_t kPlayerAngle = 0x027E0FAC;   // gPlayerAngle (DTCM): the way Link faces, in the world
 constexpr uint32_t kPlayerPos = 0x027E0F94;     // gPlayerPos (DTCM): Link's Vec3p (x, y, z; 4096 = 1)
+constexpr uint32_t kControlData = 0x027E0FCC;   // gPlayerControlData (DTCM): the character played now
+constexpr uint32_t kControlDatas = 0x027E0FD8;  // gPlayerControlDatas (DTCM): -> {Link's, Gongoron's}
 constexpr uint32_t kActorManager = 0x027E0FE4;  // gActorManager (DTCM): ActorManager*
 // ActorManager: u16 mMaxActors +0, mMaxActorIndex +4, Actor** mActorTable +0x10. Actor: ActorTypeId mType +4,
 // Vec3p mPos +0x48 (include/Actor/ActorManager.hpp, Actor.hpp).
@@ -59,6 +61,7 @@ constexpr uint32_t kBlockCanPush = 0x159, kBlockCanPull = 0x158;
 constexpr int32_t kBlockStep = 0x1000;
 
 bool g_active = false;
+bool g_clean_keys = false;  // the game reads its buttons as a clean dump does (a patched ROM's own checks set aside)
 float g_stick_x = 0, g_stick_y = 0;  // the analog stick, when pushed past kStickDead (else 0 0)
 constexpr float kStickDead = 0.25f, kStickWalk = 0.6f;
 bool g_debug = std::getenv("PH_PAD_DEBUG") != nullptr;  // (A's presses and taps in the log)
@@ -70,6 +73,9 @@ int g_link_x = -1, g_link_y = -1;  // Link on the touch screen, each frame he ca
 int g_facing = -1;                 // ... and the way he faces there (0 down the screen, 0x4000 right); -1 not known
 uint64_t g_pressed_at[16] = {};  // frame each button was last pressed
 uint64_t g_grab_frame = 0;       // the last frame Link held a block (A does not tap then: a tap away from it lets go)
+int g_goron_run = -1;            // Gongoron's run on the buttons: its touch duration (goron_touch_duration); -1 none
+uint64_t g_goron_frame = 0;      // ... and the frame it was given on
+uint64_t g_rub_frame = 0;        // the last frame a RUB! clash counted the stylus's turns
 bool g_pad_grip = false;         // the last push or pull was the buttons': Link keeps hold after the step
 
 // The shop's wares (ph_shop_ware), as each was last seen: the frame (g_frame) it was seen on.
@@ -204,6 +210,13 @@ uint32_t aim_actor(NtrCpu* c, int facing) {
     return best;
 }
 
+// Gongoron is the one played (not Link).
+bool gongoron_played(NtrCpu* c) {
+    const uint32_t data = ntr_rd32(c, kControlData), datas = ntr_rd32(c, kControlDatas);
+    if (!data || datas < 0x02000000 || datas >= 0x02400000) return false;
+    return data == ntr_rd32(c, datas + 4);
+}
+
 // The map's camera's angle around the vertical (the D-pad's directions are the screen's).
 int camera_angle(NtrCpu* c) {
     const uint32_t holder = ntr_rd32(c, kCameraHolder);
@@ -228,6 +241,7 @@ bool shop_wares(std::vector<ShopWareSpot>& out, int& seller_state) {
     return !out.empty();
 }
 void set_active(bool on) { g_active = on; }
+void set_clean_keys(bool on) { g_clean_keys = on; }
 void set_debug(bool on) { g_debug = on; }
 bool debug() { return g_debug; }
 
@@ -244,6 +258,7 @@ bool link_facing(float& x, float& y) {
     return true;
 }
 
+bool rub_clash() { return g_rub_frame != 0 && g_frame - g_rub_frame <= 4; }  // (a tick every second frame)
 bool holding_block() { return g_grab_frame != 0 && g_frame - g_grab_frame <= 2; }
 
 bool tap(int& x, int& y) {
@@ -280,20 +295,36 @@ void set_buttons(uint32_t held, uint32_t pressed) {
 
 using namespace ph::padhooks;
 
+// A RUB! clash's own state, before each tick of it (rub_clash()). Only looks.
+extern "C" void ph_rub_clash(NtrCpu*) { g_rub_frame = g_frame; }
+
 // The movement: after InitTouchMovement, the D-pad holds the stylus far that way (a run), or near with Y (a walk), as
-// the screen shows it (the camera's angle added). Select held: the D-pad is the screens'.
+// the screen shows it (the camera's angle added). Select held: the D-pad is the screens'. Gongoron's run also counts how
+// long it is held, which is what makes him roll; Link's touch stays a new one each frame.
 extern "C" int ph_pad_move(NtrCpu* c) {
     if (!g_active) return 0;
     bl(c, A->move_site, A->init_touch_movement);
     // The stick's exact way (0 down the screen, 0x4000 right), else the D-pad's.
     const bool stick = g_stick_x != 0 || g_stick_y != 0;
     const int angle = pad_angle();
-    if (angle < 0 || (g_held & ntr::KeySelect)) return 1;
+    if (angle < 0 || (g_held & ntr::KeySelect)) {
+        g_goron_run = -1;
+        return 1;
+    }
     const uint32_t pc = R(4);
     const bool walk = (g_held & ntr::KeyY) || (stick && std::hypot(g_stick_x, g_stick_y) < kStickWalk);
     ntr_wr32(c, pc + kTouchDist, walk ? kWalk : kRun);
     ntr_wr16(c, pc + kTouchAngle, uint32_t(angle + camera_angle(c)) & 0xFFFF);
-    ntr_wr16(c, pc + kTouchDuration, 0);
+    int duration = 0;
+    if (gongoron_played(c)) {
+        if (walk || g_frame - g_goron_frame > 3) g_goron_run = -1;  // (or a while since: the stylus, a scene)
+        duration = goron_touch_duration(g_goron_run, !walk);
+        g_goron_run = walk ? -1 : duration;
+        g_goron_frame = g_frame;
+    } else {
+        g_goron_run = -1;
+    }
+    ntr_wr16(c, pc + kTouchDuration, uint32_t(duration));
     ntr_wr16(c, pc + kTouchFastTime, 0);
     return 1;
 }
@@ -474,6 +505,19 @@ extern "C" void ph_shop_ware(NtrCpu* c) {
         if (!kept) g_areas.push_back(area);
     }
     if (area.found) spot.x0 = area.x0, spot.y0 = area.y0, spot.x1 = area.x1, spot.y1 = area.y1;
+    // A ware's item and price (zeldaret-ph): ActorShopItemBase::mShopItemId (+0x158); the price from the ware's own
+    // ActorShopItem::vfunc_c0 (vtable +0xC0: GetPrice, which has the seller's prices, less the shop's discount, rounded
+    // to 10), as the game itself shows it. Every 'IT..' actor but the three buttons is an ActorShopItem. Not for a
+    // sold-out space (1) or an id outside ShopItem's (2-22).
+    if (button < 0) {
+        spot.item = int(ntr_rd32(c, ware + 0x158));
+        const uint32_t vt = ntr_rd32(c, ware);
+        const uint32_t fn = vt >= 0x02000000 && vt < 0x02400000 ? ntr_rd32(c, vt + 0xC0) : 0;
+        if (spot.item >= 2 && spot.item <= 22 && fn >= 0x02000000 && fn < 0x02400000) {
+            const int price = int(call_kept(c, fn, ware, 0, 0, 0, (sp - 0x100) & ~7u));
+            if (price > 0 && price < 100000) spot.price = price;
+        }
+    }
     std::lock_guard<std::mutex> lock(g_shop_mutex);  // (no more of the game's code from here)
     if (g_debug && state != g_seller_state)
         std::fprintf(stderr, "pad: shop seller state %d (frame %llu)\n", state, (unsigned long long)g_frame);
@@ -488,13 +532,14 @@ extern "C" void ph_shop_ware(NtrCpu* c) {
 
 // A block held (a rock, a box, a crate, after A walked Link to it): the stylus's arrows ask for a push or a pull each
 // frame (the game's own check, kept). Where the stylus asks nothing, the D-pad or the stick towards the block pushes
-// it, away from it pulls it, to the side lets go; B lets go.
+// it, away from it pulls it, to the side lets go; B lets go. Select held: the D-pad is the game's screens', not the
+// block's.
 extern "C" int ph_pad_push(NtrCpu* c) {
+    g_grab_frame = g_frame;  // (a block is held here, hooks on or off: holding_block())
     if (!g_active) return 0;
     const uint32_t out = R(3), block = R(4);
     const int facing = int(R(2) & 0xFFFF);  // Link's angle in the world (he faces the block)
     bl(c, A->push_site, A->push_check);
-    g_grab_frame = g_frame;
     if (R(0) == 0) return 1;  // (the stylus let go)
     if (ntr_rd32(c, out) != 0) {
         g_pad_grip = false;  // (the stylus asked)
@@ -506,6 +551,7 @@ extern "C" int ph_pad_push(NtrCpu* c) {
         R(0) = 0;
         return 1;
     }
+    if (g_held & ntr::KeySelect) return 1;  // (Select held: the D-pad is the screens', as for the movement)
     const int angle = pad_angle();
     if (angle < 0) return 1;
     const int step = grab_step((angle + camera_angle(c)) & 0xFFFF, facing);
@@ -527,8 +573,78 @@ extern "C" int ph_pad_push(NtrCpu* c) {
 
 // A push or pull step: after it, Link lets go where the stylus is no longer down - not when the buttons asked for it.
 extern "C" int ph_pad_push_hold(NtrCpu* c) {
+    g_grab_frame = g_frame;  // (still holding it through the step, hooks on or off: holding_block())
     if (!g_active) return 0;
     bl(c, A->hold_site, A->not_touching);
     if (R(0) != 0 && g_pad_grip) R(0) = 0;  // (0: "touching", he keeps hold)
+    return 1;
+}
+
+// ---- A patched ROM's button checks, as a clean dump's (frontend/config/azee/hooks.txt) ----
+// StraDaMa's D-pad patch also opens the game's screens with Select + the D-pad, and Select + Up the Collection, in its
+// own code, and reads the buttons on every frame. Button actions' Layout (ph_actions.hpp) gives the game the buttons a
+// clean dump wants for these, so while it does, each hook below does the clean ROM's own instruction (on a clean ROM
+// the same work as the instruction itself) and the patch's is skipped. With Button actions off, the patch's own code
+// runs: its controls.
+namespace {
+constexpr uint32_t kKeys = 0x027E05F8;  // UnkStruct_027e05f8 (DTCM): u16 held +0, pressed +2, released +4
+constexpr uint32_t kCollectionBranch = 0x0211B2B8;  // ov009 (USA): the branch after ph_keys_collection's tst
+uint32_t keys_pressed(NtrCpu* c) { return ntr_rd16(c, kKeys + 2); }
+// tst rN, #mask (an immediate with no rotation leaves C; a rotated one sets C to its bit 31: 0 here)
+void tst(NtrCpu* c, uint32_t value, uint32_t mask, bool rotated) {
+    ntr_nz(c, value & mask);
+    if (rotated) c->c = 0;
+}
+}  // namespace
+
+// Each frame's buttons: on a frame the game skips (r2 set), no new presses or releases (func_02037480), and no read.
+// (The patch reads them on every frame.)
+extern "C" int ph_keys_read(NtrCpu* c) {
+    if (!g_clean_keys || R(2) == 0) return 0;
+    ntr_wr16(c, R(0) + 2, 0);
+    ntr_wr16(c, R(0) + 4, 0);
+    return 1;
+}
+
+// ov009 (the game's screens from the buttons): the presses, then B or Down, then Left or Y.
+extern "C" int ph_keys_screens_load(NtrCpu* c) {
+    if (!g_clean_keys) return 0;
+    R(2) = keys_pressed(c);
+    return 1;
+}
+extern "C" int ph_keys_screens_down(NtrCpu* c) {
+    if (!g_clean_keys) return 0;
+    tst(c, R(2), 0x82, false);
+    return 1;
+}
+extern "C" int ph_keys_screens_left(NtrCpu* c) {
+    if (!g_clean_keys) return 0;
+    tst(c, R(2), 0x820, true);
+    return 1;
+}
+
+// ov009: Select pressed - the Collection. The branch after it is the clean ROM's beq or the patch's bne.
+extern "C" int ph_keys_collection_load(NtrCpu* c) {
+    if (!g_clean_keys) return 0;
+    R(0) = keys_pressed(c);
+    return 1;
+}
+extern "C" int ph_keys_collection(NtrCpu* c) {
+    if (!g_clean_keys) return 0;
+    const uint32_t res = R(0) & ntr::KeySelect;
+    c->n = 0;
+    c->z = z_for_branch(ntr_rd32(c, kCollectionBranch), res == 0);
+    return 1;
+}
+
+// ov014 (the game's screens from the buttons, elsewhere): the presses, then A or Right.
+extern "C" int ph_keys_screens2_load(NtrCpu* c) {
+    if (!g_clean_keys) return 0;
+    R(0) = keys_pressed(c);
+    return 1;
+}
+extern "C" int ph_keys_screens2_right(NtrCpu* c) {
+    if (!g_clean_keys) return 0;
+    tst(c, R(0), 0x11, false);
     return 1;
 }

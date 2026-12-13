@@ -1,0 +1,67 @@
+// The action prompt (the "Action prompt" setting, off by default): "Speak", "Read", "Lift", "Open", ... above the
+// person or thing in front of Link that a touch on it (or A, with Button actions) acts on; "Throw" above Link while he
+// carries something. The Mercay number sign (map object type 148, one in the game) reads as "Read" whatever the setting
+// (main.cpp), and its drawing panel gets a guide.
+//
+// One list of things to act on: actors (people and creatures, by the category the game gives them at +0x12C) and map
+// objects (by their map file type, ph_mapobj.hpp). The target is the best one in the direction the player steers (the
+// stick, else the way Link faces), held while it stays reasonable so the prompt does not flicker between neighbours.
+// Its place on the touch screen comes from the game's camera (ph_freecam.hpp active_camera), so it follows the free
+// camera too.
+//
+// Ported from LinkFarore's PH-PC-Recomp (commit 4797c2a): runtime/src/assist.c choose_target, actor_verb, map_verb,
+// verb_reach, cand_score, project, carrying, link_state and the prompt in assist_apply. Its addresses are the USA
+// release's (AZEE); main.cpp shows nothing on the Europe release.
+//
+// Pure: the game's memory through `peek` (tests/test_prompt.cpp).
+#pragma once
+
+#include <cstdint>
+#include <functional>
+
+#include "action_prompt.hpp"
+#include "ph_mapobj.hpp"
+
+namespace ph::prompt {
+
+using Peek = std::function<uint32_t(uint32_t)>;
+
+constexpr uint32_t kPlayerPos = 0x027E0F94;    // gPlayerPos: x, y, z (Q12)
+constexpr uint32_t kPlayerAngle = 0x027E0FAC;  // Link's angle (u16, 0 = down the screen)
+constexpr uint32_t kPlayerLink = 0x027E0FC8;   // -> +0x3C the actor carried (id; -1 none)
+constexpr uint32_t kLinkState = 0x027E0FD0;    // -> the state now; one of:
+constexpr uint32_t kLinkStates = 0x027E0FDC;   // -> 0 move, 1 item, 2 interact, 3 follow, 4 roll, 5 hurt, 6 scene
+constexpr uint32_t kActorManager = 0x027E0FE4;  // -> +0 the count (u16), +0x10 the table
+
+using Verb = ntr::prompt::Verb;  // (the labels: the same in both games, action_prompt.hpp)
+using ntr::prompt::verb_name;
+
+// The map object types that are read, lifted, opened, ... (+8 its state: candles and windmills are blown at).
+Verb map_verb(int type, uint32_t state);
+constexpr int kNumberSign = 148;  // the number sign at Oshus's sword door (Mercay): read, it opens a drawing panel
+
+// A world point on the touch screen through the camera at `cam` (DS pixels; with a wide aspect, x runs from -extra to
+// 256 + extra). False when behind the camera or no camera.
+bool project(const Peek& peek, uint32_t cam, float wx, float wy, float wz, float& sx, float& sy);
+
+struct Shown {
+    bool on = false;
+    float x = 0, y = 0;  // where it points (DS pixels of the touch screen)
+    Verb verb = Verb::None;
+    int map_type = -1;   // the target's map object type (-1: an actor, or none)
+};
+
+class Chooser {
+public:
+    // One frame of plain play (Link is the player's, no message up): the target and the prompt. `stick_x/y`: where
+    // the player steers (screen right / down, -1..1); `cam`: the camera to place it with (0: none).
+    Shown frame(const Peek& peek, const mapobj::Typer& types, float stick_x, float stick_y, uint32_t cam);
+    void reset() { verb_ = Verb::None, ref_ = 0, frames_ = 0; }
+
+private:
+    Verb verb_ = Verb::None;
+    uint32_t ref_ = 0;
+    int frames_ = 0;
+};
+
+}  // namespace ph::prompt

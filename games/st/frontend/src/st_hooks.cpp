@@ -21,20 +21,27 @@ namespace {
 // BKIP (Europe, Revision 0 and 1): the same symbols in the decomp's config/eur and config/eur1 (main's bss sits 0x20
 // higher; overlay 0 differs between the two revisions). Mapped by name, not tested on a European ROM yet.
 using st::Addresses;
+using st::ModeAddresses;
 constexpr Addresses kUsa = {0x027E0198, 0x01FFBDC8, 0x0204AEFC, 0x0204C38C, 0x0204AEDC, 0x02078678, 0x020764A0,
                          0x020BE554, 0x02088964, 0x020BCF60, 0x0218321C, 0x02070128, 0x01FFD43C, 0x02014230,
                          0x02043E30, 0x02102904, 0x020D8690, 0x02070A7C,
                          {0x021855E8, 0x02185610, 0x02185638, 0x02185660},  // (player_demo: read in the ROM's ov113)
-                         {0x021864E8, 0x02186510}};                          // (and ov112)
+                         {0x021864E8, 0x02186510},                           // (and ov112)
+                         0x02070FE0};
 constexpr Addresses kEur = {0x027E0198, 0x01FFBDC8, 0x0204AF1C, 0x0204C3AC, 0x0204AEFC, 0x02078698, 0x020764C0,
                          0x020BE574, 0x02088984, 0x020BCF80, 0x0218323C, 0x02070148, 0x01FFD43C, 0x02014230,
                          0x02043E50, 0x02102924, 0x020D86B0, 0x02070A9C,
-                         {0x02185608, 0x02185630, 0x02185658, 0x02185680}, {0x02186508, 0x02186530}};
+                         {0x02185608, 0x02185630, 0x02185658, 0x02185680}, {0x02186508, 0x02186530}, 0x02071000};
 constexpr Addresses kEur1 = {0x027E0198, 0x01FFBDC8, 0x0204AF1C, 0x0204C3AC, 0x0204AEFC, 0x020786CC, 0x020764F4,
                           0x020BE5B4, 0x020889D0, 0x020BCFC0, 0x0218343C, 0x0207017C, 0x01FFD43C, 0x02014230,
                           0x02043E50, 0x02102A44, 0x020D87D0, 0x02070AD0,
-                          {0x02185808, 0x02185830, 0x02185858, 0x02185880}, {0x02186708, 0x02186730}};
+                          {0x02185808, 0x02185830, 0x02185858, 0x02185880}, {0x02186708, 0x02186730}, 0x02071034};
 const Addresses* A = &kUsa;
+// gGame and the GameMode vtables + 8 (st_hooks.hpp, ModeAddresses).
+constexpr ModeAddresses kModeUsa = {0x02049A0C, 0x020C5A48, 0x020D1D6C, 0x020D7B48, 0x0204A068};
+constexpr ModeAddresses kModeEur = {0x02049A2C, 0x020C5A68, 0x020D1D8C, 0x020D7B68, 0x0204A088};
+constexpr ModeAddresses kModeEur1 = {0x02049A2C, 0x020C5AA8, 0x020D1DCC, 0x020D7C88, 0x0204A088};
+const ModeAddresses* M = &kModeUsa;
 }  // namespace
 
 // Main 0x02022BCC: MTX_PerspectiveW (G3i_PerspectiveW_; r2 = the aspect ratio, 4.12, the DS's 4:3 0x1555), `before`.
@@ -81,6 +88,10 @@ extern "C" int st_load_mtx44(NtrCpu* c) {
 // square) and the "done" bits are set, so the planes take in the whole wide picture; back in 4:3, the DS's 3/4. The
 // table and the bits are found in the function's literal pool (+0x1C8, +0x1CC; the same function in every release).
 extern "C" void st_dev_warp_request(NtrCpu* c);  // (st_dev.cpp)
+extern "C" void st_warp_scene_request(NtrCpu* c);  // (st_warp.cpp)
+extern "C" void st_warp_scene_load(NtrCpu* c);
+extern "C" void st_warp_adv_update(NtrCpu* c);
+extern "C" void st_bmg_entry(NtrCpu* c);  // (st_dialogue.hpp)
 
 extern "C" void st_camera_planes(NtrCpu* c) {
     const uint32_t fn = A->camera_planes;
@@ -104,7 +115,20 @@ extern "C" int st_pad_a_hold(NtrCpu* c);
 extern "C" int st_pad_a_tap(NtrCpu* c);
 extern "C" int st_pad_roll(NtrCpu* c);
 extern "C" int st_pad_by(NtrCpu* c);
+extern "C" int st_pad_call_move(NtrCpu* c);
+extern "C" int st_pad_call_action(NtrCpu* c);
+extern "C" int st_pad_call_by(NtrCpu* c);
+extern "C" int st_pad_keys_load(NtrCpu* c);
+extern "C" int st_pad_keys_right(NtrCpu* c);
+extern "C" int st_pad_keys_down(NtrCpu* c);
+extern "C" int st_pad_keys_select(NtrCpu* c);
+extern "C" int st_pad_keys_load93(NtrCpu* c);
+extern "C" int st_pad_keys_left(NtrCpu* c);
 extern "C" int st_train_speed(NtrCpu* c);
+extern "C" void st_zelda_step_pre(NtrCpu* c);  // (st_pad.cpp: Phantom Zelda, st_zelda.hpp)
+extern "C" void st_zelda_step_post(NtrCpu* c, const uint32_t* args);
+extern "C" int st_zelda_pathdraw(NtrCpu* c);
+extern "C" int st_zelda_pathmark(NtrCpu* c);
 
 // ITCM 0x01FFBD70: OS_IrqHandler.
 extern "C" void st_os_irq_handler(NtrCpu* c) { ntr::nitro::irq_handler(c, A->os_irq_table, A->os_irq_handler_thread_switch); }
@@ -261,10 +285,37 @@ namespace st {
 
 const Addresses& addresses() { return *A; }
 
+const ModeAddresses& mode_addresses() { return *M; }
+
+int game_mode_playing(const std::function<uint32_t(uint32_t)>& peek32) {
+    const uint32_t mode = peek32(M->game);
+    if (mode < 0x02000000u || mode >= 0x02400000u) return -1;
+    const uint32_t vt = peek32(mode);
+    if (vt == M->vt_adventure) return 1;
+    if (vt == M->vt_title || vt == M->vt_file_select) return 0;
+    return -1;
+}
+
+bool game_mode_title(const std::function<uint32_t(uint32_t)>& peek32) {
+    const uint32_t mode = peek32(M->game);
+    return mode >= 0x02000000u && mode < 0x02400000u && peek32(mode) == M->vt_title;
+}
+
+bool game_mode_file_select(const std::function<uint32_t(uint32_t)>& peek32) {
+    const uint32_t mode = peek32(M->game);
+    return mode >= 0x02000000u && mode < 0x02400000u && peek32(mode) == M->vt_file_select;
+}
+
+int ui_mode(const std::function<uint32_t(uint32_t)>& peek32) {
+    const uint32_t ui = peek32(M->ui);
+    if (ui < 0x02000000u || ui >= 0x02400000u) return -2;
+    return int(peek32(ui));
+}
+
 bool select_release(const std::string& game_code, int revision) {
-    if (game_code == "BKIE") A = &kUsa;
-    else if (game_code == "BKIP" && revision == 0) A = &kEur;
-    else if (game_code == "BKIP" && revision == 1) A = &kEur1;
+    if (game_code == "BKIE") A = &kUsa, M = &kModeUsa;
+    else if (game_code == "BKIP" && revision == 0) A = &kEur, M = &kModeEur;
+    else if (game_code == "BKIP" && revision == 1) A = &kEur1, M = &kModeEur1;
     else return false;
     return true;
 }
@@ -288,8 +339,25 @@ void* find_hook(const char* name) {
         {"st_pad_a_tap", reinterpret_cast<void*>(&st_pad_a_tap)},
         {"st_pad_roll", reinterpret_cast<void*>(&st_pad_roll)},
         {"st_pad_by", reinterpret_cast<void*>(&st_pad_by)},
+        {"st_pad_call_move", reinterpret_cast<void*>(&st_pad_call_move)},
+        {"st_pad_call_action", reinterpret_cast<void*>(&st_pad_call_action)},
+        {"st_pad_call_by", reinterpret_cast<void*>(&st_pad_call_by)},
+        {"st_pad_keys_load", reinterpret_cast<void*>(&st_pad_keys_load)},
+        {"st_pad_keys_right", reinterpret_cast<void*>(&st_pad_keys_right)},
+        {"st_pad_keys_down", reinterpret_cast<void*>(&st_pad_keys_down)},
+        {"st_pad_keys_select", reinterpret_cast<void*>(&st_pad_keys_select)},
+        {"st_pad_keys_load93", reinterpret_cast<void*>(&st_pad_keys_load93)},
+        {"st_pad_keys_left", reinterpret_cast<void*>(&st_pad_keys_left)},
         {"st_train_speed", reinterpret_cast<void*>(&st_train_speed)},
+        {"st_zelda_step_pre", reinterpret_cast<void*>(&st_zelda_step_pre)},
+        {"st_zelda_step_post", reinterpret_cast<void*>(&st_zelda_step_post)},
+        {"st_zelda_pathdraw", reinterpret_cast<void*>(&st_zelda_pathdraw)},
+        {"st_zelda_pathmark", reinterpret_cast<void*>(&st_zelda_pathmark)},
         {"st_dev_warp_request", reinterpret_cast<void*>(&st_dev_warp_request)},
+        {"st_warp_scene_request", reinterpret_cast<void*>(&st_warp_scene_request)},
+        {"st_warp_scene_load", reinterpret_cast<void*>(&st_warp_scene_load)},
+        {"st_warp_adv_update", reinterpret_cast<void*>(&st_warp_adv_update)},
+        {"st_bmg_entry", reinterpret_cast<void*>(&st_bmg_entry)},
         {"ntr_nitro_save_context", reinterpret_cast<void*>(&ntr_nitro_save_context)},
         {"ntr_nitro_load_context", reinterpret_cast<void*>(&ntr_nitro_load_context)},
         {"ntr_nitro_init_context", reinterpret_cast<void*>(&ntr_nitro_init_context)},
