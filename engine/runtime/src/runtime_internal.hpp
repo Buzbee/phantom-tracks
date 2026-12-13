@@ -14,6 +14,7 @@
 #include "fiber.hpp"
 #include "gl_between.hpp"
 #include "input_latch.hpp"
+#include "layer_jobs.hpp"
 #include "gx_stream.hpp"
 #include "ntr/recomp.h"
 #include "ntr/runtime.hpp"
@@ -94,6 +95,9 @@ public:
     void set_fast_cart(bool on) override;
     void set_cpu_speed(int multiplier) override { pending_cpu_speed_ = multiplier; }
     unsigned render_between(double x) override;
+    void set_layer_jobs(const LayerJob* jobs, int count) override {
+        layer_jobs_.set(jobs, count, video_.renderer != Renderer::Software);
+    }
     void request_save_state() override;
     void request_load_state(std::vector<uint8_t> state) override;
     void set_state_flags(uint32_t flags) override { state_flags_ = flags; }
@@ -266,7 +270,8 @@ private:
 
     // GX command streams: frame interpolation, --gx-probe, --gx-check.
     std::unique_ptr<gx::Streams> gx_;
-    std::unique_ptr<GlBetween> between_;  // frames between emulated frames (display_rate)
+    std::unique_ptr<GlBetween> between_;
+    LayerJobs layer_jobs_;  // the Single layout's layer renders (layer_jobs.hpp)  // frames between emulated frames (display_rate)
     double perf_host_s_ = 0, perf_max_s_ = 0;
     u64 perf_steps_mark_ = 0, perf_calls_mark_ = 0;
 };
