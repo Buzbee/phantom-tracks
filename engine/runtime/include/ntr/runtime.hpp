@@ -79,6 +79,25 @@ struct VideoSettings {
                                      // wide state (a game that sets its viewport once per scene: Spirit Tracks)
 };
 
+// A layer job (GL renderers): a picture of chosen 2D layers of one engine, made with the frame beside the screens
+// (Runtime::set_layer_jobs). The Single screen layout builds its scenes from them: a title's logo without its sky, a
+// message box without the field, a menu's board without its content. (The idea and the layer rules are LinkFarore's,
+// PH-PC-Recomp's include/layers.h, GPL-2.0-or-later.)
+struct LayerJob {
+    enum : uint8_t { BG0 = 1, BG1 = 2, BG2 = 4, BG3 = 8, OBJ = 16, ALL = 31 };
+    int engine = 0;              // 0 engine A (the one with the 3D), 1 engine B
+    uint8_t layers = ALL;        // BG0-BG3 and OBJ; BG0 is the 3D on engine A while its 3D is on
+    bool backdrop = false;       // keep the backdrop colour (else alpha 0 where only it shows)
+    bool no_bitmap = false;      // leave out bitmap backgrounds and bitmap sprites (display capture's pictures)
+    bool cpu = false;            // also give its pixels (Frame::LayerPicture::pixels, a frame older), for analysis
+    bool operator==(const LayerJob& o) const {
+        return engine == o.engine && layers == o.layers && backdrop == o.backdrop && no_bitmap == o.no_bitmap &&
+               cpu == o.cpu;
+    }
+    bool operator!=(const LayerJob& o) const { return !(*this == o); }
+};
+constexpr int kMaxLayerJobs = 16;
+
 // One finished frame of both screens.
 struct Frame {
     // Software renderer: the two 256x192 screens (0xAARRGGBB); null for the GL renderers.
@@ -100,6 +119,26 @@ struct Frame {
     int hud_moves = 0;
     int hud_absent = 0;  // frames without the game's HUD on screen (GPU renderers; 0 with the software one)
     HudMove hud_move[32]{};
+    // The layer jobs asked for (Runtime::set_layer_jobs), in the same order, as this frame drew them (GL renderers;
+    // none with the software one). gl_texture: a one-layer GL_TEXTURE_2D_ARRAY, `width` x 192 DS pixels at `scale`
+    // (engine A's is as wide as its widescreen picture, the DS's 256 in the middle; engine B's 256), 0 if the frame did
+    // not draw it. pixels: with LayerJob::cpu, the picture at 1x (width x 192, 0xAARRGGBB), from the frame before
+    // (null until there is one); valid until the next frame.
+    struct LayerPicture {
+        LayerJob job;
+        unsigned gl_texture = 0;
+        int width = 0;
+        const uint32_t* pixels = nullptr;
+        int pixels_width = 0;  // (the width of `pixels`, which may be an older picture's)
+    };
+    int layer_count = 0;
+    LayerPicture layer[kMaxLayerJobs]{};
+    // The 2D engines' registers as the frame ended (both renderers; [0] engine A, [1] engine B): DISPCNT, BG0-3CNT,
+    // MASTER_BRIGHT. (Which layers are on, their priorities, a fade the final pass applies to the screens but not to
+    // the layer jobs.)
+    uint32_t dispcnt[2]{};
+    uint16_t bgcnt[2][4]{};
+    uint16_t master_bright[2]{};
     // Measurements of the emulation up to this frame (testing, see docs/TESTING.md).
     double emu_ms = 0;               // host time spent emulating this frame (not the frontend's pacing or presenting)
     double render_ms = 0;            // of that, melonDS's renderers on the CPU (only with set_render_timing on)
@@ -196,6 +235,15 @@ public:
     // the current one, its 3D blended between the game's last two scenes. Returns a GL texture laid out like
     // Frame::gl_texture (valid until the next call), or 0 when the current frame is the one to show.
     virtual unsigned render_between(double x) = 0;
+
+    // Layer jobs (GL renderers) for the frames after this one, until set again (`count` 0: none). Call from
+    // Host::on_frame: the next frame draws them, and its Frame::layer holds the pictures. Asking one frame ahead
+    // costs nothing in latency for a scene chosen from the frame before. Up to kMaxLayerJobs; each is one more
+    // pass of the 2D compositor over the engine's screen.
+    virtual void set_layer_jobs(const LayerJob* jobs, int count) {
+        (void)jobs;
+        (void)count;
+    }
 
     // Save states: the whole console and the game's threads, in a byte string (savestate.cpp). Both from
     // Host::on_frame. A state is taken at the next moment every guest thread but the running one is parked, which

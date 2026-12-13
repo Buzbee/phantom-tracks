@@ -71,6 +71,7 @@
 #include "game.hpp"
 #include "game_module.hpp"
 #include "layout.hpp"
+#include "single_layers.hpp"
 #include "single_screen.hpp"
 #include "log_file.hpp"
 #include "minimap.hpp"
@@ -1667,6 +1668,7 @@ private:
         } else if (view.layout == Layout::Single) {
             // The Single screen layout (single_screen.hpp; LinkFarore's single-screen design): the scene from the
             // frame and the game's mode (gGame.mModeId 2: Adventure; DTCM 0x027E0618, the same in USA and Europe).
+            layer_want_.clear();
             ntr::SingleFrame sf;
             sf.dual_3d = dual_3d_;
             sf.story = !dual_3d_ && story_now();  // (the story view: SingleScene::Story, drawn as in the other layouts)
@@ -1704,6 +1706,12 @@ private:
         }
         s_.story_view = story;
         const bool single = view.layout == Layout::Single && !two_displays;
+        // The layer renders the scene draws from (single_layers.hpp), asked for the next frame, once a game frame; none
+        // outside Single or with the software renderer.
+        if (count_game_frame) {
+            if (single && frame.gl_texture) layer_req_.send(*rt_, layer_want_);
+            else layer_req_.stop(*rt_);
+        }
         gl_->begin(w, h);
         if (single && single_.framed) {  // (the panes' frames: a border a little outside each)
             const float b = std::max(2.0f, float(h) * 0.006f);
@@ -2081,6 +2089,8 @@ private:
     // as subtitles while the minimap is away).
     ntr::SingleScene single_scene_ = ntr::SingleScene::Field;
     ntr::SingleViews single_;
+    ntr::LayerWants layer_want_;     // the layer renders this frame's scene wants next (single_layers.hpp)
+    ntr::LayerRequester layer_req_;
     bool single_message_ = false;
     int last_wide_layer_ = -1;    // two-screen 3D: the screen engine A was on last frame,
     int dual_run_ = 0;            // frames in a row it changed screens,

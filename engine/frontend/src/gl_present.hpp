@@ -41,6 +41,12 @@ public:
     // the wide picture when that is shown whole).
     void screen(const ntr::Frame& frame, int layer, const Rect& where, bool smooth, bool wide = false, bool held = false,
                 float v0 = 0.0f, float v1 = 1.0f, float c0 = 0.0f, float c1 = 1.0f);
+    // A layer job's picture (frame.layer[index], Runtime::set_layer_jobs) over what is drawn, its alpha kept, times
+    // `alpha`. `wide`: the whole of a wide picture (engine A's in widescreen), else its DS 256 pixels. u0..u1, v0..v1:
+    // the part shown, of that (0..1). False (nothing drawn) when the frame has no such picture (the software renderer,
+    // or not drawn yet).
+    bool layer(const ntr::Frame& frame, int index, const Rect& where, bool smooth, bool wide = false, float u0 = 0.0f,
+               float v0 = 0.0f, float u1 = 1.0f, float v1 = 1.0f, float alpha = 1.0f);
     // Widescreen, the GPU renderer: keeps a copy of this frame's wide screen (layer frame.wide_layer, engine A's
     // picture), for screen(..., held) on later frames. Call before begin().
     void hold_wide(const ntr::Frame& frame);

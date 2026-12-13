@@ -68,6 +68,7 @@
 #include "game.hpp"
 #include "game_module.hpp"
 #include "layout.hpp"
+#include "single_layers.hpp"
 #include "single_screen.hpp"
 #include "log_file.hpp"
 #include "minimap.hpp"
@@ -1623,6 +1624,7 @@ private:
                 // ModeAddresses; zeldaret/st usa, eur, eur1). The train is a field: its touch controls are on the main
                 // view, and the minimap goes to the left, clear of the gear lever and the whistle.
                 const bool train = ntr::VehicleMode(ntr::pad::vehicle_mode.load()) == ntr::VehicleMode::Train;
+                layer_want_.clear();
                 ntr::SingleFrame sf;
                 sf.train = train;
                 sf.dual_3d = dual_3d_;
@@ -1646,6 +1648,12 @@ private:
             }
         }
         const bool single = view.layout == Layout::Single && !two_displays && !flute_single;
+        // The layer renders the scene draws from (single_layers.hpp), asked for the next frame, once a game frame; none
+        // outside Single or with the software renderer.
+        if (count_game_frame) {
+            if (single && frame.gl_texture) layer_req_.send(*rt_, layer_want_);
+            else layer_req_.stop(*rt_);
+        }
         gl_->begin(w, h);
         if (single && single_.framed) {  // (the panes' frames: a border a little outside each)
             const float b = std::max(2.0f, float(h) * 0.006f);
@@ -2148,6 +2156,8 @@ private:
     // The Single screen layout: this frame's scene and places.
     ntr::SingleScene single_scene_ = ntr::SingleScene::Field;
     ntr::SingleViews single_;
+    ntr::LayerWants layer_want_;     // the layer renders this frame's scene wants next (single_layers.hpp)
+    ntr::LayerRequester layer_req_;
     int last_wide_layer_ = -1;    // two-screen 3D: the screen engine A was on last frame,
     int dual_run_ = 0;            // frames in a row it changed screens,
     int dual_still_ = 0;          // frames since it last did,

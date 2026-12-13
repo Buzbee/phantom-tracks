@@ -204,6 +204,107 @@ ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "        if (x0 <= x1)\n        {\n    
   "        if (x0 <= x1)\n        {\n            cfg.WinPos[0] = x0;\n            cfg.WinPos[1] = x1;\n            if (FfccWideExtra && x0 <= 16 && x1 >= 240) { cfg.WinPos[0] = -FfccWideExtra; cfg.WinPos[1] = 256 + FfccWideExtra; } // ffcc patch: a letterbox spans the wide picture\n")
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "        if (x0 <= x1)\n        {\n            cfg.WinPos[2] = x0;\n            cfg.WinPos[3] = x1;\n"
   "        if (x0 <= x1)\n        {\n            cfg.WinPos[2] = x0;\n            cfg.WinPos[3] = x1;\n            if (FfccWideExtra && x0 <= 16 && x1 >= 240) { cfg.WinPos[2] = -FfccWideExtra; cfg.WinPos[3] = 256 + FfccWideExtra; } // ffcc patch\n")
+# Layer jobs, for the Single screen layout (the design is LinkFarore's, PH-PC-Recomp runtime/src/gpu2d.c and
+# include/layers.h, GPL-2.0-or-later): pictures of chosen layers of one engine (BG0-3, the sprites; the backdrop kept
+# or see-through), made with the frame. The runtime sets them between frames (FfccLayerJob*, gx_hook.hpp); each time
+# an engine's compositor draws a section of its screen, it draws that section again for each of its jobs, into the
+# job's own texture (a one-layer array texture, as wide as the engine's picture), with the compositor shader's uJob
+# mask (2DCompositorFS below). FfccLayerJobDone is set once a job's last line is drawn.
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "int FfccHudSeen = 1000; // frames since the game's HUD was last on engine A's screen\n" [=[
+int FfccHudSeen = 1000; // frames since the game's HUD was last on engine A's screen
+int FfccLayerJobCount = 0; // ffcc patch: layer jobs
+int FfccLayerJobEngine[16] = {}, FfccLayerJobMask[16] = {}, FfccLayerJobDone[16] = {};
+unsigned FfccLayerJobTex[16] = {};
+int FfccLayerJobW[16] = {}, FfccLayerJobH[16] = {};
+static GLuint ffcc_job_fb[16] = {};
+// The job's texture and framebuffer, (re)made at this size; returns the framebuffer.
+static GLuint ffcc_job_target(int k, int w, int h)
+{
+    if (!FfccLayerJobTex[k] || !ffcc_job_fb[k])
+    {
+        GLuint t = 0;
+        glGenTextures(1, &t);
+        glGenFramebuffers(1, &ffcc_job_fb[k]);
+        FfccLayerJobTex[k] = t;
+        FfccLayerJobW[k] = FfccLayerJobH[k] = 0;
+    }
+    if (FfccLayerJobW[k] != w || FfccLayerJobH[k] != h)
+    {
+        glActiveTexture(GL_TEXTURE7); // (the mosaic table's unit: a 2D texture, its array binding is free)
+        glBindTexture(GL_TEXTURE_2D_ARRAY, FfccLayerJobTex[k]);
+        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, w, h, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, ffcc_job_fb[k]);
+        glFramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, FfccLayerJobTex[k], 0, 0);
+        const GLenum att = GL_COLOR_ATTACHMENT0;
+        glDrawBuffers(1, &att);
+        FfccLayerJobW[k] = w;
+        FfccLayerJobH[k] = h;
+    }
+    return ffcc_job_fb[k];
+}
+// A new renderer (or none, the GL context lost): the jobs' textures deleted (`names_valid`) or forgotten.
+void FfccLayerJobsReset(bool names_valid)
+{
+    for (int k = 0; k < 16; k++)
+    {
+        if (names_valid && FfccLayerJobTex[k]) { GLuint t = FfccLayerJobTex[k]; glDeleteTextures(1, &t); }
+        if (names_valid && ffcc_job_fb[k]) glDeleteFramebuffers(1, &ffcc_job_fb[k]);
+        FfccLayerJobTex[k] = 0; ffcc_job_fb[k] = 0;
+        FfccLayerJobW[k] = FfccLayerJobH[k] = FfccLayerJobDone[k] = 0;
+    }
+    FfccLayerJobCount = 0;
+}
+]=])
+# (a blank screen: the jobs are blank too, see-through without the backdrop)
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "        glClear(GL_COLOR_BUFFER_BIT);\n\n        glDisable(GL_SCISSOR_TEST);\n        return;\n" [=[
+        glClear(GL_COLOR_BUFFER_BIT);
+        if (FfccLayerJobCount > 0) // ffcc patch: layer jobs
+        {
+            GLfloat cc[4];
+            glGetFloatv(GL_COLOR_CLEAR_VALUE, cc);
+            for (int k = 0; k < FfccLayerJobCount && k < 16; k++)
+            {
+                if (FfccLayerJobEngine[k] != (int)GPU2D.Num) continue;
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, ffcc_job_target(k, ScreenW, ScreenH));
+                if (FfccLayerJobMask[k] & 0x20) glClearColor(cc[0], cc[1], cc[2], cc[3]);
+                else glClearColor(0, 0, 0, 0);
+                glClear(GL_COLOR_BUFFER_BIT);
+                if (yend >= 192) FfccLayerJobDone[k] = 1;
+            }
+            glClearColor(cc[0], cc[1], cc[2], cc[3]);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, OutputFB);
+        }
+
+        glDisable(GL_SCISSOR_TEST);
+        return;
+]=])
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "    glDisable(GL_SCISSOR_TEST);\n}\n\nvoid GLRenderer2D::DrawSprites(u32 line)\n" [=[
+    if (FfccLayerJobCount > 0) // ffcc patch: layer jobs, this section again with only their layers
+    {
+        const GLint job = glGetUniformLocation(CompositorShader, "uJob");
+        for (int k = 0; k < FfccLayerJobCount && k < 16; k++)
+        {
+            if (FfccLayerJobEngine[k] != (int)GPU2D.Num) continue;
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, ffcc_job_target(k, ScreenW, ScreenH));
+            glUniform1i(job, (FfccLayerJobMask[k] & 0x7F) | 0x80);
+            if (ph_adreno5) glFlush();
+            glDrawArrays(GL_TRIANGLES, 0, 2*3);
+            if (yend >= 192) FfccLayerJobDone[k] = 1;
+        }
+        glUniform1i(job, 0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, OutputFB);
+    }
+
+    glDisable(GL_SCISSOR_TEST);
+}
+
+void GLRenderer2D::DrawSprites(u32 line)
+]=])
 ffcc_write_patched(gpu2d_gl_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU2D_OpenGL.cpp)
 
 # NDSCart.cpp: fast cartridge transfers. The game reads the card with the CPU waiting on every word, at the card's
@@ -560,6 +661,44 @@ ffcc_patch(shader_2DCompositorFS 2DCompositorFS.glsl "        if (!uEnable3D) la
   "        if (!uEnable3D) layercol[0] = vec4(0);\n    }\n    if (uTextRect.z > uTextRect.x)  // (the pickup text of background 2, moved like the HUD)\n    {\n        vec2 a = uTextHud.xy, o = vec2(uTextHud.z, 0);\n        vec2 lo = a + (uTextRect.xy - a) * uTextHud.w + o, hi = a + (uTextRect.zw - a) * uTextHud.w + o;\n        vec2 p = fTexcoord.xy;\n        if (all(greaterThanEqual(p, lo)) && all(lessThan(p, hi)))\n        {\n            vec2 q = a + (p - o - a) / uTextHud.w;\n            layercol[2] = BG2CalcAndFetch(vec2(q.x, fract(q.y)), clamp(int(q.y), 0, 191));\n        }\n        else if (all(greaterThanEqual(p, uTextRect.xy)) && all(lessThan(p, uTextRect.zw)))\n            layercol[2] = vec4(0);\n    }\n")
 ffcc_patch(shader_2DCompositorFS 2DCompositorFS.glsl "    if (uScanline[line].MosaicSize.z > 0)\n    {\n        CalcSpriteMosaic("
   "    if (uScanline[line].MosaicSize.z > 0 && !outside)\n    {\n        CalcSpriteMosaic(")
+# Layer jobs (GPU2D_OpenGL.cpp above). uJob 0: the screen as the DS shows it. Else bit 7 set, and bits 0-3 the
+# backgrounds drawn (BG0 is the 3D when engine A's 3D is on), bit 4 the sprites, bit 5 the backdrop kept (else alpha 0
+# where only the backdrop shows, and a layer blended over the bare backdrop keeps its own share as its alpha), bit 6
+# no bitmaps (bitmap and display-capture backgrounds and bitmap sprites left out). Blending and fades work as on the DS
+# between the layers drawn.
+ffcc_patch(shader_2DCompositorFS 2DCompositorFS.glsl "uniform int uScaleFactor;\n"
+  "uniform int uScaleFactor;\nuniform int uJob; // ffcc patch: layer jobs\n")
+ffcc_patch(shader_2DCompositorFS 2DCompositorFS.glsl "    int winmask = uScanline[line].WinMask;\n" [=[
+    if (uJob != 0) // ffcc patch: a layer job draws only its layers
+    {
+        for (int i = 0; i < 4; i++)
+        {
+            int type = uBGConfig[i].Type;
+            bool bitmap = (type == 4) || (type == 5) || (type >= 7);
+            if (((uJob >> i) & 1) == 0 || (((uJob >> 6) & 1) != 0 && bitmap))
+                layercol[i] = vec4(0.0);
+        }
+        if (((uJob >> 4) & 1) == 0 || (((uJob >> 6) & 1) != 0 && objflags.r == 2))
+            layercol[4] = vec4(0.0);
+    }
+
+    int winmask = uScanline[line].WinMask;
+]=])
+ffcc_patch(shader_2DCompositorFS 2DCompositorFS.glsl "    if (effect == 1)\n    {\n        // blending\n"
+  "    ivec4 jobtop = col1; // ffcc patch: layer jobs (the top layer before blending)\n    if (effect == 1)\n    {\n        // blending\n")
+ffcc_patch(shader_2DCompositorFS 2DCompositorFS.glsl "    return vec4(vec3(col1.rgb << 2) / 255.0, 1);\n" [=[
+    if (uJob != 0 && ((uJob >> 5) & 1) == 0) // ffcc patch: a layer job without the backdrop
+    {
+        if (mask1 == 32)
+            return vec4(vec3(col1.rgb << 2) / 255.0, 0.0);
+        if (mask2 == 8192 && (effect == 1 || effect == 4))
+        {
+            float share = (effect == 4) ? float(eva) / 32.0 : min(float(eva), 16.0) / 16.0;
+            return vec4(vec3(jobtop.rgb << 2) / 255.0, share);
+        }
+    }
+    return vec4(vec3(col1.rgb << 2) / 255.0, 1);
+]=])
 ffcc_write_patched(shader_2DCompositorFS ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/2DCompositorFS.glsl)
 file(READ ${MS}/OpenGL_shaders/2DSpriteVS.glsl shader_2DSpriteVS)
 string(REPLACE "\r\n" "\n" shader_2DSpriteVS "${shader_2DSpriteVS}")

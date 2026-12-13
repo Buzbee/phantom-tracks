@@ -35,7 +35,8 @@ void main() {
 }
 )";
 
-// uMode 0: a DS screen (a layer of the screens' array texture); 1: a filled box; 2: text (the font's coverage).
+// uMode 0: a DS screen (a layer of the screens' array texture); 1: a filled box; 2: text (the font's coverage); 3: a
+// layer job's picture (Frame::layer), its alpha kept, times uColor.
 // uSwap: the texture holds the software renderer's BGRA bytes uploaded as RGBA (ES has no GL_BGRA uploads).
 const char* kFragment = R"(
 in vec2 vUV;
@@ -52,6 +53,7 @@ void main() {
         oColor = vec4(uSwap == 1 ? c.bgr : c, 1.0);
     }
     else if (uMode == 1) oColor = uColor;
+    else if (uMode == 3) oColor = texture(uTex, vec3(vUV, 0.0)) * uColor;
     else oColor = vec4(uColor.rgb, uColor.a * texture(uFont, vUV).r);
 }
 )";
@@ -312,6 +314,29 @@ void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, 
     quad(where, u0, v0, u1, v1);
     glEnable(GL_BLEND);
     glUniform1i(u_swap_, 0);
+}
+
+bool GlPresenter::layer(const ntr::Frame& frame, int index, const Rect& where, bool smooth, bool wide, float u0,
+                        float v0, float u1, float v1, float alpha) {
+    if (index < 0 || index >= frame.layer_count) return false;
+    const ntr::Frame::LayerPicture& p = frame.layer[index];
+    if (!p.gl_texture || p.width <= 0) return false;
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, p.gl_texture);
+    const int f = smooth ? GL_LINEAR : GL_NEAREST;
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, f);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, f);
+    // (a wide picture, engine A's in widescreen: its DS 256 pixels are in the middle unless the whole is asked for)
+    float a = 0, b = 1;
+    if (p.width > 256 && !wide) {
+        a = float(p.width - 256) * 0.5f / float(p.width);
+        b = 1 - a;
+    }
+    glUniform1i(u_mode_, 3);
+    glUniform1f(u_layer_, 0.0f);
+    glUniform4f(u_color_, 1.0f, 1.0f, 1.0f, std::clamp(alpha, 0.0f, 1.0f));
+    quad(where, a + (b - a) * u0, v0, a + (b - a) * u1, v1);
+    return true;
 }
 
 void GlPresenter::reset_hd_atlas(float px_height) {

@@ -503,6 +503,14 @@ void RuntimeImpl::end_frame() {
             }
         }
     }
+    // (the layer jobs this frame drew, and the read of their pixels; none with the software renderer)
+    layer_jobs_.finish_frame(frame, !frame.top, video_.scale);
+    for (int e = 0; e < 2; e++) {
+        const melonDS::GPU2D& u = e ? n.GPU.GPU2D_B : n.GPU.GPU2D_A;
+        frame.dispcnt[e] = u.DispCnt;
+        for (int b = 0; b < 4; b++) frame.bgcnt[e][b] = u.BGCnt[b];
+        frame.master_bright[e] = e ? n.GPU.MasterBrightnessB : n.GPU.MasterBrightnessA;
+    }
     if (perf_mark_ != std::chrono::steady_clock::time_point{})
         frame.emu_ms = std::chrono::duration<double, std::milli>(emulated_until - perf_mark_).count();
     frame.render_ms = double(melonDS::FfccRenderNs) / 1e6;  // (0 unless set_render_timing)
@@ -1144,6 +1152,9 @@ void RuntimeImpl::apply_video(VideoSettings s) {
     melonDS::FfccWideFollowScene = s.wide_follow_scene;
     // (A new width needs the renderer's textures made again: a new renderer does that.)
     if (!video_applied_ || s.renderer != video_.renderer || s.wide_extra != video_.wide_extra) {
+        // (the layer jobs' textures: deleted in the context they were made in while a GL renderer follows one; with
+        // the software renderer next they are forgotten, as after Android's lost context)
+        layer_jobs_.reset(video_applied_ && video_.renderer != Renderer::Software && s.renderer != Renderer::Software);
         if (s.renderer == Renderer::Software)
             n.SetRenderer(std::make_unique<melonDS::SoftRenderer>(n));
         else

@@ -45,6 +45,10 @@ add_test(NAME suite_launcher COMMAND test_suite_launcher)
 add_executable(test_single_screen ${NTR_ENGINE_DIR}/tests/test_single_screen.cpp)
 target_include_directories(test_single_screen PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME single_screen COMMAND test_single_screen)
+# The Single layout's layer renders (frontend/src/single_layers.hpp, header only): the jobs asked for, finding them.
+add_executable(test_single_layers ${NTR_ENGINE_DIR}/tests/test_single_layers.cpp)
+target_include_directories(test_single_layers PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME single_layers COMMAND test_single_layers)
 
 # The 3D texture filters (third_party/texfilter): sizes, the RGB6A5 range, on / off transparency, the soft
 # see-through fallback.
