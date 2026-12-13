@@ -329,6 +329,7 @@ private:
 // A thing for sale: its item (ShopItem, zeldaret-ph ActorShopItemBase::mShopItemId), its place on the touch screen.
 struct ShopRow {
     int item = -1;
+    int price = -1;        // rupees (-1 not known: none shown)
     ChoiceBox box;         // on the touch screen (DS pixels): its picture is cut from there
     int tap_x = 0, tap_y = 0;
     bool focus = false;    // the controller's selector is on it
@@ -405,6 +406,14 @@ inline void draw_shop(GlPresenter& gl, const Frame& f, const SingleViews& s, con
                       w.box.x1 / 256.0f);
         }
         const float cap = (h > 60 ? 27.0f : h * 0.45f) * 0.72f * u;
+        if (w.price > 0 && !sold) {  // (its price at the row's right: a rupee, the number)
+            const std::string num = std::to_string(w.price);
+            const float nw = gl.label(0, 0, cap, num, 0, 0, 0, 0, 1, false), gw = cap * 0.55f;
+            const float px = G.ox + (rx + rw - 24) * u - nw, py = G.oy + y * u + (h * u - cap) * 0.5f;
+            gl.round_box({px - gw - 10 * u, py + cap * 0.08f, gw, cap * 0.84f}, gw * 0.3f,
+                         (uint32_t(255 * a) << 24) | 0x2E9E44u);
+            gl.label(px, py, cap, num, 0xFF2E7D32u, 0, 0, 0, a);
+        }
         gl.label(G.ox + (rx + 8 + icw + 20) * u, G.oy + y * u + (h * u - cap) * 0.5f, cap, shop_item_name(w.item),
                  0xFF2E2416u, 0, 0, 0, a);
         if (!st.picked && !sold) moved.add(w.tap_x, w.tap_y, w.tap_x + 1, w.tap_y + 1, G.at(rx, y, rw, h));
