@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <functional>
 
+#include "action_prompt.hpp"
 #include "ph_mapobj.hpp"
 
 namespace ph::prompt {
@@ -32,8 +33,8 @@ constexpr uint32_t kLinkState = 0x027E0FD0;    // -> the state now; one of:
 constexpr uint32_t kLinkStates = 0x027E0FDC;   // -> 0 move, 1 item, 2 interact, 3 follow, 4 roll, 5 hurt, 6 scene
 constexpr uint32_t kActorManager = 0x027E0FE4;  // -> +0 the count (u16), +0x10 the table
 
-enum class Verb { None, Speak, Read, Lift, Open, Grab, Check, Throw, Attack, Blow };
-const char* verb_name(Verb v);
+using Verb = ntr::prompt::Verb;  // (the labels: the same in both games, action_prompt.hpp)
+using ntr::prompt::verb_name;
 
 // The map object types that are read, lifted, opened, ... (+8 its state: candles and windmills are blown at).
 Verb map_verb(int type, uint32_t state);

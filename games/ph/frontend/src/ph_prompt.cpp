@@ -76,11 +76,6 @@ bool carrying(const Peek& peek) {
 }
 }  // namespace
 
-const char* verb_name(Verb v) {
-    static const char* const kNames[] = {"", "Speak", "Read", "Lift", "Open", "Grab", "Check", "Throw", "Attack", "Blow"};
-    return kNames[int(v)];
-}
-
 Verb map_verb(int type, uint32_t state) {
     switch (type) {
     case 31: case 35: return Verb::Read;               // signs

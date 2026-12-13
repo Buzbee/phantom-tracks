@@ -146,3 +146,8 @@ add_test(NAME texfilter COMMAND test_texfilter)
 add_executable(test_st_dialogue test_st_dialogue.cpp ${NTR_GAME_DIR}/frontend/src/st_dialogue_rules.cpp ${NTR_ENGINE_DIR}/frontend/src/bmg_text.cpp)
 target_include_directories(test_st_dialogue PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME st_dialogue COMMAND test_st_dialogue)
+
+# The action prompt (frontend/src/st_prompt.cpp): the releases, the camera, the verbs and the chooser.
+add_executable(test_st_prompt test_st_prompt.cpp ${NTR_GAME_DIR}/frontend/src/st_prompt.cpp)
+target_include_directories(test_st_prompt PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME st_prompt COMMAND test_st_prompt)
