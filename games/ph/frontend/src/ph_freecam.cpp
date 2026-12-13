@@ -66,11 +66,11 @@ extern "C" void ph_camera_update(NtrCpu* c, const uint32_t* args) {
     }
 }
 
-// ldrsh rN, [r0, #0x26] (r0: the camera + 0x200), the camera's angle: the free camera's turn goes with it.
-static int load_camera_angle(NtrCpu* c, int reg) {
+// ldrsh rN, [rB, #0x26] (rB: the camera + 0x200), the camera's angle: the free camera's turn goes with it.
+static int load_camera_angle(NtrCpu* c, int reg, int base = 0) {
     const float yaw = ph::freecam::applied_yaw();
-    if (yaw == 0) return 0;
-    const int angle = int(ntr_rd16(c, c->r[0] + 0x26)) + ph::freecam::game_angle(yaw);
+    if (yaw == 0 || c->r[base] != ph::freecam::g_swung.cam + 0x200) return 0;  // (the other screen's camera is not turned)
+    const int angle = int(ntr_rd16(c, c->r[base] + 0x26)) + ph::freecam::game_angle(yaw);
     c->r[reg] = uint32_t(int32_t(int16_t(angle & 0xFFFF)));
     return 1;
 }
@@ -81,6 +81,28 @@ extern "C" int ph_freecam_touch_angle(NtrCpu* c) { return load_camera_angle(c, 5
 // Main 0x0202B988 and 0x0202B998 (AZEE), a touch on a point of the world (someone to talk to, a thing to lift)? The area
 // it takes is laid out square to the camera: without the turn it shrinks to nothing a quarter turn round.
 extern "C" int ph_freecam_point_angle(NtrCpu* c) { return load_camera_angle(c, 0); }
+
+// The same wherever else the game reads it (hooks.txt): ph_freecam_angle_<rB>_<rN>.
+extern "C" int ph_freecam_angle_0_0(NtrCpu* c) { return load_camera_angle(c, 0, 0); }
+extern "C" int ph_freecam_angle_0_1(NtrCpu* c) { return load_camera_angle(c, 1, 0); }
+extern "C" int ph_freecam_angle_0_4(NtrCpu* c) { return load_camera_angle(c, 4, 0); }
+extern "C" int ph_freecam_angle_1_1(NtrCpu* c) { return load_camera_angle(c, 1, 1); }
+extern "C" int ph_freecam_angle_1_4(NtrCpu* c) { return load_camera_angle(c, 4, 1); }
+extern "C" int ph_freecam_angle_3_5(NtrCpu* c) { return load_camera_angle(c, 5, 3); }
+
+// r0: an angle the stylus moved at on the screen, next to be held against one of the world (which side of Link a sword
+// swing goes to) or used as one.
+extern "C" int ph_freecam_screen_angle(NtrCpu* c) {
+    c->r[0] += uint32_t(ph::freecam::game_angle(ph::freecam::applied_yaw()));
+    return 0;
+}
+
+// Overlay 0 0x020B0718 (AZEE), on entry (r2: the way Link faces in the world): is the stylus before or behind him on the
+// screen, with a block or a lever in his hands? There he faces the other way round by the camera's turn.
+extern "C" int ph_freecam_grab_angle(NtrCpu* c) {
+    c->r[2] = uint32_t(c->r[2] - ph::freecam::game_angle(ph::freecam::applied_yaw())) & 0xFFFF;
+    return 0;
+}
 
 // Overlay 0 0x020B0D88 (AZEE), PlayerControl's aim with an item held ready, after it ran (args[1]: where it wrote it; r0:
 // it did): the stylus's way from the middle of the screen, taken for the world's as it is. The view moves that way, and

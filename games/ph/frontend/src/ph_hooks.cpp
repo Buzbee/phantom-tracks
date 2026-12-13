@@ -11,6 +11,14 @@ extern "C" int ph_freecam_restore(NtrCpu* c);  // ph_freecam.cpp
 extern "C" void ph_freecam_aim(NtrCpu* c, const uint32_t* args);  // ph_freecam.cpp
 extern "C" int ph_freecam_touch_angle(NtrCpu* c);  // ph_freecam.cpp
 extern "C" int ph_freecam_point_angle(NtrCpu* c);  // ph_freecam.cpp
+extern "C" int ph_freecam_angle_0_0(NtrCpu* c);  // ph_freecam.cpp
+extern "C" int ph_freecam_angle_0_1(NtrCpu* c);  // ph_freecam.cpp
+extern "C" int ph_freecam_angle_0_4(NtrCpu* c);  // ph_freecam.cpp
+extern "C" int ph_freecam_angle_1_1(NtrCpu* c);  // ph_freecam.cpp
+extern "C" int ph_freecam_angle_1_4(NtrCpu* c);  // ph_freecam.cpp
+extern "C" int ph_freecam_angle_3_5(NtrCpu* c);  // ph_freecam.cpp
+extern "C" int ph_freecam_screen_angle(NtrCpu* c);  // ph_freecam.cpp
+extern "C" int ph_freecam_grab_angle(NtrCpu* c);  // ph_freecam.cpp
 
 #include <atomic>
 #include <cstdint>
@@ -95,6 +103,14 @@ void* find_hook(const char* name) {
         {"ph_freecam_aim", reinterpret_cast<void*>(&ph_freecam_aim)},
         {"ph_freecam_touch_angle", reinterpret_cast<void*>(&ph_freecam_touch_angle)},
         {"ph_freecam_point_angle", reinterpret_cast<void*>(&ph_freecam_point_angle)},
+        {"ph_freecam_angle_0_0", reinterpret_cast<void*>(&ph_freecam_angle_0_0)},
+        {"ph_freecam_angle_0_1", reinterpret_cast<void*>(&ph_freecam_angle_0_1)},
+        {"ph_freecam_angle_0_4", reinterpret_cast<void*>(&ph_freecam_angle_0_4)},
+        {"ph_freecam_angle_1_1", reinterpret_cast<void*>(&ph_freecam_angle_1_1)},
+        {"ph_freecam_angle_1_4", reinterpret_cast<void*>(&ph_freecam_angle_1_4)},
+        {"ph_freecam_angle_3_5", reinterpret_cast<void*>(&ph_freecam_angle_3_5)},
+        {"ph_freecam_screen_angle", reinterpret_cast<void*>(&ph_freecam_screen_angle)},
+        {"ph_freecam_grab_angle", reinterpret_cast<void*>(&ph_freecam_grab_angle)},
         {"ntr_nitro_save_context", reinterpret_cast<void*>(&ntr_nitro_save_context)},
         {"ntr_nitro_load_context", reinterpret_cast<void*>(&ntr_nitro_load_context)},
         {"ntr_nitro_init_context", reinterpret_cast<void*>(&ntr_nitro_init_context)},
