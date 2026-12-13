@@ -48,6 +48,7 @@ struct MenuState {
     bool unpaced = false;      // developer option (testing only): no frame limit; not saved
     bool subtitles = false;    // Top screen dialogue replicated as subtitles on touch screen
     bool minimap = true;       // the screen not shown, small in a corner (minimap.hpp); its row also opens its edit mode
+    bool one_camera = false;   // the Single layout's two-screen scenes as one picture ("Two-screen scenes": single_screen.hpp)
     ntr::ButtonMap buttons = ntr::default_button_map();  // the pad editor's map (Buttons category)
     int pad_mode = 0;          // the controls: 0 Auto (a controller in use: the pointer, no on-screen buttons), 1 Controller, 2 Touch
     int pointer_speed = 1;     // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast

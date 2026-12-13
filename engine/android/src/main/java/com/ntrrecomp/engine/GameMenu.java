@@ -135,6 +135,15 @@ final class GameMenu {
                 prefs.edit().putInt("screen", i).apply();
                 refresh();
             }, null);
+            // (Single: a scene the DS splits over both screens, a boss fight, as its two halves or as one picture from
+            // one camera taking in both. The same row as the PC menu's.)
+            list.addView(label("Two-screen scenes", "With Single: a boss fight on both screens as two halves, one above "
+                    + "the other, or as one picture from one camera (needs OpenGL or Compute)."));
+            chips(list, new String[] {"Two halves", "One camera"}, prefs.getBoolean("one_camera", false) ? 1 : 0, i -> {
+                prefs.edit().putBoolean("one_camera", i == 1).apply();
+                NativeInput.nativeSetOneCamera(i == 1);
+                refresh();
+            }, null);
             toggle(list, "Portrait", "Hold the phone upright: both screens stacked, like a DS held open, the controls "
                     + "under them (also the ⟳ button).", activity.portrait(), on -> {
                         close();

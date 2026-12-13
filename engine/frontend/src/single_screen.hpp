@@ -12,6 +12,8 @@
 #pragma once
 
 #include <algorithm>
+#include <cstdint>
+#include <cstdio>
 
 #include "layout.hpp"
 
@@ -33,6 +35,9 @@ enum class SingleScene {
     FileSelect,  // the file select: one board (the touch screen's), the file list at reading size, the logo beside it
     Shop,      // a shop's counter (Phantom Hourglass): a monitor - the shopkeeper and what is said on the left, the wares
                // listed on the right (drawn by the frontend; no screen shown whole, presses go to what is drawn)
+    OneCamera,  // 3D on both screens drawn as ONE picture (the "Two-screen scenes: One camera" setting): one screen's
+                // view widened to take in both (the seam camera, ntr/seam_camera.h), each screen's 2D where that screen
+                // sits in it (views.top / .bottom; drawn by the frontend from layer renders)
 };
 
 // What the frame is. `playing`: 1 the game is in play (not the title or file select), 0 not, -1 not known (a
@@ -48,6 +53,8 @@ struct SingleFrame {
     bool board = false;     // a two-screen menu was seen (the frontend's test, from layer renders)
     bool file_select = false;  // the file select's board was seen (the same)
     bool shop = false;      // a shop's counter is up (the frontend's game state)
+    bool one_camera = false;  // two-screen 3D may be drawn as one picture (the setting, a GL renderer, no scene of its
+                              // own: the frontend's test)
 };
 
 inline SingleScene single_scene_of(const SingleFrame& f);
@@ -62,7 +69,7 @@ inline SingleScene single_scene_of(const SingleFrame& f) {
     if (f.title == 2) return SingleScene::TitleJoined;
     if (f.file_select) return SingleScene::FileSelect;
     if (f.shop) return SingleScene::Shop;
-    if (f.dual_3d) return SingleScene::Stitched;
+    if (f.dual_3d) return f.one_camera ? SingleScene::OneCamera : SingleScene::Stitched;
     if (f.story) return SingleScene::Story;
     if (f.train) return SingleScene::Field;
     if (f.playing == 0) return SingleScene::Panels;
@@ -86,6 +93,7 @@ inline const char* single_scene_name(SingleScene s) {
         case SingleScene::Board: return "menu board";
         case SingleScene::FileSelect: return "file select";
         case SingleScene::Shop: return "shop";
+        case SingleScene::OneCamera: return "one camera";
     }
     return "?";
 }
@@ -96,6 +104,47 @@ constexpr float kSingleMapU0 = 6.0f / 256.0f, kSingleMapV0 = 6.0f / 192.0f;
 constexpr float kSingleMapU1 = 250.0f / 256.0f, kSingleMapV1 = 176.0f / 192.0f;
 constexpr float kSingleMapAspect = 244.0f / 170.0f;
 constexpr float kSingleMapHeight = 0.34f;  // of the picture's height (his "Normal")
+
+// The seam camera's framing (ntr/seam_camera.h): the view of screen `k` (0 top, 1 touch) widened `s` times and moved
+// `cy` screen heights towards the other screen. LinkFarore's seam camera takes 1.5 and 1 (three quarters of each
+// screen, the line between them in the middle); here 2 and 1, both screens whole, so all of the touch screen (its HUD,
+// its buttons) stays in the picture and can be touched. Drawn from the top screen's list, as his: Spirit Tracks poses a
+// big boss once per screen, and the top's pose reads right from further away.
+struct SeamView {
+    float s = 2.0f, cy = 1.0f;
+    int k = 0;
+    int32_t fixed_s() const { return int32_t(s * 4096.0f + 0.5f); }
+    int32_t fixed_cy() const { return int32_t(cy * 4096.0f + 0.5f); }
+};
+// The framing in use: set once at start (a test may change it: PT_SEAM="s,cy,k" in the PC frontends), read by both
+// threads.
+inline SeamView& seam_view() {
+    static SeamView v;
+    return v;
+}
+// A framing given as text, "s,cy,k" (the PC frontends' PT_SEAM, for trying others in game): false, and `v` untouched,
+// unless all three are there and sensible (s 1-4, cy 0-2, k 0 or 1).
+inline bool parse_seam_view(const char* text, SeamView& v) {
+    if (!text) return false;
+    float s = 0, cy = -1;
+    int k = -1;
+    if (std::sscanf(text, "%f,%f,%d", &s, &cy, &k) != 3) return false;
+    if (!(s >= 1.0f && s <= 4.0f && cy >= 0.0f && cy <= 2.0f && (k == 0 || k == 1))) return false;
+    v.s = s, v.cy = cy, v.k = k;
+    return true;
+}
+// Where DS screen `screen` (0 top, 1 touch; its whole `width` DS pixels, the wide sides included) is in the seam
+// camera's picture `p` (`width` x 192 DS pixels shown at p), if the two screens' views are one camera: the other screen
+// continues it 2 clip units (one screen height) further on.
+inline Rect seam_screen_rect(const Rect& p, float width, const SeamView& v, int screen) {
+    if (width <= 0 || v.s <= 0) return {};
+    const float centre = screen == v.k ? 0.0f : (screen == 0 ? 2.0f : -2.0f);  // (in the drawn screen's clip y)
+    const float shift = v.k ? v.cy : -v.cy;
+    const float y = (centre - shift) / v.s;  // (its middle, in the picture's clip y: 1 the top, -1 the bottom)
+    const float px = p.w / width;           // (window pixels per DS pixel)
+    const float h = 192.0f / v.s * px, w = width / v.s * px;
+    return {p.x + (p.w - w) * 0.5f, p.y + 96.0f * (1.0f - y) * px - h * 0.5f, w, h};
+}
 
 struct SingleViews {
     SingleScene scene = SingleScene::Field;
@@ -171,6 +220,20 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
                                  : Rect{m, m, win_w - 2 * m, s.views.bottom.y - 2 * m};
             s.views.top_shown = false;
             s.picture = {0, 0, win_w, win_h};
+            s.custom = true;
+            break;
+        }
+        case SingleScene::OneCamera: {
+            // The one picture (the 3D, `w` x 192, both screens wide in two-screen 3D) as large as fits; each screen where
+            // it is in that view. views.bottom takes the touches: a touch on what is seen lands on its DS point.
+            const float w = 256.0f + 2.0f * float(wide_extra);
+            const float sc = std::max(0.0f, std::min(win_w / w, win_h / 192.0f));
+            s.picture = {(win_w - w * sc) / 2, (win_h - 192.0f * sc) / 2, w * sc, 192.0f * sc};
+            if (sc <= 0) break;
+            const SeamView& sv = seam_view();
+            s.views.top = seam_screen_rect(s.picture, w, sv, 0);
+            s.views.bottom = seam_screen_rect(s.picture, w, sv, 1);
+            s.views.top_shown = s.views.bottom_shown = true;
             s.custom = true;
             break;
         }

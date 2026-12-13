@@ -448,4 +448,75 @@ inline void draw_shop(GlPresenter& gl, const Frame& f, const SingleViews& s, con
     }
 }
 
+// The one-camera scene (SingleScene::OneCamera; LinkFarore's seam camera, his single.c place_one_camera): the 3D,
+// which the seam camera keeps to one wide view of both screens (ntr/seam_camera.h), over the whole picture; on it each
+// screen's 2D (the HUD, the touch screen's buttons, text) where that screen is in the view, at the view's scale, so
+// what is seen is where it is touched. The 3D is engine A's BG0 alone (its 2D layers are not in it); the 2D comes from
+// both engines without their bitmaps (the copies of the other screen's last picture the DS shows meanwhile).
+class SingleOneCamera {
+public:
+    // Once a frame in Single with a GL frame: the layer renders the scene needs from the next frame on (`on`: the
+    // scene is up or may come; off forgets what was kept).
+    void want(LayerWants& wants, bool on) {
+        if (!on) {
+            if (on_) held_.clear();
+            on_ = false;
+            return;
+        }
+        on_ = true;
+        for (const LayerJob& j : {k3d_, k2d_[0], k2d_[1]}) wants.add(j);
+    }
+    // Once a game frame: keeps each screen's 2D from the pictures this frame brought (from the frame before, when engine
+    // A was on screen `wide_layer_before`).
+    void judge(const Frame& f, int wide_layer_before, bool count_game_frame) {
+        if (!on_ || !count_game_frame) return;
+        for (int e = 0; e < 2; e++) {
+            int w = 0;
+            if (const uint32_t* px = find_layer_pixels(f, k2d_[e], &w)) held_.keep(e, wide_layer_before, px, w);
+        }
+    }
+    // Another scene drawn this frame: the image slots may hold its pictures, so the kept ones are uploaded again.
+    void not_drawn() {
+        for (int screen = 0; screen < 2; screen++)
+            for (int e = 0; e < 2; e++) held_.at(screen, e).dirty = held_.at(screen, e).width > 0;
+    }
+    // Draws the scene: false when the frame has no 3D picture yet (the frontend then draws the screen the view is of).
+    bool draw(GlPresenter& gl, const Frame& f, const SingleViews& s, bool smooth) {
+        const int i3d = find_layer(f, k3d_);
+        if (i3d < 0 || s.picture.w <= 0) return false;
+        gl.fill(s.picture, 0xFF000000u);
+        gl.layer(f, i3d, s.picture, smooth, true);
+        const float width = 256.0f + 2.0f * float(f.wide_extra);
+        for (int screen = 0; screen < 2; screen++) {
+            const Rect& r = screen == 0 ? s.views.top : s.views.bottom;
+            for (int e = 1; e >= 0; e--) {  // (engine B's under engine A's)
+                HeldScreens2D::Picture& p = held_.at(screen, e);
+                if (p.width <= 0) continue;
+                // (a 256-pixel picture is the screen's DS pixels, the middle of its wide place)
+                const float side = (width - float(p.width)) * 0.5f / width;
+                const Rect where{r.x + r.w * side, r.y, r.w * float(p.width) / width, r.h};
+                gl.image(screen * 2 + e, p.dirty ? p.px.data() : nullptr, p.width, 192, where, smooth);
+                p.dirty = false;
+            }
+        }
+        // (the layer renders are made before the screens' fade, MASTER_BRIGHT: faded here as the DS screen would be)
+        bool white = false;
+        const float fade = master_fade(f, 0, &white);
+        if (fade < 1.0f)
+            gl.fill(s.picture, (uint32_t(std::clamp(1.0f - fade, 0.0f, 1.0f) * 255.0f) << 24) |
+                                   (white ? 0xFFFFFFu : 0u));
+        return true;
+    }
+
+private:
+    bool on_ = false;
+    HeldScreens2D held_;
+    // The 3D (engine A's BG0, its backdrop where it is clear) and each engine's 2D without bitmaps, read back.
+    const LayerJob k3d_{0, LayerJob::BG0, true, false, false};
+    const LayerJob k2d_[2] = {
+        {0, LayerJob::BG1 | LayerJob::BG2 | LayerJob::BG3 | LayerJob::OBJ, false, true, true},
+        {1, LayerJob::ALL, false, true, true},
+    };
+};
+
 }  // namespace ntr
