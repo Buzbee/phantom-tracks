@@ -243,6 +243,116 @@ private:
     std::vector<int> stack_;
 };
 
+// ---- The menu board and the file select (LinkFarore's single.c: coverage, a_2d_coverage, build_board,
+// corner_button, content_box; PH-PC-Recomp 4797c2a, GPL-2.0-or-later; rewritten). Pictures as above: `width` wide, the
+// DS 256 pixels in the middle (`whole`: all of it).
+
+// The share (0..100) of a picture its pixels cover (any alpha; `opaque`: alpha 255 only), sampled every `step` pixels.
+inline int coverage_pct(const uint32_t* px, int width, int step, bool whole = false, bool opaque = false) {
+    if (!px || width < 256 || step <= 0) return 0;
+    const int off = whole ? 0 : (width - 256) / 2, w = whole ? width : 256;
+    int n = 0, total = 0;
+    for (int y = 0; y < 192; y += step)
+        for (int x = 0; x < w; x += step, total++) {
+            const uint32_t a = px[y * width + off + x] >> 24;
+            n += opaque ? a == 0xFF : a != 0;
+        }
+    return total ? n * 100 / total : 0;
+}
+
+// The bounding box of a picture's visible pixels (its DS 256): false when empty.
+inline bool content_box(const uint32_t* px, int width, int* x0, int* y0, int* x1, int* y1) {
+    if (!px || width < 256) return false;
+    const int off = (width - 256) / 2;
+    int a = 256, b = 192, c = -1, d = -1;
+    for (int y = 0; y < 192; y++)
+        for (int x = 0; x < 256; x++)
+            if (px[y * width + off + x] >> 24) a = std::min(a, x), c = std::max(c, x), b = std::min(b, y), d = std::max(d, y);
+    if (c < 0) return false;
+    *x0 = a, *y0 = b, *x1 = c + 1, *y1 = d + 1;
+    return true;
+}
+
+// The two screens' menu backdrops were one tall panel on the DS (the top screen with its upper frame, the touch screen
+// its lower one). Put together and stretched by repeating their inside, mirrored so nothing seams (a 9-slice), they
+// make one board `W` x `H` DS pixels: the upper frame from the top screen, the rest from the touch screen's (the two
+// panels' inner edges do not match). Opaque 0xAARRGGBB rows into `out`.
+constexpr int kBoardFrameX = 24, kBoardFrameY = 36;
+inline void build_board(const uint32_t* top, int top_width, const uint32_t* bot, int bot_width, int W, int H,
+                        std::vector<uint32_t>& out) {
+    out.assign(size_t(std::max(0, W)) * size_t(std::max(0, H)), 0xFF000000u);
+    if (!top || !bot || W <= 0 || H <= 0 || top_width < 256 || bot_width < 256) return;
+    const int BX = kBoardFrameX, BY = kBoardFrameY, nx = 256 - 2 * BX, ny = 192 - 2 * BY;
+    const int toff = (top_width - 256) / 2, boff = (bot_width - 256) / 2;
+    const auto mirror = [](int t, int n) { t %= 2 * n; return t < n ? t : 2 * n - 1 - t; };
+    for (int Y = 0; Y < H; Y++) {
+        int ys;
+        if (Y < BY) ys = Y;
+        else if (Y >= H - BY) ys = std::max(0, 192 - (H - Y));
+        else ys = BY + mirror(Y - BY, ny);
+        const uint32_t* row = Y < BY ? top + ys * top_width + toff : bot + ys * bot_width + boff;
+        for (int X = 0; X < W; X++) {
+            int xs;
+            if (X < BX) xs = X;
+            else if (X >= W - BX) xs = std::max(0, 256 - (W - X));
+            else xs = BX + mirror(X - BX, nx);
+            out[size_t(Y) * size_t(W) + size_t(X)] = row[xs] | 0xFF000000u;
+        }
+    }
+}
+
+// A button alone in a bottom corner of the touch screen's sprites (Back, Exit): the sprite pixels joined to that
+// corner (gaps of a pixel join), when they make a small piece of their own. `mask` (256 x 192) marks its pixels.
+struct CornerPiece {
+    bool ok = false;
+    int x0 = 0, x1 = 0, y0 = 0;  // (to the bottom of the screen)
+};
+inline CornerPiece corner_button(const uint32_t* px, int width, bool right, std::vector<uint8_t>& mask) {
+    CornerPiece c;
+    mask.assign(256 * 192, 0);
+    if (!px || width < 256) return c;
+    const int off = (width - 256) / 2;
+    const auto on = [&](int i) { return (px[(i >> 8) * width + off + (i & 255)] >> 24) != 0; };
+    std::vector<int> stack;
+    for (int y = 164; y < 192; y++)
+        for (int k = 0; k < 6; k++) {
+            const int i = y * 256 + (right ? 255 - k : k);
+            if (on(i) && !mask[size_t(i)]) mask[size_t(i)] = 1, stack.push_back(i);
+        }
+    int count = 0, lo = 256, hi = -1, top = 192;
+    while (!stack.empty()) {
+        const int i = stack.back(), x = i & 255, y = i >> 8;
+        stack.pop_back();
+        if (++count > 4000) {  // (too big to be a button)
+            mask.assign(256 * 192, 0);
+            return c;
+        }
+        lo = std::min(lo, x), hi = std::max(hi, x), top = std::min(top, y);
+        for (int dy = -2; dy <= 2; dy++)
+            for (int dx = -2; dx <= 2; dx++) {
+                const int X = x + dx, Y = y + dy;
+                if (X < 0 || X > 255 || Y < 0 || Y > 191) continue;
+                const int j = Y * 256 + X;
+                if (!mask[size_t(j)] && on(j)) mask[size_t(j)] = 1, stack.push_back(j);
+            }
+    }
+    if (hi < 0 || hi - lo > 48 || top < 140) {
+        mask.assign(256 * 192, 0);
+        return c;
+    }
+    c.ok = true, c.x0 = lo, c.x1 = hi + 1, c.y0 = top;
+    return c;
+}
+
+// The DS 256 pixels of a picture, copied (256 x 192).
+inline void copy_ds256(const uint32_t* px, int width, std::vector<uint32_t>& out) {
+    out.resize(256 * 192);
+    if (!px || width < 256) return;
+    const int off = (width - 256) / 2;
+    for (int y = 0; y < 192; y++)
+        std::copy(px + y * width + off, px + y * width + off + 256, out.begin() + y * 256);
+}
+
 // Sends the wants to the runtime when they change (asking is cheap, but the runtime resets its reads on a change).
 class LayerRequester {
 public:

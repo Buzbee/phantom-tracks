@@ -27,6 +27,10 @@ enum class SingleScene {
                // the logo; a tap anywhere is a tap on the (unseen) touch screen
     TitleJoined,  // the title over both screens (Spirit Tracks: the logo in the 3D): stitched, the prompt lettered
     Peek,      // the field's map looked at (the Map key hint): the top screen alone, as the Top layout; no touch screen
+    Board,     // a two-screen menu in play (the Collection...): one board the size of the window from both screens'
+               // backdrops, the top screen's content on its left half, the touch screen's on its right (drawn by the
+               // frontend from layer renders: views.top / .bottom are the two panels)
+    FileSelect,  // the file select: one board (the touch screen's), the file list at reading size, the logo beside it
 };
 
 // What the frame is. `playing`: 1 the game is in play (not the title or file select), 0 not, -1 not known (a
@@ -39,6 +43,8 @@ struct SingleFrame {
     int playing = -1;
     int wide_layer = 1;     // the screen engine A (the 3D) is on: 0 top, 1 touch
     bool peek = false;      // the player asked to look at the map (Field only)
+    bool board = false;     // a two-screen menu was seen (the frontend's test, from layer renders)
+    bool file_select = false;  // the file select's board was seen (the same)
 };
 
 inline SingleScene single_scene_of(const SingleFrame& f);
@@ -51,10 +57,12 @@ inline SingleScene single_scene(const SingleFrame& f) {
 inline SingleScene single_scene_of(const SingleFrame& f) {
     if (f.title == 1) return SingleScene::Title;
     if (f.title == 2) return SingleScene::TitleJoined;
+    if (f.file_select) return SingleScene::FileSelect;
     if (f.dual_3d) return SingleScene::Stitched;
     if (f.story) return SingleScene::Story;
     if (f.train) return SingleScene::Field;
     if (f.playing == 0) return SingleScene::Panels;
+    if (f.board && f.playing == 1) return SingleScene::Board;
     if (f.wide_layer == 1) return SingleScene::Field;
     // (3D on the top screen while playing: the touch screen holds a map. Not known to be playing: the title's 3D
     // is on top too, so it is shown as panels.)
@@ -71,6 +79,8 @@ inline const char* single_scene_name(SingleScene s) {
         case SingleScene::Title: return "title";
         case SingleScene::TitleJoined: return "title (joined)";
         case SingleScene::Peek: return "map peek";
+        case SingleScene::Board: return "menu board";
+        case SingleScene::FileSelect: return "file select";
     }
     return "?";
 }
@@ -92,6 +102,10 @@ struct SingleViews {
     bool touch_unseen = false;  // views.bottom is where touches go but is not drawn (Title: under the top screen)
     bool title_words = false;   // the title's prompt and copyright are lettered (Title, TitleJoined), at `words_y`
     float words_y = 0, copyright_y = 0;  // (window pixels: the prompt's top, the copyright line's)
+    bool custom = false;  // the frontend draws the screens' pictures itself (Board, FileSelect), at views.top / .bottom
+    float board_scale = 0;          // Board: window pixels per DS pixel
+    int board_w = 0, board_h = 0;   // ...and the board's size in DS pixels (at most 768 x 400)
+    bool side = false;              // FileSelect: the logo beside the list (a wide window), else above it
 };
 
 // `wide_extra`: the widescreen's extra DS pixels each side (0: 4:3), `wide_layer` as in Frame (2: both wide).
@@ -120,6 +134,39 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
                 s.mini = {map_left ? p.x + m : p.x + p.w - w - m, p.y + p.h * (at_sea ? 0.035f : 0.185f), w, h};
                 s.mini_shown = map_allowed;
             }
+            break;
+        }
+        case SingleScene::Board: {
+            // His layout: the board 544 x 224 DS pixels at least, scaled to the window; the panels at the middle of each
+            // half.
+            const float sc = std::min(win_w / 544.0f, win_h / 224.0f);
+            if (sc <= 0) break;
+            const int W = std::min(768, int(win_w / sc + 0.999f)), H = std::min(400, int(win_h / sc + 0.999f));
+            const float y0 = (float(H) - 192.0f) * 0.5f, xl = float(W) * 0.25f - 128.0f, xr = float(W) * 0.75f - 128.0f;
+            s.board_scale = sc, s.board_w = W, s.board_h = H;
+            s.views.top_shown = s.views.bottom_shown = true;
+            s.views.top = {xl * sc, y0 * sc, 256.0f * sc, 192.0f * sc};
+            s.views.bottom = {xr * sc, y0 * sc, 256.0f * sc, 192.0f * sc};
+            s.picture = {0, 0, win_w, win_h};
+            s.custom = true;
+            break;
+        }
+        case SingleScene::FileSelect: {
+            // The file list at reading size: right of the middle in a wide window (the logo on its left), else at the
+            // bottom (the logo above it).
+            const float m = win_h * 0.04f;
+            s.side = win_w >= win_h * 1.6f;
+            const float ts = (s.side ? win_h * 0.80f : win_h * 0.66f) / 192.0f;
+            const float tw = 256.0f * ts, th = 192.0f * ts;
+            s.views.bottom = {s.side ? win_w - m - tw : (win_w - tw) * 0.5f, s.side ? (win_h - th) * 0.5f : win_h - m - th,
+                              tw, th};
+            s.views.bottom_shown = true;
+            // (where the logo goes: the rest, less a margin)
+            s.views.top = s.side ? Rect{m, m, s.views.bottom.x - 2 * m, win_h - 2 * m}
+                                 : Rect{m, m, win_w - 2 * m, s.views.bottom.y - 2 * m};
+            s.views.top_shown = false;
+            s.picture = {0, 0, win_w, win_h};
+            s.custom = true;
             break;
         }
         case SingleScene::Peek:
@@ -239,6 +286,32 @@ struct HintHits {
         for (int i = count - 1; i >= 0; i--)
             if (rect[i].contains(x, y)) return action[i];
         return HintAction::None;
+    }
+};
+
+// Pieces of the touch screen drawn somewhere else (the menu board's corner buttons): a press on one is a press on its
+// place on the touch screen (his g_moved, single_click).
+struct MovedPieces {
+    static constexpr int kMax = 4;
+    struct Piece {
+        int x0, y0, x1, y1;  // on the touch screen (DS pixels)
+        Rect where;          // in the window
+    };
+    Piece piece[kMax] = {};
+    int count = 0;
+    void clear() { count = 0; }
+    void add(int x0, int y0, int x1, int y1, const Rect& where) {
+        if (count < kMax && x1 > x0 && y1 > y0 && where.w > 0 && where.h > 0) piece[count++] = {x0, y0, x1, y1, where};
+    }
+    bool to_ds(float x, float y, int& tx, int& ty) const {
+        for (int i = 0; i < count; i++) {
+            const Piece& p = piece[i];
+            if (!p.where.contains(x, y)) continue;
+            tx = std::clamp(p.x0 + int((x - p.where.x) / p.where.w * float(p.x1 - p.x0)), p.x0, p.x1 - 1);
+            ty = std::clamp(p.y0 + int((y - p.where.y) / p.where.h * float(p.y1 - p.y0)), p.y0, p.y1 - 1);
+            return true;
+        }
+        return false;
     }
 };
 

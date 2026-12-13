@@ -47,6 +47,12 @@ public:
     // or not drawn yet).
     bool layer(const ntr::Frame& frame, int index, const Rect& where, bool smooth, bool wide = false, float u0 = 0.0f,
                float v0 = 0.0f, float u1 = 1.0f, float v1 = 1.0f, float alpha = 1.0f);
+    // A picture made on the CPU (0xAARRGGBB rows, `w` x `h`), its alpha kept, uploaded to texture `slot` (0..5: one per
+    // picture drawn in a frame) and drawn at `where` (u0..v1: the part shown). The Single layout's boards. `argb` null:
+    // the slot's picture as last uploaded (the same size), not uploaded again.
+    void image(int slot, const uint32_t* argb, int w, int h, const Rect& where, bool smooth, float alpha = 1.0f,
+               float u0 = 0.0f, float v0 = 0.0f, float u1 = 1.0f, float v1 = 1.0f);
+    static constexpr int kImageSlots = 6;
     // Widescreen, the GPU renderer: keeps a copy of this frame's wide screen (layer frame.wide_layer, engine A's
     // picture), for screen(..., held) on later frames. Call before begin().
     void hold_wide(const ntr::Frame& frame);
@@ -111,6 +117,8 @@ private:
     static constexpr int kLabelAtlas = 1024;
     static constexpr float kLabelPx = 56.0f;
     unsigned label_tex_ = 0;
+    unsigned image_tex_[kImageSlots] = {};
+    int image_w_[kImageSlots] = {}, image_h_[kImageSlots] = {};
     int label_pen_x_ = 1, label_pen_y_ = 1, label_row_h_ = 0;
     float label_scale_ = 0;  // font units to atlas pixels
     std::unordered_map<uint32_t, LabelGlyph> label_glyphs_;

@@ -666,6 +666,7 @@ struct Shared {
     std::mutex hint_mutex;
     ntr::HintKeys hint_keys;
     ntr::HintHits hint_hits;
+    ntr::MovedPieces single_moved;  // (the menu board's corner buttons: where a press on them goes)
     std::atomic<bool> single_peek{false};
     std::atomic<bool> story_view{false};  // the game thread laid out the story view (layout.hpp): touches map to it
     std::mutex hud_mutex;  // the HUD clusters moved to the edges in the frame shown (ntr::to_ds)
@@ -1686,6 +1687,13 @@ private:
             const uint32_t mode = rt_->peek32(0x027E0618u);
             sf.playing = mode == 2 ? 1 : 0;
             sf.wide_layer = frame.wide_layer;
+            // A two-screen menu in play (engine A's 2D over the top screen, both screens' backdrops whole) and the file
+            // select (mode 3, its wooden board whole): one board each (single_draw.hpp, his single.c).
+            boards_.want(layer_want_, frame, mode == 2 && frame.wide_layer == 0 && !dual_3d_ && frame.gl_texture,
+                         mode == 3 && !dual_3d_ && frame.gl_texture, true);
+            boards_.judge(frame, count_game_frame);
+            sf.board = boards_.board();
+            sf.file_select = mode == 3 && boards_.file_select();
             // The title (mode 1, StartupScreen, with two-screen 3D: the seagulls): the logo over its sky, covering the
             // window (LinkFarore's title view). The logo is engine A's 2D layers on the top screen: asked for each frame
             // (read back the next, so judged when engine A was on top the frame before), seen when it covers a part of
@@ -1756,6 +1764,9 @@ private:
             std::lock_guard<std::mutex> lock(s_.hint_mutex);
             hint_keys = s_.hint_keys;
         }
+        ntr::MovedPieces board_moved;  // (the menu board's corner buttons)
+        if (single && single_.custom)  // (the menu board, the file select: drawn from layer renders)
+            boards_.draw(*gl_, frame, single_, view.smooth, board_moved);
         if (single && single_.framed) {  // (the panes' frames: a border a little outside each)
             const float b = std::max(2.0f, float(h) * 0.006f);
             for (const ntr::Rect* r : {&v.top, &v.bottom})
@@ -1772,13 +1783,13 @@ private:
             gl_->draw_hd_text(0, whole, 0, nullptr, 0, &v.top);
         }
         if (v.top_shown && !story) {
-            gl_->screen(frame, 0, v.top, view.smooth, extra > 0, layer_held(0));
+            if (!(single && single_.custom)) gl_->screen(frame, 0, v.top, view.smooth, extra > 0, layer_held(0));
             const bool wide_top = extra > 0 && frame.wide_layer == 0;
             gl_->draw_hd_text(0, v.top, layer_wide(0) ? extra : 0, wide_top ? frame_hud.data() : nullptr,
                               wide_top ? frame_hud_count : 0);
         }
         if (v.bottom_shown && !story && !(single && single_.touch_unseen)) {
-            gl_->screen(frame, 1, v.bottom, view.smooth, extra > 0, layer_held(1));
+            if (!(single && single_.custom)) gl_->screen(frame, 1, v.bottom, view.smooth, extra > 0, layer_held(1));
             const bool wide_bot = extra > 0 && frame.wide_layer == 1;
             const int bot_extra = layer_wide(1) ? extra : 0;
             gl_->draw_hd_text(1, v.bottom, bot_extra, wide_bot ? frame_hud.data() : nullptr,
@@ -1852,6 +1863,7 @@ private:
         {
             std::lock_guard<std::mutex> lock(s_.hint_mutex);
             s_.hint_hits = hint_hits;
+            s_.single_moved = board_moved;
         }
         if (single && message_.shown && single_.scene == ntr::SingleScene::Field)  // (the other screen's message box)
             ntr::draw_message_box(*gl_, frame, message_.job, message_.cut, message_.place(single_.picture), view.smooth,
@@ -2172,6 +2184,7 @@ private:
     ntr::Recently title_logo_;       // the title's logo seen lately (the Single layout's title view)
     ntr::SingleMessage message_;     // the other screen's message box, over the field (single_draw.hpp)
     bool single_hints_ = false;      // the field's key hints are shown (with the HUD, no message)
+    ntr::SingleBoards boards_;       // the menu board and the file select (single_draw.hpp)
     bool single_message_ = false;
     int last_wide_layer_ = -1;    // two-screen 3D: the screen engine A was on last frame,
     int dual_run_ = 0;            // frames in a row it changed screens,
@@ -4633,6 +4646,14 @@ int main(int argc, char** argv) {
         hint_was_down = down;
         if (!down) hint_press = false;
         if (hint_press) down = false;
+        // (the menu board's corner buttons, drawn away from the touch screen: a press there is on their place on it)
+        bool moved_touch = false;
+        int moved_x = 0, moved_y = 0;
+        if (settings.layout == Layout::Single && !menu_open && !on_touch && down) {
+            std::lock_guard<std::mutex> lock(shared.hint_mutex);
+            moved_touch = shared.single_moved.to_ds(mx, my, moved_x, moved_y);
+        }
+        if (moved_touch) down = false;
         if (!on_touch && down && views.bottom_shown && views.bottom.contains(mx, my) && views.bottom.w > 0)
             on_touch = true, touch_rect = views.bottom;
         bool touching = false;
@@ -4642,6 +4663,11 @@ int main(int argc, char** argv) {
             ntr::to_ds(touch_rect, wide_layer != 0 ? wide_extra : 0, mx, my, tx, ty, hud.data(), hud_count);
             shared.touch_x = tx;
             shared.touch_y = ty;
+        }
+        if (moved_touch) {
+            touching = true;
+            shared.touch_x = moved_x;
+            shared.touch_y = moved_y;
         }
         if (menu_tap > 0 && !menu_open) {  // a gamepad's Start: the stylus on the game's Menu button for a moment
             menu_tap--;

@@ -36,7 +36,7 @@ void main() {
 )";
 
 // uMode 0: a DS screen (a layer of the screens' array texture); 1: a filled box; 2: text (the font's coverage); 3: a
-// layer job's picture (Frame::layer), its alpha kept, times uColor.
+// layer job's picture (Frame::layer) or a CPU-made one (image()), its alpha kept, times uColor.
 // uSwap: the texture holds the software renderer's BGRA bytes uploaded as RGBA (ES has no GL_BGRA uploads).
 const char* kFragment = R"(
 in vec2 vUV;
@@ -53,7 +53,10 @@ void main() {
         oColor = vec4(uSwap == 1 ? c.bgr : c, 1.0);
     }
     else if (uMode == 1) oColor = uColor;
-    else if (uMode == 3) oColor = texture(uTex, vec3(vUV, 0.0)) * uColor;
+    else if (uMode == 3) {
+        vec4 c = texture(uTex, vec3(vUV, 0.0));
+        oColor = (uSwap == 1 ? c.bgra : c) * uColor;
+    }
     else oColor = vec4(uColor.rgb, uColor.a * texture(uFont, vUV).r);
 }
 )";
@@ -203,6 +206,8 @@ void GlPresenter::shutdown() {
     if (hd_font_tex_) glDeleteTextures(1, &hd_font_tex_);
     hd_font_tex_ = 0;
     if (label_tex_) glDeleteTextures(1, &label_tex_);
+    for (int i = 0; i < kImageSlots; i++)
+        if (image_tex_[i]) glDeleteTextures(1, &image_tex_[i]), image_tex_[i] = 0, image_w_[i] = image_h_[i] = 0;
     label_tex_ = 0;
     label_glyphs_.clear();
     hd_atlas_px_ = 0.0f;
@@ -340,6 +345,38 @@ bool GlPresenter::layer(const ntr::Frame& frame, int index, const Rect& where, b
     glUniform4f(u_color_, 1.0f, 1.0f, 1.0f, std::clamp(alpha, 0.0f, 1.0f));
     quad(where, a + (b - a) * u0, v0, a + (b - a) * u1, v1);
     return true;
+}
+
+void GlPresenter::image(int slot, const uint32_t* argb, int w, int h, const Rect& where, bool smooth, float alpha,
+                        float u0, float v0, float u1, float v1) {
+    if (slot < 0 || slot >= kImageSlots || w <= 0 || h <= 0) return;
+    if (!argb && (!image_tex_[slot] || image_w_[slot] != w || image_h_[slot] != h)) return;
+    glActiveTexture(GL_TEXTURE0);
+    if (!image_tex_[slot]) {
+        glGenTextures(1, &image_tex_[slot]);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, image_tex_[slot]);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    glBindTexture(GL_TEXTURE_2D_ARRAY, image_tex_[slot]);
+    // (0xAARRGGBB words are B, G, R, A bytes: BGRA, or on ES uploaded as RGBA and swapped back by the shader)
+    if (!argb) {
+        // (drawn again as uploaded before)
+    } else if (image_w_[slot] != w || image_h_[slot] != h) {
+        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, w, h, 1, 0, kEs ? GL_RGBA : GL_BGRA, GL_UNSIGNED_BYTE, argb);
+        image_w_[slot] = w, image_h_[slot] = h;
+    } else {
+        glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, 0, w, h, 1, kEs ? GL_RGBA : GL_BGRA, GL_UNSIGNED_BYTE, argb);
+    }
+    const int f = smooth ? GL_LINEAR : GL_NEAREST;
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, f);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, f);
+    glUniform1i(u_mode_, 3);
+    glUniform1f(u_layer_, 0.0f);
+    glUniform1i(u_swap_, kEs ? 1 : 0);
+    glUniform4f(u_color_, 1.0f, 1.0f, 1.0f, std::clamp(alpha, 0.0f, 1.0f));
+    quad(where, u0, v0, u1, v1);
+    glUniform1i(u_swap_, 0);
 }
 
 void GlPresenter::reset_hd_atlas(float px_height) {
@@ -850,6 +887,7 @@ bool GlPresenter::recover(std::string& error) {
     program_ = vao_ = vbo_ = soft_tex_ = font_tex_ = hd_font_tex_ = read_fbo_ = thumb_tex_ = 0;
     held_tex_[0] = held_tex_[1] = held_fbo_ = 0;
     label_tex_ = 0;
+    for (int i = 0; i < kImageSlots; i++) image_tex_[i] = 0, image_w_[i] = image_h_[i] = 0;
     label_glyphs_.clear();
     label_pen_x_ = label_pen_y_ = 1, label_row_h_ = 0;
     held_w_ = held_h_ = 0;

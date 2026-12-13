@@ -239,8 +239,40 @@ static void test_hints() {
     CHECK(std::string_view(single_scene_name(SingleScene::Peek)) == "map peek");
 }
 
+static void test_boards() {
+    SingleFrame f;
+    f.playing = 1, f.wide_layer = 0, f.board = true;
+    CHECK(single_scene(f) == SingleScene::Board);
+    f.playing = 0;
+    CHECK(single_scene(f) == SingleScene::Panels);  // (not in play: not a menu board)
+    f.file_select = true;
+    CHECK(single_scene(f) == SingleScene::FileSelect);
+    const float W = 1920, H = 1080;
+    // The board: 544 x 224 DS pixels at least; the panels in the middle of each half, the same height.
+    SingleViews s = compute_single_views(W, H, SingleScene::Board, k169, 0);
+    const float sc = std::min(W / 544.0f, H / 224.0f);
+    CHECK(s.custom && close_to(s.board_scale, sc) && s.board_w >= 544 && s.board_h >= 224);
+    CHECK(close_to(s.views.top.w, 256 * sc) && close_to(s.views.top.y, s.views.bottom.y) && s.views.top.x < s.views.bottom.x);
+    CHECK(close_to(s.views.top.x + s.views.top.w / 2, s.board_w * 0.25f * sc, 1.0f) && inside(s.views.bottom, W, H));
+    // The file select: the list at the right in a wide window, at 80% of the height; else at the bottom.
+    s = compute_single_views(W, H, SingleScene::FileSelect, k169, 1);
+    CHECK(s.custom && s.side && close_to(s.views.bottom.h, H * 0.80f) && close_to(s.views.bottom.x + s.views.bottom.w, W - H * 0.04f) && !s.views.top_shown);
+    CHECK(s.views.top.x + s.views.top.w < s.views.bottom.x);
+    s = compute_single_views(1200, 1000, SingleScene::FileSelect, 0, 1);
+    CHECK(!s.side && close_to(s.views.bottom.h, 660) && s.views.top.y + s.views.top.h < s.views.bottom.y);
+    // A corner button drawn elsewhere: a press on it is on its place on the touch screen.
+    MovedPieces m;
+    m.add(220, 160, 256, 192, {1800, 960, 72, 64});
+    int x = 0, y = 0;
+    CHECK(m.to_ds(1800, 960, x, y) && x == 220 && y == 160);
+    CHECK(m.to_ds(1871, 1023, x, y) && x == 255 && y == 191);
+    CHECK(!m.to_ds(10, 10, x, y));
+    CHECK(std::string_view(single_scene_name(SingleScene::Board)) == "menu board");
+}
+
 int main() {
     test_title();
+    test_boards();
     test_hints();
     test_message_place();
     test_scenes();

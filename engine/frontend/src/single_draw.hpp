@@ -124,4 +124,202 @@ inline void draw_mini_hints(GlPresenter& gl, const SingleViews& s, bool mini_on,
     hits.add(r.hide, HintAction::Hide);
 }
 
+// The menu board and the file select (his single.c: the two-screen menu and file select scenes; rewritten). The game
+// thread asks for their layer renders, judges the pictures the frame brought, keeps them, and draws the scene.
+class SingleBoards {
+public:
+    // `menu_possible`: in play, engine A on the top screen, not two-screen 3D. `fs_possible`: the file select's mode.
+    // `ph`: Phantom Hourglass (its file select board is the touch screen's BG2; Spirit Tracks' its BG3).
+    void want(LayerWants& wants, const Frame& f, bool menu_possible, bool fs_possible, bool ph) {
+        menu_ok_ = fs_ok_ = false;
+        ph_ = ph;
+        if (menu_possible) {
+            a2d_ = LayerJob{0, LayerJob::BG1 | LayerJob::BG2 | LayerJob::BG3 | LayerJob::OBJ, false, false, true};
+            menu_ok_ = true;
+            for (int k = 0; k < 2; k++) {
+                const int e = engine_of_screen(k, f.wide_layer), bg = backdrop_bg(f, e);
+                if (bg < 0) {
+                    menu_ok_ = false;
+                    break;
+                }
+                uint8_t content = uint8_t(LayerJob::ALL & ~(1 << bg));
+                if (engine_has_3d(f, e)) content = uint8_t(content & ~LayerJob::BG0);
+                mb_[k] = LayerJob{e, uint8_t(1 << bg), false, false, true};
+                mc_[k] = LayerJob{e, content, false, false, true};
+            }
+            mobj_ = LayerJob{engine_of_screen(1, f.wide_layer), LayerJob::OBJ, false, false, true};
+            if (menu_ok_)
+                for (const LayerJob& j : {a2d_, mb_[0], mb_[1], mc_[0], mc_[1], mobj_}) wants.add(j);
+        }
+        if (fs_possible) {
+            const int te = engine_of_screen(1, f.wide_layer), oe = engine_of_screen(0, f.wide_layer);
+            const int board = ph ? LayerJob::BG2 : LayerJob::BG3;
+            fsbg_ = LayerJob{te, uint8_t(board), false, false, true};
+            fstop_ = LayerJob{oe, LayerJob::BG0 | LayerJob::BG1 | LayerJob::BG3 | LayerJob::OBJ, false, false, true};
+            fstouch_ = LayerJob{te, uint8_t(LayerJob::ALL & ~board & ~(ph ? 0 : LayerJob::BG2)), false, false, false};
+            fs_ok_ = true;
+            for (const LayerJob& j : {fsbg_, fstop_, fstouch_}) wants.add(j);
+        }
+    }
+
+    // Once a game frame: whether the pictures this frame brought are a menu board / the file select (his tests).
+    void judge(const Frame& f, bool count_game_frame) {
+        if (!count_game_frame) return;
+        if (!menu_ok_) {
+            board_seen_.reset();
+        } else {
+            int w[6] = {};
+            const uint32_t* px[6];
+            const LayerJob jobs[6] = {a2d_, mb_[0], mb_[1], mc_[0], mc_[1], mobj_};
+            bool all = true;
+            for (int i = 0; i < 6; i++) all = (px[i] = find_layer_pixels(f, jobs[i], &w[i])) != nullptr && all;
+            if (!all) {
+                board_seen_.skip();
+            } else {
+                const bool seen = coverage_pct(px[0], w[0], 2) > 70 && coverage_pct(px[1], w[1], 4) >= 95 &&
+                                  coverage_pct(px[2], w[2], 4) >= 95;
+                board_seen_.frame(seen);
+                if (seen) {
+                    copy_ds256(px[1], w[1], mb_px_[0]), copy_ds256(px[2], w[2], mb_px_[1]);
+                    copy_ds256(px[3], w[3], mc_px_[0]), copy_ds256(px[4], w[4], mc_px_[1]);
+                    copy_ds256(px[5], w[5], obj_px_);
+                    board_dirty_ = true;
+                }
+            }
+        }
+        if (!fs_ok_) {
+            fs_seen_.reset();
+        } else {
+            int bw = 0, tw = 0;
+            const uint32_t* bg = find_layer_pixels(f, fsbg_, &bw);
+            const uint32_t* top = find_layer_pixels(f, fstop_, &tw);
+            if (!bg) {
+                fs_seen_.skip();
+            } else {
+                fs_seen_.frame(coverage_pct(bg, bw, 4, true, true) >= 94);  // (his: 15/16 of it opaque)
+            }
+            if (top) logo_ok_ = content_box(top, tw, &logo_[0], &logo_[1], &logo_[2], &logo_[3]);
+        }
+    }
+
+    bool board() const { return board_seen_.on(3) && !mb_px_[0].empty(); }
+    bool file_select() const { return fs_seen_.on(3); }
+
+    // Draws the scene's pictures (Board, FileSelect) under the screens' HD text, which the frontend draws at
+    // s.views.top / .bottom as usual. The menu board's corner buttons go to `moved`.
+    void draw(GlPresenter& gl, const Frame& f, const SingleViews& s, bool smooth, MovedPieces& moved) {
+        moved.clear();
+        if (s.scene == SingleScene::Board) draw_board(gl, s, smooth, moved);
+        else if (s.scene == SingleScene::FileSelect) draw_file_select(gl, f, s, smooth);
+    }
+
+private:
+    void draw_board(GlPresenter& gl, const SingleViews& s, bool smooth, MovedPieces& moved) {
+        const float sc = s.board_scale;
+        if (sc <= 0 || mb_px_[0].empty()) return;
+        const int W = s.board_w, H = s.board_h;
+        const bool rebuild = board_dirty_ || W != built_w_ || H != built_h_;
+        if (rebuild) {
+            build_board(mb_px_[0].data(), 256, mb_px_[1].data(), 256, W, H, board_px_);
+            // The touch screen's corner buttons (Back, Exit) go to the board's corners, out of its panel.
+            panel_ = mc_px_[1];
+            for (int side = 0; side < 2; side++) {
+                corner_[side] = corner_button(obj_px_.data(), 256, side == 1, mask_);
+                if (!corner_[side].ok) continue;
+                const CornerPiece& c = corner_[side];
+                const int w = c.x1 - c.x0, h = 192 - c.y0;
+                button_px_[side].assign(size_t(w) * size_t(h), 0);
+                for (int y = c.y0; y < 192; y++)
+                    for (int x = c.x0; x < c.x1; x++)
+                        if (mask_[size_t(y * 256 + x)]) {
+                            button_px_[side][size_t((y - c.y0) * w + (x - c.x0))] = obj_px_[size_t(y * 256 + x)];
+                            panel_[size_t(y * 256 + x)] = 0;
+                        }
+            }
+            // (Spirit Tracks: what the DS cut at its screens' edges, the page tabs, fades out as if under the board)
+            if (!ph_)
+                for (int y = 0; y < 192; y++)
+                    for (int k = 0; k < 10; k++)
+                        for (int side = 0; side < 2; side++) {
+                            uint32_t& p = panel_[size_t(y * 256 + (side ? 255 - k : k))];
+                            const uint32_t a = p >> 24;
+                            if (a) p = (p & 0xFFFFFFu) | std::max(1u, a * uint32_t(k + 1) / 11u) << 24;
+                        }
+        }
+        gl.image(0, rebuild ? board_px_.data() : nullptr, W, H, {0, 0, float(W) * sc, float(H) * sc}, smooth);
+        gl.image(1, rebuild ? mc_px_[0].data() : nullptr, 256, 192, s.views.top, smooth);
+        gl.image(2, rebuild ? panel_.data() : nullptr, 256, 192, s.views.bottom, smooth);
+        const float m = s.picture.h * 0.035f;
+        for (int side = 0; side < 2; side++) {
+            if (!corner_[side].ok) continue;
+            const CornerPiece& c = corner_[side];
+            const int w = c.x1 - c.x0, h = 192 - c.y0;
+            const Rect r{side ? s.picture.w - m - float(w) * sc : m, s.picture.h - m - float(h) * sc, float(w) * sc,
+                         float(h) * sc};
+            gl.image(3 + side, rebuild ? button_px_[side].data() : nullptr, w, h, r, smooth);
+            moved.add(c.x0, c.y0, c.x1, 192, r);
+        }
+        board_dirty_ = false, built_w_ = W, built_h_ = H;
+    }
+
+    void draw_file_select(GlPresenter& gl, const Frame& f, const SingleViews& s, bool smooth) {
+        const float cw = s.picture.w, ch = s.picture.h;
+        const int bi = find_layer(f, fsbg_);
+        if (bi >= 0 && f.layer[bi].width > 0) {
+            const int bw = f.layer[bi].width;
+            if (ph_) {  // (the wood, scaled to cover the window: a tiled one would repeat its grain)
+                const float bs = std::max(ch / 192.0f, cw / float(bw));
+                gl.layer(f, bi, {(cw - float(bw) * bs) * 0.5f, (ch - 192.0f * bs) * 0.5f, float(bw) * bs, 192.0f * bs},
+                         smooth, true);
+            } else {
+                // (Spirit Tracks' triangles repeat within 16 pixels: one period from the middle, tiled across at full
+                // height so the zigzags stay the board's top and bottom edges; its ends darkened as the DS panel's)
+                const float bs = ch / 192.0f, tw = 16.0f * bs;
+                const float u0 = (float(bw) * 0.5f - 8.0f) / float(bw), u1 = (float(bw) * 0.5f + 8.0f) / float(bw);
+                float x = cw * 0.5f - tw * 0.5f;
+                while (x > 0) x -= tw;
+                for (; x < cw; x += tw) gl.layer(f, bi, {x, 0, tw, ch}, smooth, true, u0, 0, u1, 1);
+                const float ew = cw * 0.10f;
+                constexpr int kBands = 16;
+                for (int k = 0; k < kBands; k++) {
+                    const float t = 1.0f - (float(k) + 0.5f) / kBands, a = 0.25f * t * t;
+                    const uint32_t c = (uint32_t(a * 255.0f) << 24) | 0x0E2A10u;
+                    gl.fill({ew * float(k) / kBands, 0, ew / kBands + 0.5f, ch}, c);
+                    gl.fill({cw - ew * float(k + 1) / kBands - 0.5f, 0, ew / kBands + 0.5f, ch}, c);
+                }
+            }
+        }
+        if (const int ti = find_layer(f, fstouch_); ti >= 0) gl.layer(f, ti, s.views.bottom, smooth);
+        // The top screen's picture (Phantom Hourglass's logo, Spirit Tracks' frieze), cut to what it shows, beside or
+        // above the list, no bigger than a little over the list's scale.
+        const int oi = find_layer(f, fstop_);
+        if (oi < 0 || !logo_ok_) return;
+        const int x0 = logo_[0], y0 = logo_[1], w = logo_[2] - logo_[0], h = logo_[3] - logo_[1];
+        if (w <= 0 || h <= 0) return;
+        const Rect& a = s.views.top;
+        const float ts = s.views.bottom.w / 256.0f;
+        const float ls = std::min({a.w / float(w), a.h / float(h), ts * 1.15f});
+        if (ls <= 0) return;
+        const float lx = s.side ? a.x + (a.w - float(w) * ls) * 0.5f : (cw - float(w) * ls) * 0.5f;
+        const float ly = s.side ? (ch - float(h) * ls) * 0.46f : a.y + (a.h - float(h) * ls) * 0.5f;
+        if (!ph_) {  // (the frieze's window: a dark wooden frame with a shadow, like the file panels)
+            const float fr = ls * 4.0f, r = ls * 3.0f;
+            gl.round_box({lx - fr + ls * 3, ly - fr + ls * 4, float(w) * ls + 2 * fr, float(h) * ls + 2 * fr}, r,
+                         0x5A0A1A08u);
+            gl.round_box({lx - fr, ly - fr, float(w) * ls + 2 * fr, float(h) * ls + 2 * fr}, r, 0xFF4A2A12u);
+        }
+        gl.layer(f, oi, {lx, ly, float(w) * ls, float(h) * ls}, smooth, false, float(x0) / 256.0f, float(y0) / 192.0f,
+                 float(x0 + w) / 256.0f, float(y0 + h) / 192.0f);
+    }
+
+    bool ph_ = true, menu_ok_ = false, fs_ok_ = false;
+    LayerJob a2d_, mb_[2], mc_[2], mobj_, fsbg_, fstop_, fstouch_;
+    Recently board_seen_, fs_seen_;
+    std::vector<uint32_t> mb_px_[2], mc_px_[2], obj_px_, board_px_, panel_, button_px_[2];
+    std::vector<uint8_t> mask_;
+    CornerPiece corner_[2];
+    bool board_dirty_ = false, logo_ok_ = false;
+    int built_w_ = 0, built_h_ = 0, logo_[4] = {};
+};
+
 }  // namespace ntr

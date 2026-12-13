@@ -221,10 +221,57 @@ static void test_message_box() {
     CHECK(!f.find(none.data(), 256).ok && !f.find(nullptr, 256).ok);
 }
 
+static void test_board() {
+    // Coverage: every 4th pixel; any alpha, or opaque only; the DS 256 of a wide picture, or the whole of it.
+    std::vector<uint32_t> half(256 * 192, 0);
+    for (int y = 0; y < 192; y++)
+        for (int x = 0; x < 128; x++) half[size_t(y * 256 + x)] = 0x80FFFFFFu;
+    CHECK(coverage_pct(half.data(), 256, 4) == 50 && coverage_pct(half.data(), 256, 4, false, true) == 0);
+    std::vector<uint32_t> wide(342 * 192, 0xFF000000u);
+    CHECK(coverage_pct(wide.data(), 342, 4, true, true) == 100 && coverage_pct(nullptr, 256, 4) == 0);
+    int x0, y0, x1, y1;
+    CHECK(content_box(half.data(), 256, &x0, &y0, &x1, &y1) && x0 == 0 && x1 == 128 && y0 == 0 && y1 == 192);
+    std::vector<uint32_t> none(256 * 192, 0);
+    CHECK(!content_box(none.data(), 256, &x0, &y0, &x1, &y1));
+
+    // The board: the top screen's upper frame, the touch screen's for the rest; the inside mirrored, the edges kept.
+    std::vector<uint32_t> top(256 * 192), bot(256 * 192);
+    for (int y = 0; y < 192; y++)
+        for (int x = 0; x < 256; x++) top[size_t(y * 256 + x)] = 0x00010000u * uint32_t(y) + uint32_t(x), bot[size_t(y * 256 + x)] = 0x00800000u + 0x100u * uint32_t(y) + uint32_t(x);
+    std::vector<uint32_t> b;
+    const int W = 600, H = 300;
+    build_board(top.data(), 256, bot.data(), 256, W, H, b);
+    CHECK(b.size() == size_t(W * H));
+    const auto at = [&](int X, int Y) { return b[size_t(Y * W + X)]; };
+    CHECK(at(0, 0) == (top[0] | 0xFF000000u) && at(10, 35) == (top[35 * 256 + 10] | 0xFF000000u));
+    CHECK(at(10, 36) == (bot[36 * 256 + 10] | 0xFF000000u));                       // (the inside: the touch screen's)
+    CHECK(at(W - 1, H - 1) == (bot[191 * 256 + 255] | 0xFF000000u));              // (its lower-right corner)
+    CHECK(at(24 + 208, 100) == at(24 + 207, 100));                                   // (mirrored at the inside's edge)
+    CHECK(at(24 + 416, 100) == at(24, 100));                                         // (two lengths on: as it began)
+
+    // A corner button: a small piece of sprites joined to a bottom corner; a big one is not.
+    std::vector<uint32_t> obj(256 * 192, 0);
+    for (int y = 160; y < 192; y++)
+        for (int x = 220; x < 256; x++) obj[size_t(y * 256 + x)] = 0xFF00FF00u;
+    for (int y = 20; y < 60; y++)
+        for (int x = 20; x < 60; x++) obj[size_t(y * 256 + x)] = 0xFF0000FFu;  // (elsewhere: not part of it)
+    std::vector<uint8_t> mask;
+    CornerPiece c = corner_button(obj.data(), 256, true, mask);
+    CHECK(c.ok && c.x0 == 220 && c.x1 == 256 && c.y0 == 160 && mask[size_t(170 * 256 + 230)] && !mask[size_t(30 * 256 + 30)]);
+    CHECK(!corner_button(obj.data(), 256, false, mask).ok);  // (nothing in the left corner)
+    for (int y = 100; y < 192; y++)
+        for (int x = 0; x < 120; x++) obj[size_t(y * 256 + x)] = 0xFF00FF00u;
+    CHECK(!corner_button(obj.data(), 256, false, mask).ok);  // (too big: a panel, not a button)
+    std::vector<uint32_t> ds;
+    copy_ds256(wide.data(), 342, ds);
+    CHECK(ds.size() == 256 * 192 && ds[0] == 0xFF000000u);
+}
+
 int main() {
     test_wants();
     test_title();
     test_message_box();
+    test_board();
     test_requester();
     test_find();
     test_registers();
