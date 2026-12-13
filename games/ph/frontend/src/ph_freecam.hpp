@@ -9,8 +9,9 @@
 //
 // The directions on the screen: the game makes them the world's by adding the camera's own angle (+0x226), which its
 // controllers keep from frame to frame, so it is not changed here. The turn is added where that angle is read instead:
-// the stylus's way from Link (0x020B7BA4, an "at" hook: a finger, the mouse, the analog stick with Button actions off)
-// and Button actions (ph_pad_hooks.cpp camera_angle). So up is always away from the camera as the player sees it.
+// the stylus's way from Link (0x020B7BA4, an "at" hook: a finger, the mouse, the analog stick with Button actions off),
+// a touch on someone or something (0x0202B8E0, A's tap too) and Button actions (ph_pad_hooks.cpp camera_angle). So up is
+// always away from the camera as the player sees it.
 //
 // Ported from LinkFarore's PH-PC-Recomp (commit 4797c2a): runtime/src/assist.c hle_camera_update, free_cam_frame and
 // camera(). Its addresses are the USA release's (AZEE): the camera manager 0x027E0F64 and the touch-screen mode

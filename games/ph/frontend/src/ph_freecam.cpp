@@ -44,12 +44,18 @@ extern "C" void ph_camera_update(NtrCpu* c, const uint32_t* args) {
     for (int i = 0; i < 3; i++) ntr_wr32(c, cam + 0x260 + 4 * i, uint32_t(detail::to_q12(np[i])));
 }
 
-// Overlay 0 0x020B7BA4 (AZEE), PlayerControl's touch: ldrsh r5, [r0, #0x26], the camera's angle, which the game adds to
-// the stylus's way from Link on the screen. The free camera's turn goes with it.
-extern "C" int ph_freecam_touch_angle(NtrCpu* c) {
+// ldrsh rN, [r0, #0x26] (r0: the camera + 0x200), the camera's angle: the free camera's turn goes with it.
+static int load_camera_angle(NtrCpu* c, int reg) {
     const float yaw = ph::freecam::applied_yaw();
     if (yaw == 0) return 0;
     const int angle = int(ntr_rd16(c, c->r[0] + 0x26)) + ph::freecam::game_angle(yaw);
-    c->r[5] = uint32_t(int32_t(int16_t(angle & 0xFFFF)));
+    c->r[reg] = uint32_t(int32_t(int16_t(angle & 0xFFFF)));
     return 1;
 }
+
+// Overlay 0 0x020B7BA4 (AZEE), PlayerControl's touch: the game adds the angle to the stylus's way from Link on the screen.
+extern "C" int ph_freecam_touch_angle(NtrCpu* c) { return load_camera_angle(c, 5); }
+
+// Main 0x0202B988 and 0x0202B998 (AZEE), a touch on a point of the world (someone to talk to, a thing to lift)? The area
+// it takes is laid out square to the camera: without the turn it shrinks to nothing a quarter turn round.
+extern "C" int ph_freecam_point_angle(NtrCpu* c) { return load_camera_angle(c, 0); }
