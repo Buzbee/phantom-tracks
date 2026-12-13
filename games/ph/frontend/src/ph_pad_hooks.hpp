@@ -94,6 +94,8 @@ struct ShopWareSpot {
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
     bool button = false;
     bool raised = false;
+    int item = -1;   // a ware's ShopItem (ActorShopItemBase::mShopItemId); -1 a button
+    int price = -1;  // what it costs, as the game works it out (ActorShopItem::vfunc_c0); -1 not known
 };
 // The wares seen in the last frames (none: not in a shop), and the shopkeeper's state then (ActorItemSellerBase
 // +0x474: 2 while the player chooses; -1 not known).

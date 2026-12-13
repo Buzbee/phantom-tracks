@@ -1755,7 +1755,7 @@ private:
             // A shop's counter (two-screen 3D, its wares seen by the shop hooks, ph_pad_hooks.hpp): the monitor layout
             // (single_draw.hpp, his ledger). Each ware's item: ActorShopItemBase::mShopItemId (+0x158); the wallet:
             // gItemManager (DTCM 0x027E0FB4, both releases) -> mNumRupees (+0x22); a message: gMessageManager +4
-            // (zeldaret-ph). (Not the prices: the game works them out in a call, GetPrice, not a field.)
+            // (zeldaret-ph). Each price: the shop hook asks the ware (ActorShopItem::vfunc_c0, ph_pad_hooks.cpp).
             if (mode == 2 && dual_3d_ && frame.gl_texture) {
                 std::vector<ph::padhooks::ShopWareSpot> spots;
                 int seller = -1;
@@ -1771,7 +1771,7 @@ private:
                             continue;
                         }
                         ntr::ShopRow r;
-                        r.item = int(rt_->peek32(w.actor + 0x158));
+                        r.item = w.item, r.price = w.price;
                         if (w.x1 > w.x0) r.box = {float(w.x0), float(w.y0), float(w.x1), float(w.y1)}, r.tap_x = cx, r.tap_y = cy;
                         r.focus = w.raised || (hl && w.x1 > w.x0 && hb.x0 == r.box.x0 && hb.y0 == r.box.y0);
                         st.picked |= w.raised;
