@@ -34,6 +34,7 @@
 #include "button_map.hpp"
 #include "embedded_toolchain.hpp"
 #include "game_builder.hpp"
+#include "game_id.hpp"
 #include "ntr/game_registry.hpp"
 #include "ntr/rom.hpp"
 #include "pc_launcher.hpp"
@@ -413,7 +414,7 @@ bool build_game_with_progress(ntr::launcher::Window& win, const ntr::launcher::V
         return false;
     }
     if (!exe_id.empty()) {
-        const fs::path id_path = game_dir / "game" / (std::string(g.module_stem) + ".id");
+        const fs::path id_path = ntr::game_id_path(mod_path);
         fs::create_directories(id_path.parent_path(), ec);
         std::ofstream(id_path) << exe_id << '\n';
     }
@@ -857,7 +858,8 @@ int main(int argc, char* argv[]) {
         const fs::path rom = kept_rom(gdir, g);
         const fs::path mod = gdir / "game" / module_filename(g);
         const fs::path exe = find_runtime_exe(g);
-        if (!rom.empty() && fs::exists(mod) && !exe.empty()) {
+        // (a game another version built: the launcher opens instead, and its Play builds it again)
+        if (!rom.empty() && ntr::game_is_current(mod, exe_id) && !exe.empty()) {
             // The player's settings, as Play/Continue passes them.
             const auto merged = ntr::suite_cfg::merged_for_game(data_root / "shared.ini", gdir / "settings.ini");
             std::vector<std::string> args = {u8(rom), "--no-launcher", "--data-dir", u8(gdir), "--module", u8(mod)};
@@ -981,6 +983,7 @@ int main(int argc, char* argv[]) {
             ge.accent = g.accent_rgb;
             ge.installed = !rom.empty();
             ge.can_play = ge.installed && fs::is_regular_file(mod, ec);
+            ge.old_build = ge.can_play && !ntr::game_is_current(mod, exe_id);
             if (std::strcmp(g.id, "ph") == 0) {
                 ge.cover_png = suite::kPhCoverData;
                 ge.cover_png_size = suite::kPhCoverDataSize;
@@ -996,7 +999,7 @@ int main(int argc, char* argv[]) {
             }
             if (ge.can_play) {
                 const uintmax_t msz = fs::file_size(mod, ec) / (1024 * 1024);
-                ge.game_line = "Built (" + std::to_string(msz) + " MB)";
+                ge.game_line = ge.old_build ? "Old build: Play rebuilds it" : "Built (" + std::to_string(msz) + " MB)";
             } else {
                 ge.game_line = ge.installed ? "Ready to build from ROM" : "Not installed";
             }
@@ -1021,7 +1024,7 @@ int main(int argc, char* argv[]) {
         view.game_line = active_ge.game_line;
         view.data_dir = u8(active_dir);
         view.resume_time = active_ge.resume_time;
-        view.can_play = active_ge.can_play;
+        view.can_play = active_ge.can_play, view.old_build = active_ge.old_build;
 
         const auto active_merged = ntr::suite_cfg::merged_for_game(shared_ini_path, active_dir / "settings.ini");
         const auto scoped_cfg = (settings_scope == 0)
@@ -1364,8 +1367,9 @@ int main(int argc, char* argv[]) {
             if (rom.empty()) continue;
             // "Build & Play": a ROM is kept but the game is not built yet (or its module is gone): build it first, as
             // Rebuild does, instead of starting the game without its module (it stops at once: "cannot load the game
-            // module").
-            if (!fs::is_regular_file(mod, ec)) {
+            // module"). A game another version of this program built (an update, a data folder copied in) is built
+            // again too: it has that version's hooks, so fixes in this one would be missing without a word.
+            if (!ntr::game_is_current(mod, exe_id)) {
                 if (!build_game_with_progress(win, view, active_desc, active_dir, rom, mod, exe_id)) continue;
                 toast_msg = std::string(active_desc.title) + " is ready to play";
             }
