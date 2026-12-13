@@ -238,6 +238,12 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
                    "Speak, Read, Lift or Open over what is in front of Link, as A would do it.");
         if (eur_only) r.reason = "USA release only: off on this Europe ROM.";
         out.push_back(std::move(r));
+        r = choice(kRowPromptStyle, "display.prompt_style", "Prompt style",
+                   {"Game bubble", "Smooth bubble", "Dark bubble", "No box"}, s.prompt_style,
+                   "How the action prompt looks: the game's own speech bubble, a smooth one, a dark one, or outlined words alone.");
+        if (eur_only) r.reason = "USA release only: off on this Europe ROM.";
+        else if (!s.action_prompt) r.reason = "Turn the Action prompt on first.";
+        out.push_back(std::move(r));
     }
     r = toggle(kRowMinimap, "display.minimap", "Minimap", s.minimap,
                "The screen not shown, small in a corner. Not with both screens or Single shown. F6 turns it on and off.");
@@ -817,6 +823,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             if (c == 1 && s.europe && s.game == MenuGame::PhantomHourglass) return MenuResult::None;
             s.action_prompt = c == 1;
             break;
+        case kRowPromptStyle: s.prompt_style = std::clamp(c, 0, 3); break;
         case kRowButtonText: s.button_text = c == 1; break;
         case kRowButtonIcons: s.button_icons = c == 1; break;
         case kRowTwoScreen: s.one_camera = c == 1; break;

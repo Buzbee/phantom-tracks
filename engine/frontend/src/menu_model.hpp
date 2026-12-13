@@ -78,6 +78,7 @@ struct MenuState {
     bool free_cam = false;     // the right stick orbits the camera on land
     bool rumble = false;       // the controller rumbles when Link is hurt
     bool action_prompt = false;  // Speak / Read / Lift / Open over what is in front of Link
+    int prompt_style = 0;        // ... its look (prompt::Style, action_prompt.hpp)
     // Both games: the game's stylus instructions name the player's keys and buttons (ph_dialogue.hpp, st_dialogue.hpp).
     // button_text_rules: the game has rules for it (Spirit Tracks: st::dialogue::has_rules()); without, no row.
     bool button_text = false;
@@ -169,7 +170,7 @@ enum MenuRowId {
     kRowDev0, kRowDevLast = kRowDev0 + ntr::dev::kRowCount - 1,
     kRowInfoBuild, kRowInfoRom, kRowInfoFps, kRowInfoButtons, kRowInfoMenu, kRowUnpaced, kRowDevTab,
     kRowSailSpeed, kRowSeaCam, kRowFreeCam, kRowRumble, kRowActionPrompt, kRowButtonText, kRowButtonIcons,
-    kRowZeldaMove, kRowKeyZelda, kRowTwoScreen,
+    kRowZeldaMove, kRowKeyZelda, kRowTwoScreen, kRowPromptStyle,
     kMenuRowCount
 };
 

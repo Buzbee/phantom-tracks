@@ -254,6 +254,7 @@ public class NtrGameActivity extends SDLActivity {
             NativeInput.nativeSetRumble(prefs.getBoolean("rumble", false));
         }
         NativeInput.nativeSetActionPrompt(prefs.getBoolean("action_prompt", false));  // (both games)
+        NativeInput.nativeSetPromptStyle(ScopedPrefs.getPromptStyle(prefs));  // (both games)
         NativeInput.nativeSetButtonText(prefs.getBoolean("button_text", false));  // (both games)
         NativeInput.nativeSetButtonIcons(prefs.getBoolean("button_icons", true));  // (both games)
         NativeInput.nativeSetFixes(Math.max(0, Math.min(3, prefs.getInt("fixes", 0))));

@@ -723,6 +723,9 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
     // (both games: the same rows; Phantom Hourglass's prompt on its USA release only)
     opts.push_back({"Action prompt", {"Off", "On"}, is_on(get("action_prompt", "0")) ? 1 : 0, {}, Kind::Toggle,
                     int(Category::Game), "Speak / Read / Lift / Open above what A acts on", "action_prompt"});
+    opts.push_back({"Prompt style", {"Game bubble", "Smooth bubble", "Dark bubble", "No box"},
+                    std::clamp(std::atoi(get("prompt_style", "0").c_str()), 0, 3), {}, Kind::Stepper, int(Category::Game),
+                    "How the action prompt looks", "prompt_style"});
     opts.push_back({"Button names in text", {"Off", "On"}, is_on(get("button_text", "0")) ? 1 : 0, {}, Kind::Toggle,
                     int(Category::Game), "The game's stylus instructions name your keys and buttons", "button_text"});
     opts.push_back({"Button icons", {"Off", "On"}, is_on(get("button_icons", "1")) ? 1 : 0, {}, Kind::Toggle,
@@ -751,7 +754,7 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
         case Category::Game: {
             std::vector<std::pair<std::string, std::string>> defs = {
                 {"language", "auto"}, {"slot", "1"}, {"join_screens", "0"}, {"auto_duet", "0"}, {"action_prompt", "0"},
-                {"button_text", "0"}, {"button_icons", "1"},
+                {"prompt_style", "0"}, {"button_text", "0"}, {"button_icons", "1"},
             };
             if (game_id.empty() || game_id == "st") defs.push_back({"zelda_move", "0"});
             if (game_id.empty() || game_id == "ph") {

@@ -388,7 +388,8 @@ void carried_rows() {
         CHECK(has_key(m, "ph", k));
         CHECK(!has_key(m, "st", k));
     }
-    for (const char* k : {"controls.button_text", "controls.button_icons", "display.action_prompt", "display.two_screen"})
+    for (const char* k : {"controls.button_text", "controls.button_icons", "display.action_prompt", "display.prompt_style",
+                          "display.two_screen"})
         CHECK(has_key(m, "ph", k) && has_key(m, "st", k));
     for (const char* k : {"zelda.move", "bind.zelda"}) CHECK(has_key(m, "st", k) && !has_key(m, "ph", k));
 
@@ -531,8 +532,12 @@ void carried_rows() {
         d.europe = true;
         const MenuRow* r = find(d, kRowActionPrompt);
         CHECK(r && r->usable() && r->chosen == 0 && r->label == "Action prompt");
+        CHECK(find(d, kRowPromptStyle) && !find(d, kRowPromptStyle)->usable());  // (nothing to style while it is off)
         CHECK(choose_row(kRowActionPrompt, 1, d) == MenuResult::Changed && d.action_prompt);
         CHECK(find(d, kRowActionPrompt)->chosen == 1);
+        CHECK(find(d, kRowPromptStyle)->usable() && find(d, kRowPromptStyle)->chosen == 0);
+        CHECK(choose_row(kRowPromptStyle, 3, d) == MenuResult::Changed && d.prompt_style == 3);
+        CHECK(find(d, kRowPromptStyle)->chosen == 3 && find(d, kRowPromptStyle)->choices.back() == "No box");
     }
 
     // Phantom Zelda (st_zelda.hpp): in Game beside the flute; the USA release's only (zelda_ok).

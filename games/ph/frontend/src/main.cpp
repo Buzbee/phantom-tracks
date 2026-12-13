@@ -389,6 +389,7 @@ struct Settings {
     bool free_cam = false;        // PH enhancement: free land camera
     bool rumble = false;          // PH enhancement: controller rumble
     bool action_prompt = false;   // PH enhancement: action prompt HUD
+    int prompt_style = 0;  // ... its look (prompt::Style, action_prompt.hpp)
     bool button_text = false;     // the game's text names the bound keys or buttons (ph_dialogue.hpp)
     bool button_icons = true;  // the buttons and keys shown as icons, not their names (button_icons.hpp)
     bool subtitles = false; // mirror top screen dialogue text as a styled balloon on touch screen
@@ -464,6 +465,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "free_cam") s.free_cam = v == "1";
         else if (k == "rumble") s.rumble = v == "1";
         else if (k == "action_prompt") s.action_prompt = v == "1";
+        else if (k == "prompt_style") s.prompt_style = std::clamp(std::atoi(v.c_str()), 0, ntr::prompt::kStyles - 1);
         else if (k == "button_text") s.button_text = v == "1";
         else if (k == "button_icons") s.button_icons = v != "0";
         else if (k == "perf_log") s.perf_log = v == "1";
@@ -532,6 +534,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "free_cam=" << (s.free_cam ? 1 : 0) << "\n";
     f << "rumble=" << (s.rumble ? 1 : 0) << "\n";
     f << "action_prompt=" << (s.action_prompt ? 1 : 0) << "\n";
+    f << "prompt_style=" << s.prompt_style << "\n";
     f << "button_text=" << (s.button_text ? 1 : 0) << "\n";
     f << "button_icons=" << (s.button_icons ? 1 : 0) << "\n";
     f << "perf_log=" << (s.perf_log ? 1 : 0) << "\n";
@@ -703,6 +706,7 @@ struct Shared {
     std::atomic<int> sail_speed{0};               // Settings::sail_speed (ph_assist.hpp)
     std::atomic<bool> free_cam{false};            // Settings::free_cam (ph_freecam.hpp)
     std::atomic<bool> action_prompt{false};       // Settings::action_prompt (ph_prompt.hpp)
+    std::atomic<int> prompt_style{0};         // Settings::prompt_style
     std::atomic<uint64_t> rumble{0};  // a pulse for the controllers: lo | hi << 16 | ms << 32 (ph_assist.hpp)
     std::atomic<uint32_t> boat_buttons{0};        // the ship's actions held (VehicleButton bits; the main loop, by boat_map)
     // Button actions' pointer is up (ph_actions.hpp): with the top screen alone shown, the touch screen is shown
@@ -2037,7 +2041,7 @@ private:
                 ntr::prompt::draw_label(*gl_, v.bottom, bot_extra, ui, prompt_.x, prompt_.y,
                                         ntr::prompt::label_key(s_.pad_play.load(), hint_keys.act, single),
                                         ph::prompt::verb_name(prompt_.verb),
-                                        s_.menu_pictures.bubble, prompt_bubble_);
+                                        s_.prompt_style.load(), s_.menu_pictures.bubble, prompt_bubble_);
             // The drawing panel (the Mercay number sign's; touch-screen mode 54) with the controller's pointer up:
             // what its buttons do, along the top of the touch screen.
             if (draw_panel_ && s_.pointer_shown.load()) {
@@ -2278,6 +2282,7 @@ private:
             ms.free_cam = view.free_cam;
             ms.rumble = view.rumble;
             ms.action_prompt = view.action_prompt;
+            ms.prompt_style = view.prompt_style;
             ms.button_text = view.button_text;
             ms.button_icons = view.button_icons;
             ms.compute = view.compute;
@@ -3947,6 +3952,7 @@ int main(int argc, char** argv) {
         ms.free_cam = settings.free_cam;
         ms.rumble = settings.rumble;
         ms.action_prompt = settings.action_prompt;
+        ms.prompt_style = settings.prompt_style;
         ms.button_text = settings.button_text;
         ms.button_icons = settings.button_icons;
         ms.compute = settings.compute;
@@ -4045,6 +4051,7 @@ int main(int argc, char** argv) {
         settings.free_cam = ms.free_cam;
         settings.rumble = ms.rumble;
         settings.action_prompt = ms.action_prompt;
+        settings.prompt_style = ms.prompt_style;
         settings.button_text = ms.button_text;
         settings.button_icons = ms.button_icons;
         settings.compute = ms.compute;
@@ -4722,6 +4729,7 @@ int main(int argc, char** argv) {
         shared.sail_speed = settings.sail_speed;
         shared.free_cam = settings.free_cam;
         shared.action_prompt = settings.action_prompt;
+        shared.prompt_style = settings.prompt_style;
         // The Rumble setting: the game thread's pulse, on every controller (PC and Android alike, through SDL).
         if (const uint64_t r = shared.rumble.exchange(0); r && settings.rumble)
             for (SDL_Gamepad* p : pads) SDL_RumbleGamepad(p, uint16_t(r), uint16_t(r >> 16), uint32_t(r >> 32));
@@ -4981,6 +4989,8 @@ int main(int argc, char** argv) {
             settings.rumble = want != 0, changed = true;
         if (const int want = ntr::pad::action_prompt.exchange(-1); want >= 0 && (want != 0) != settings.action_prompt)
             settings.action_prompt = want != 0, changed = true;
+        if (const int want = ntr::pad::prompt_style.exchange(-1); want >= 0 && want != settings.prompt_style)
+            settings.prompt_style = want, changed = true;
         if (const int want = ntr::pad::button_text.exchange(-1); want >= 0 && (want != 0) != settings.button_text)
             settings.button_text = want != 0, changed = true;
         if (const int want = ntr::pad::button_icons.exchange(-1); want >= 0 && (want != 0) != settings.button_icons)

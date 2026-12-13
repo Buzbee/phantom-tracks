@@ -157,6 +157,9 @@ final class MenuRows {
                 "While the top screen is hidden, its dialogue is shown on the touch screen as subtitles.");
         add("display.action_prompt", DISPLAY, MAIN, "", "Action prompt", TOGGLE,
                 "Speak, Read, Lift or Open over what is in front of Link, as A would do it.", false, BOTH_GAMES, "");
+        add("display.prompt_style", DISPLAY, MAIN, "", "Prompt style", CHOICE,
+                "How the action prompt looks: the game's own speech bubble, a smooth one, a dark one, or outlined "
+                        + "words alone.", false, BOTH_GAMES, "");
         add("display.minimap", DISPLAY, "MINIMAP", "Minimap", TOGGLE,
                 "The screen not shown, small in a corner; tap it to swap the screens. Move it with Move and resize "
                         + "controls (Controls, Touch controls).");

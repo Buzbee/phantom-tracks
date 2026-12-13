@@ -361,6 +361,7 @@ struct Settings {
     bool button_text = false;  // the game's text names the bound keys or buttons (st_dialogue.hpp; shown once it has rules)
     bool button_icons = true;  // the buttons and keys shown as icons, not their names (button_icons.hpp)
     bool action_prompt = false;  // "Speak", "Read", ... above what Link would act on (st_prompt.hpp)
+    int prompt_style = 0;  // ... its look (prompt::Style, action_prompt.hpp)
     int pad_mode = 0;      // the Controls: 0 Auto, 1 Controller, 2 Touch (menu.hpp)
     int pointer_speed = 1;  // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
     bool choice_select = true;  // a conversation's choices with the D-pad / stick and A (choice_select.hpp)
@@ -434,6 +435,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "button_text") s.button_text = v == "1";
         else if (k == "button_icons") s.button_icons = v != "0";
         else if (k == "action_prompt") s.action_prompt = v == "1";
+        else if (k == "prompt_style") s.prompt_style = std::clamp(std::atoi(v.c_str()), 0, ntr::prompt::kStyles - 1);
         else if (k == "pad_play") s.pad_play = v == "1";
         else if (k == "train_controls") s.train = (s.train & ~1) | (v == "1" ? 1 : 0);
         else if (k == "auto_duet") s.auto_duet = v == "1";
@@ -507,6 +509,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "button_text=" << (s.button_text ? 1 : 0) << "\n";
     f << "button_icons=" << (s.button_icons ? 1 : 0) << "\n";
     f << "action_prompt=" << (s.action_prompt ? 1 : 0) << "\n";
+    f << "prompt_style=" << s.prompt_style << "\n";
     f << "pad_play=" << (s.pad_play ? 1 : 0) << "\n";
     f << "train_controls=" << (s.train & 1) << "\n";
     f << "auto_duet=" << (s.auto_duet ? 1 : 0) << "\n";
@@ -689,6 +692,7 @@ struct Shared {
     // instead meanwhile (the pointer is there), and the top one again after - one screen, a controller, the whole game.
     std::atomic<bool> pointer_shown{false};
     std::atomic<bool> action_prompt{false};  // Settings::action_prompt (st_prompt.hpp)
+    std::atomic<int> prompt_style{0};         // Settings::prompt_style
     // The item-aware aiming (item_aim.hpp) is on: the mouse aims and its buttons are the item's (not the stylus; a
     // finger still is). Where it is over the touch screen (DS pixels x16, widescreen margins included) and its buttons.
     std::atomic<bool> aim_active{false};
@@ -1577,7 +1581,7 @@ private:
                 ntr::prompt::draw_label(*gl_, bottom, extra, std::max(1.0f, SDL_GetWindowDisplayScale(window_)), p.x,
                                         p.y, ntr::prompt::label_key(s_.pad_play.load(), keys.act),
                                         ntr::prompt::verb_name(p.verb),
-                                        s_.menu_pictures.bubble, prompt_bubble_);
+                                        s_.prompt_style.load(), s_.menu_pictures.bubble, prompt_bubble_);
             return;
         }
         ntr::draw_reticle(*gl_, bottom, extra, pointer_.x(), pointer_.y());
@@ -2164,6 +2168,7 @@ private:
             ms.button_icons = view.button_icons;
             ms.button_text_rules = st::dialogue::has_rules();  // (no rules yet: no row; st_dialogue_rules.cpp)
             ms.action_prompt = view.action_prompt;
+            ms.prompt_style = view.prompt_style;
             ms.zelda_move = view.zelda_move, ms.zelda_ok = s_.zelda_ok.load();
             ms.minimap = view.minimap;
             ms.one_camera = view.one_camera;
@@ -3784,6 +3789,7 @@ int main(int argc, char** argv) {
         ms.button_icons = settings.button_icons;
         ms.button_text_rules = st::dialogue::has_rules();  // (no rules yet: no row; st_dialogue_rules.cpp)
         ms.action_prompt = settings.action_prompt;
+        ms.prompt_style = settings.prompt_style;
         ms.minimap = settings.minimap;
         ms.one_camera = settings.one_camera;
         ms.buttons = settings.buttons;
@@ -3897,6 +3903,7 @@ int main(int argc, char** argv) {
         settings.button_text = ms.button_text;
         settings.button_icons = ms.button_icons;
         settings.action_prompt = ms.action_prompt;
+        settings.prompt_style = ms.prompt_style;
         if (r == ntr::MenuResult::PulseLid) {  // "Close and open": back to the game, the DS shut for a moment
             menu.open = false;
             ntr::pulse_lid_close();
@@ -4489,6 +4496,7 @@ int main(int argc, char** argv) {
         shared.pad_play = settings.pad_play && !rom_patched && !menu_open;
         shared.train = settings.train;
         shared.action_prompt = settings.action_prompt;
+        shared.prompt_style = settings.prompt_style;
         {  // "Button names in text": the controls the game's text names (st_dialogue.hpp)
             st::dialogue::set_enabled(settings.button_text && !rom_patched);
             TextControls tc = text_controls(settings.buttons, settings.pad_play && !rom_patched, settings.stick,
@@ -4649,6 +4657,8 @@ int main(int argc, char** argv) {
             settings.button_icons = want != 0, changed = true;
         if (const int want = ntr::pad::action_prompt.exchange(-1); want >= 0 && (want != 0) != settings.action_prompt)
             settings.action_prompt = want != 0, changed = true;
+        if (const int want = ntr::pad::prompt_style.exchange(-1); want >= 0 && want != settings.prompt_style)
+            settings.prompt_style = want, changed = true;
         if (const int want = ntr::pad::train_opts.exchange(-1); want >= 0) settings.train = want & 7, changed = true;
         if (const int want = ntr::pad::pad_mode.exchange(-1); want >= 0) settings.pad_mode = want, changed = true;
         if (const int want = ntr::pad::aim_mode.exchange(-1); want >= 0 && want <= 1) settings.aim_mode = want, changed = true;

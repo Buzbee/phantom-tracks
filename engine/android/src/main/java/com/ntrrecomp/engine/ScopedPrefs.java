@@ -17,8 +17,13 @@ final class ScopedPrefs {
     static final String[] TEX_FILTER_ARGS = {"off", "smooth", "xbr2", "xbr3", "xbr4", "hq2", "hq3", "hq4"};
     static final String[] FRAME_RATE_NAMES = {"Off", "60", "120", "144", "165", "240"};
     static final String[] FRAME_RATE_ARGS = {"off", "60", "120", "144", "165", "240"};
+    static final String[] PROMPT_STYLE_NAMES = {"Game bubble", "Smooth bubble", "Dark bubble", "No box"};
 
     private ScopedPrefs() {}
+
+    static int getPromptStyle(SharedPreferences p) {
+        return Math.max(0, Math.min(PROMPT_STYLE_NAMES.length - 1, p.getInt("prompt_style", 0)));
+    }
 
     static int getTexFilter(SharedPreferences p) {
         if (p.contains("tex_filter")) return Math.max(0, Math.min(7, p.getInt("tex_filter", 0)));
@@ -183,6 +188,7 @@ final class ScopedPrefs {
                 putBoolean(ctx, registry, 0, "free_cam", false);
                 putBoolean(ctx, registry, 0, "rumble", false);
                 putBoolean(ctx, registry, 0, "action_prompt", false);
+                putInt(ctx, registry, 0, "prompt_style", 0);
                 putBoolean(ctx, registry, 0, "button_text", false);
                 putBoolean(ctx, registry, 0, "button_icons", true);
                 putInt(ctx, registry, 0, "zelda_move", 0);
@@ -192,6 +198,7 @@ final class ScopedPrefs {
                 final SharedPreferences.Editor e = prefsForScope(ctx, registry, scope).edit();
                 e.putString("language", sh.getString("language", "auto"));
                 e.putBoolean("action_prompt", sh.getBoolean("action_prompt", false));  // (both games)
+                e.putInt("prompt_style", getPromptStyle(sh));  // (both games)
                 e.putBoolean("button_text", sh.getBoolean("button_text", false));  // (both games)
                 e.putBoolean("button_icons", sh.getBoolean("button_icons", true));  // (both games)
                 if (games.get(idx).boatControls) {

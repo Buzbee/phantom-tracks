@@ -736,6 +736,14 @@ final class LauncherLook {
                 ScopedPrefs.putBoolean(a, registry, settingsScope, "action_prompt", v);
                 host.onRefresh();
             });
+            final int promptStyle = ScopedPrefs.getPromptStyle(sp), styles = ScopedPrefs.PROMPT_STYLE_NAMES.length;
+            stepperRow(rows, "Prompt style", ScopedPrefs.PROMPT_STYLE_NAMES[promptStyle], accent, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "prompt_style", (promptStyle + styles - 1) % styles);
+                host.onRefresh();
+            }, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "prompt_style", (promptStyle + 1) % styles);
+                host.onRefresh();
+            });
             toggleRow(rows, "Button names in text", sp.getBoolean("button_text", false), accent, v -> {
                 ScopedPrefs.putBoolean(a, registry, settingsScope, "button_text", v);
                 host.onRefresh();
