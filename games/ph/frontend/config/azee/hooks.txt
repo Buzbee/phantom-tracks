@@ -1,8 +1,10 @@
 # Recompiler hooks for AZEE (Phantom Hourglass, USA).
-# Format: <module> <address> replace|before|instead|at <c_function>
+# Format: <module> <address> replace|before|instead|after|at <c_function>
 #   replace: the recompiled body is replaced by a call to the C function.
 #   before:  the C function is called on entry, then the recompiled body runs.
 #   instead: the C function (returning int) is called on entry; the recompiled body runs if it returns 0.
+#   after:   the recompiled body runs, then the C function is called with the r0-r3 it was entered with
+#            (void f(NtrCpu* c, const uint32_t* args)).
 #   at:      the C function (returning int) is called before the instruction at <address>; it is skipped if
 #            the function returns nonzero (it did that instruction's work itself).
 # The decomp leaves these NitroSDK functions unnamed; each was matched by its instructions (same code as CFIE's).
@@ -17,6 +19,9 @@ main 0200dc98 replace ntr_nitro_init_context   # OS_InitContext
 main 02005bfc before ph_perspective_aspect      # G3i_PerspectiveW_
 # Widescreen: the camera's view planes, which decide which actors are drawn (frontend/src/ph_hooks.cpp).
 ov000 02087070 before ph_camera_planes          # camera: side planes of the view from its fov and aspect
+# The free camera (frontend/src/ph_freecam.cpp; LinkFarore's PH-PC-Recomp hle.txt): the camera's update has placed it.
+# USA only: the free camera's camera table (0x02056BE4) is not known for the Europe release.
+ov000 02087040 after  ph_camera_update          # camera: update (runs its active controller)
 # Temple of the Ocean King floor checkpoints and the developer warp (frontend/src/ph_temple.cpp, ph_warp.cpp).
 ov000 0208033c instead ph_find_exit             # MapBase::FindExit
 
@@ -54,3 +59,8 @@ ov009 0211b2b0 at      ph_keys_collection_load  # ldrh r0, [r0, #2]     (the pat
 ov009 0211b2b4 at      ph_keys_collection       # tst r0, #4; beq        (the patch: bl, Select + Up held; bne)
 ov014 02144148 at      ph_keys_screens2_load    # ldrh r0, [r0, #2]     (the patch: ldrh r2, [r0])
 ov014 0214414c at      ph_keys_screens2_right   # tst r0, #0x11          (the patch: bl, Select + Right)
+
+# Text that names the player's controls (frontend/src/ph_dialogue.cpp; PH-PC-Recomp's hooks, main:020372ac and main:02037214, recomp/hle.txt): a message file
+# loaded, and every message looked up through its record.
+main 020372ac before  ph_bmg_load              # BMGGroups::func_020372f0 (Load: this, BMGFileIndex, heap)
+main 02037214 before  ph_bmg_entry             # BMGFileInfo::func_02037258 (GetEntryINF1: this, message)

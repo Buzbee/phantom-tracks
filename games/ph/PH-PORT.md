@@ -89,8 +89,8 @@ shares the config with the clean dump (sha1 4c8f52dd...). melonDS's ROM list giv
     full-width bottom menu bar goes left with the Menu button, and a sprite moved last frame that is still in the same
     place with the same tile and palette keeps its move (the Menu button merges with the dialogue box's sprites, too
     big to move). Up to 32 moved boxes per frame for the touch mapping.
-  - 3D texture filtering in both menus (Pixels / Smooth / Sharp / xBR, GPU renderer: VideoSettings::texture_smoothing,
-    the engine's FfccSmoothTex shader patch); --textures. The PC menu puts labels beside the chips when the window is
+  - 3D texture filter in both menus (Off / Smooth / xBR 2x-4x / HQ2x-4x, OpenGL renderer: VideoSettings::tex_filter,
+    the engine's FfccTexFilter texture cache patch and third_party/texfilter, from LinkFarore's PH-PC-Recomp); --textures. The PC menu puts labels beside the chips when the window is
     too short for them stacked.
 
 ## Next

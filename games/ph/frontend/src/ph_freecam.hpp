@@ -1,0 +1,133 @@
+// The free camera (the "Free camera" setting, off by default): on land the right stick turns the camera round the
+// point it looks at (by Link) and moves it between a lower, closer view and a higher, farther one.
+//
+// The camera's update (overlay 0 0x02087040, an "after" hook in hooks.txt) runs its active controller, which places
+// the camera (+0x260), the point it looks at (+0x26C) and its matrix (+0x1C: rows of right, up, back; the fourth row
+// is the position in camera space, -axis . pos). After it, the position is swung round the look-at point and the
+// matrix rebuilt the same way, so the game's own culling and touch mapping follow. The player's angle is kept; out of
+// plain play (the sea, the pause screen, the game's screens) it eases back to the game's own view and in again after.
+//
+// Ported from LinkFarore's PH-PC-Recomp (commit 4797c2a): runtime/src/assist.c hle_camera_update, free_cam_frame and
+// camera(). Its addresses are the USA release's (AZEE): the camera manager 0x027E0F64 and the touch-screen mode
+// 0x027E077C (both in DTCM, the same on Europe). The reference reads the per-mode table at 0x02056BE4, but that is the
+// Europe release's address (the decomp's `data_02056be4`, byte[64]): its relocs.txt has the USA code load the table
+// from 0x02056BA0 (68 places) and never from 0x02056BE4, which on USA is 0x44 past the table's end. So USA uses
+// 0x02056BA0. The free camera stays off on Europe until it is played there (its hook is in azee/hooks.txt only).
+//
+// Pure here: the game's memory through `peek` (tests/test_freecam.cpp); the hook and its state are in ph_freecam.cpp.
+#pragma once
+
+#include <cmath>
+#include <cstdint>
+#include <functional>
+
+namespace ph::freecam {
+
+using Peek = std::function<uint32_t(uint32_t)>;
+
+constexpr uint32_t kCameraManager = 0x027E0F64;  // -> +4 the field's camera, +8 the other one
+constexpr uint32_t kUiMode = 0x027E077C;         // the touch screen's mode: 1 in play
+// Per touch-screen mode, a byte; bit 0: the camera at +8 (decomp `data_02056be4`, byte[64], main RAM, so it moves).
+constexpr uint32_t kCameraTableUsa = 0x02056BA0;     // AZEE
+constexpr uint32_t kCameraTableEurope = 0x02056BE4;  // AZEP (not used yet: the free camera and prompt are USA-only)
+constexpr uint32_t kCameraTable = kCameraTableUsa;
+constexpr uint32_t kGameMode = 0x027E0618;  // 2: in the game
+
+constexpr uint32_t camera_table(bool europe) { return europe ? kCameraTableEurope : kCameraTableUsa; }
+
+// The camera the game projects the field through (0: none), as the reference's camera().
+uint32_t active_camera(const Peek& peek, uint32_t table = kCameraTable);
+
+// A camera swung round its look-at point `l` from `p`: by `yaw` radians and, for `h` -1 (lower, closer) .. 1 (higher,
+// farther), lowered or raised. Fills the new position and the camera's 4x3 matrix (Q12, row-major as the game keeps
+// it at +0x1C). False when it is not a camera looking down at the field (then nothing is changed).
+bool orbit(const float p[3], const float l[3], float yaw, float h, float out_p[3], int32_t out_m[12]);
+
+// The player's angle and the weight it is applied with, stepped once a frame on the game thread.
+class FreeCam {
+public:
+    // `enabled`: the setting (and a release it is known for). `live`: plain play on land, where the camera is the
+    // field's (it eases in; else out). `steer`: Link is the player's (the right stick turns it). `ctrl`: the
+    // camera's controller now (+0x160), noted when steering: another controller (a cutscene's) is left alone.
+    void frame(bool enabled, bool live, bool steer, float stick_x, float stick_y, uint32_t ctrl);
+    float weight() const { return w_; }
+    float yaw() const { return yaw_; }
+    float height() const { return h_; }
+    bool has_ctrl() const { return have_ctrl_; }
+    uint32_t ctrl() const { return ctrl_; }
+    void reset() { *this = FreeCam(); }
+
+private:
+    float yaw_ = 0, h_ = 0, w_ = 0;
+    bool have_ctrl_ = false;
+    uint32_t ctrl_ = 0;
+};
+
+namespace detail {
+inline bool in_ram(uint32_t a) { return a >= 0x02000000u && a < 0x02400000u; }
+inline uint32_t byte_at(const Peek& peek, uint32_t a) { return (peek(a & ~3u) >> (8 * (a & 3))) & 0xFF; }
+inline float q12(uint32_t v) { return float(int32_t(v)) / 4096.0f; }
+inline int32_t to_q12(float v) { return int32_t(std::lround(v * 4096.0f)); }
+}  // namespace detail
+
+inline uint32_t active_camera(const Peek& peek, uint32_t table) {
+    const uint32_t m = peek(kCameraManager);
+    if (!detail::in_ram(m)) return 0;
+    const uint32_t mode = peek(kUiMode);
+    if (mode >= 64) return 0;  // (the table has 64 modes)
+    const uint32_t cam = peek(m + ((detail::byte_at(peek, table + mode) & 1) ? 8 : 4));
+    return detail::in_ram(cam) ? cam : 0;
+}
+
+inline bool orbit(const float p_in[3], const float l[3], float yaw, float h, float out_p[3], int32_t out_m[12]) {
+    float d[3];
+    for (int i = 0; i < 3; i++) d[i] = p_in[i] - l[i];
+    const float n = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    if (n < 0.5f || d[1] <= 0.05f * n) return false;  // (not a camera looking down at the field)
+    constexpr float kDeg = 0.0174533f;
+    const float th0 = std::asin(d[1] / n), psi0 = std::atan2(d[0], d[2]);
+    // lower / closer: about 13 degrees down and to 78% of the distance (the dungeons are built for the DS's angle);
+    // higher / farther: up to 30 degrees more (80 at most) and 130% of it
+    const float lo = std::fmax(th0 - 13 * kDeg, std::fmin(th0, 28 * kDeg));
+    const float hi = std::fmax(th0, std::fmin(80 * kDeg, th0 + 30 * kDeg));
+    const float th = h < 0 ? th0 + h * (th0 - lo) : th0 + h * (hi - th0);
+    const float nn = n * (1.0f + (h < 0 ? 0.22f : 0.3f) * h), psi = psi0 + yaw;
+    const float b[3] = {std::cos(th) * std::sin(psi), std::sin(th), std::cos(th) * std::cos(psi)};  // back
+    float r[3] = {b[2], 0, -b[0]};                                                                 // right = up x back
+    const float rl = std::sqrt(r[0] * r[0] + r[2] * r[2]);
+    if (rl < 1e-4f) return false;
+    r[0] /= rl, r[2] /= rl;
+    const float u[3] = {b[1] * r[2] - b[2] * r[1], b[2] * r[0] - b[0] * r[2], b[0] * r[1] - b[1] * r[0]};  // up
+    for (int i = 0; i < 3; i++) out_p[i] = l[i] + b[i] * nn;
+    const float* ax[3] = {r, u, b};
+    for (int i = 0; i < 3; i++)  // row i: (right[i], up[i], back[i])
+        for (int j = 0; j < 3; j++) out_m[3 * i + j] = detail::to_q12(ax[j][i]);
+    for (int j = 0; j < 3; j++)  // the position in camera space
+        out_m[9 + j] = detail::to_q12(-(ax[j][0] * out_p[0] + ax[j][1] * out_p[1] + ax[j][2] * out_p[2]));
+    return true;
+}
+
+inline void FreeCam::frame(bool enabled, bool live, bool steer, float stick_x, float stick_y, uint32_t ctrl) {
+    if (!enabled) {
+        reset();
+        return;
+    }
+    if (steer) {
+        ctrl_ = ctrl, have_ctrl_ = true;
+        yaw_ -= stick_x * 0.045f;
+        if (yaw_ > 3.14159265f) yaw_ -= 6.2831853f;
+        else if (yaw_ < -3.14159265f) yaw_ += 6.2831853f;
+        h_ += stick_y * 0.025f;
+        h_ = h_ < -1 ? -1 : h_ > 1 ? 1 : h_;
+    }
+    const float want = live ? 1.0f : 0.0f;
+    w_ += (want - w_) * 0.18f;
+}
+
+// The one the hook applies (game thread).
+FreeCam& state();
+// The setting, for the hook (game thread; main.cpp, each frame).
+void set_enabled(bool on);
+bool enabled();
+
+}  // namespace ph::freecam

@@ -85,10 +85,9 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
     const float touch_w = 256.0f + (wide_layer != 0 ? 2.0f * float(wide_extra) : 0.0f);
     switch (scene) {
         case SingleScene::Story:
-            // The picture alone, the touch screen's 256 pixels. (With the story view of the PH-PC-Recomp port on
-            // update/ph-st-port-integration, this scene takes layout.hpp's compute_story_views: the picture with the
-            // narration's band of the top screen under it. Until then no frontend asks for it: SingleFrame::story.)
-            s.views = compute_views(win_w, win_h, Layout::Bottom, false, 0, 1);
+            // layout.hpp's story view: the picture (the touch screen's 256 pixels) with the narration's band of the
+            // top screen under it.
+            s.views = compute_story_views(win_w, win_h);
             s.picture = s.views.bottom;
             break;
         case SingleScene::Field: {

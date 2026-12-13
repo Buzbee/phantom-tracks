@@ -1,0 +1,110 @@
+// Phantom Hourglass's free camera (frontend/src/ph_freecam.hpp): the camera found, the orbit, the easing.
+#include <cmath>
+#include <cstdio>
+#include <map>
+
+#include "ph_freecam.hpp"
+
+static int failures = 0;
+#define CHECK(cond)                                                                       \
+    do {                                                                                  \
+        if (!(cond)) {                                                                    \
+            std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+            failures++;                                                                   \
+        }                                                                                 \
+    } while (0)
+
+using namespace ph::freecam;
+
+static bool near(float a, float b, float eps = 0.01f) { return std::fabs(a - b) <= eps; }
+
+static void test_active_camera() {
+    std::map<uint32_t, uint32_t> w;
+    const Peek peek = [&w](uint32_t a) { auto it = w.find(a & ~3u); return it == w.end() ? 0u : it->second; };
+    CHECK(active_camera(peek) == 0);  // (no manager)
+    w[kCameraManager] = 0x02100000;
+    w[0x02100004] = 0x02200000, w[0x02100008] = 0x02300000;
+    w[kUiMode] = 1;
+    CHECK(active_camera(peek) == 0x02200000);  // (the table's byte for mode 1 is 0: +4)
+    w[(kCameraTable + 1) & ~3u] = 1u << (8 * ((kCameraTable + 1) & 3));
+    CHECK(active_camera(peek) == 0x02300000);  // (bit 0 set: +8)
+    w[kUiMode] = 300;
+    CHECK(active_camera(peek) == 0);
+    w[kUiMode] = 64;  // (past the table's 64 modes)
+    CHECK(active_camera(peek) == 0);
+    // The table per release (the decomp's relocs.txt: USA code loads 0x02056BA0, Europe's 0x02056BE4).
+    CHECK(kCameraTable == 0x02056BA0u);
+    CHECK(camera_table(false) == 0x02056BA0u && camera_table(true) == 0x02056BE4u);
+    w.clear();
+    w[kCameraManager] = 0x02100000;
+    w[0x02100004] = 0x02200000, w[0x02100008] = 0x02300000;
+    w[kUiMode] = 1;
+    w[(kCameraTableEurope + 1) & ~3u] = 1u << (8 * ((kCameraTableEurope + 1) & 3));
+    CHECK(active_camera(peek) == 0x02200000);                     // (USA reads its own table, not Europe's)
+    CHECK(active_camera(peek, camera_table(true)) == 0x02300000);  // (and Europe's when asked)
+}
+
+// The matrix's rows (right, up, back by column) and the position row, back in floats.
+static void axes(const int32_t m[12], float r[3], float u[3], float b[3], float t[3]) {
+    for (int i = 0; i < 3; i++) r[i] = m[3 * i] / 4096.0f, u[i] = m[3 * i + 1] / 4096.0f, b[i] = m[3 * i + 2] / 4096.0f;
+    for (int j = 0; j < 3; j++) t[j] = m[9 + j] / 4096.0f;
+}
+
+static void test_orbit() {
+    // a camera 10 behind (+z) and 10 above the point it looks at: 45 degrees down
+    const float p[3] = {0, 10, 10}, l[3] = {0, 0, 0};
+    float np[3], r[3], u[3], b[3], t[3];
+    int32_t m[12];
+    CHECK(orbit(p, l, 0, 0, np, m));  // no turn: the same place
+    CHECK(near(np[0], 0) && near(np[1], 10) && near(np[2], 10));
+    axes(m, r, u, b, t);
+    CHECK(near(b[0], 0) && near(b[1], 0.7071f) && near(b[2], 0.7071f));  // back: toward the camera
+    CHECK(near(r[0], 1) && near(r[1], 0) && near(r[2], 0));
+    CHECK(near(u[1], 0.7071f) && near(u[2], -0.7071f));
+    CHECK(near(t[0], 0) && near(t[1], 0) && near(t[2], -14.142f, 0.02f));  // -axis . pos
+    // a quarter turn: round to +x, the same distance and height
+    CHECK(orbit(p, l, 1.5707963f, 0, np, m));
+    CHECK(near(np[0], 10) && near(np[1], 10) && near(np[2], 0));
+    // higher / farther: up to 30 degrees more and 130% of the distance (75 degrees, 18.38)
+    CHECK(orbit(p, l, 0, 1, np, m));
+    const float d = std::sqrt(np[0] * np[0] + np[1] * np[1] + np[2] * np[2]);
+    CHECK(near(d, 14.142f * 1.3f, 0.02f));
+    CHECK(near(std::asin(np[1] / d), 75 * 0.0174533f, 0.002f));
+    // lower / closer: 13 degrees down (not below 28) and 78% of it
+    CHECK(orbit(p, l, 0, -1, np, m));
+    const float e = std::sqrt(np[0] * np[0] + np[1] * np[1] + np[2] * np[2]);
+    CHECK(near(e, 14.142f * 0.78f, 0.02f));
+    CHECK(near(std::asin(np[1] / e), 32 * 0.0174533f, 0.002f));
+    // not a camera looking down at the field: left alone
+    const float flat[3] = {0, 0.1f, 10}, close[3] = {0, 0.2f, 0.2f};
+    CHECK(!orbit(flat, l, 0.5f, 0, np, m));
+    CHECK(!orbit(close, l, 0.5f, 0, np, m));
+}
+
+static void test_frame() {
+    FreeCam fc;
+    fc.frame(true, true, true, 1.0f, 0.0f, 7);  // stick right: the camera goes round the other way
+    CHECK(near(fc.yaw(), -0.045f, 1e-4f));
+    CHECK(fc.has_ctrl() && fc.ctrl() == 7);
+    CHECK(near(fc.weight(), 0.18f, 1e-4f));
+    for (int i = 0; i < 60; i++) fc.frame(true, true, false, 1.0f, 1.0f, 9);  // (not steering: the stick is ignored)
+    CHECK(near(fc.yaw(), -0.045f, 1e-4f) && fc.height() == 0 && fc.ctrl() == 7);
+    CHECK(fc.weight() > 0.99f);
+    for (int i = 0; i < 100; i++) fc.frame(true, true, true, 0.0f, 1.0f, 7);
+    CHECK(fc.height() == 1.0f);  // (held at the end)
+    for (int i = 0; i < 200; i++) fc.frame(true, true, true, -1.0f, 0.0f, 7);
+    CHECK(fc.yaw() <= 3.1416f && fc.yaw() >= -3.1416f);  // (kept to one turn)
+    for (int i = 0; i < 60; i++) fc.frame(true, false, false, 0, 0, 0);  // out of play: eases out, the angle kept
+    CHECK(fc.weight() < 0.001f && fc.height() == 1.0f);
+    fc.frame(false, true, true, 1.0f, 1.0f, 7);  // the setting off: all back to the game's view
+    CHECK(fc.weight() == 0 && fc.yaw() == 0 && fc.height() == 0 && !fc.has_ctrl());
+}
+
+int main() {
+    test_active_camera();
+    test_orbit();
+    test_frame();
+    if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
+    else std::printf("freecam: all tests passed\n");
+    return failures ? 1 : 0;
+}

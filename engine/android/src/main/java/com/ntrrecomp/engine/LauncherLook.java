@@ -613,13 +613,20 @@ final class LauncherLook {
                 ScopedPrefs.putInt(a, registry, settingsScope, "scale", sc == 4 ? 2 : 4);
                 host.onRefresh();
             });
-            final int tex = Math.max(0, Math.min(3, sp.getInt("textures", 0)));
-            final String[] texs = {"Pixels", "Smooth", "Sharp", "xBR"};
-            stepperRow(rows, "3D textures (OpenGL)", texs[tex], accent, () -> {
-                ScopedPrefs.putInt(a, registry, settingsScope, "textures", (tex + 3) % 4);
+            final int tex = ScopedPrefs.getTexFilter(sp);
+            final String[] texs = ScopedPrefs.TEX_FILTER_NAMES;
+            // (the OpenGL renderer only: with Compute or Software the row shows Off and no xBR / HQ choices; the
+            // setting is kept for when OpenGL is chosen again)
+            final boolean texOn = ren == 1;
+            stepperRow(rows, "Texture filter", texOn ? texs[tex] : "Off (OpenGL only)", accent, () -> {
+                if (!texOn) return;
+                ScopedPrefs.putInt(a, registry, settingsScope, "tex_filter", (tex + texs.length - 1) % texs.length);
+                ScopedPrefs.remove(a, registry, settingsScope, "textures");
                 host.onRefresh();
             }, () -> {
-                ScopedPrefs.putInt(a, registry, settingsScope, "textures", (tex + 1) % 4);
+                if (!texOn) return;
+                ScopedPrefs.putInt(a, registry, settingsScope, "tex_filter", (tex + 1) % texs.length);
+                ScopedPrefs.remove(a, registry, settingsScope, "textures");
                 host.onRefresh();
             });
             toggleRow(rows, "Smooth picture filter", sp.getBoolean("smooth", false), accent, v -> {
@@ -652,8 +659,15 @@ final class LauncherLook {
                 if (nw != 0) ScopedPrefs.putInt(a, registry, settingsScope, "wide_mode", nw);
                 host.onRefresh();
             });
-            toggleRow(rows, "3D at 60 fps (test)", sp.getBoolean("interpolate", false), accent, v -> {
-                ScopedPrefs.putBoolean(a, registry, settingsScope, "interpolate", v);
+            final int fr = ScopedPrefs.getFrameRate(sp);
+            final String[] frs = ScopedPrefs.FRAME_RATE_NAMES;
+            stepperRow(rows, "3D frame rate", frs[fr], accent, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "frame_rate", (fr + frs.length - 1) % frs.length);
+                ScopedPrefs.remove(a, registry, settingsScope, "interpolate");
+                host.onRefresh();
+            }, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "frame_rate", (fr + 1) % frs.length);
+                ScopedPrefs.remove(a, registry, settingsScope, "interpolate");
                 host.onRefresh();
             });
         } else if (settingsCategory == 2) { // Controls
@@ -693,6 +707,44 @@ final class LauncherLook {
                 ScopedPrefs.putString(a, registry, settingsScope, "language", langValues[(li + 1) % langValues.length]);
                 host.onRefresh();
             });
+            final boolean showPh = !registry.isSuite() ? cfg.boatControls
+                    : (settingsScope == 0 || registry.games().get(
+                            Math.max(0, Math.min(registry.games().size() - 1, settingsScope - 1))).boatControls);
+            if (showPh) {
+                final String[] sailNames = {"Normal", "1.5x", "2x"};
+                final int sailIdx = Math.max(0, Math.min(2, sp.getInt("sail_speed", 0)));
+                stepperRow(rows, "Sailing speed (PH)", sailNames[sailIdx], accent, () -> {
+                    ScopedPrefs.putInt(a, registry, settingsScope, "sail_speed", (sailIdx + 2) % 3);
+                    host.onRefresh();
+                }, () -> {
+                    ScopedPrefs.putInt(a, registry, settingsScope, "sail_speed", (sailIdx + 1) % 3);
+                    host.onRefresh();
+                });
+                final boolean seaInv = sp.getBoolean("sea_cam_invert", false);
+                stepperRow(rows, "Sea camera (PH)", seaInv ? "Inverted" : "Normal", accent, () -> {
+                    ScopedPrefs.putBoolean(a, registry, settingsScope, "sea_cam_invert", !seaInv);
+                    host.onRefresh();
+                }, () -> {
+                    ScopedPrefs.putBoolean(a, registry, settingsScope, "sea_cam_invert", !seaInv);
+                    host.onRefresh();
+                });
+                toggleRow(rows, "Free camera (PH)", sp.getBoolean("free_cam", false), accent, v -> {
+                    ScopedPrefs.putBoolean(a, registry, settingsScope, "free_cam", v);
+                    host.onRefresh();
+                });
+                toggleRow(rows, "Rumble (PH)", sp.getBoolean("rumble", false), accent, v -> {
+                    ScopedPrefs.putBoolean(a, registry, settingsScope, "rumble", v);
+                    host.onRefresh();
+                });
+                toggleRow(rows, "Action prompt (PH)", sp.getBoolean("action_prompt", false), accent, v -> {
+                    ScopedPrefs.putBoolean(a, registry, settingsScope, "action_prompt", v);
+                    host.onRefresh();
+                });
+                toggleRow(rows, "Button names in text (PH)", sp.getBoolean("button_text", false), accent, v -> {
+                    ScopedPrefs.putBoolean(a, registry, settingsScope, "button_text", v);
+                    host.onRefresh();
+                });
+            }
             if (cfg.achievementsHandler != null) {
                 final File achFile = new File(filesDir(), "saves/achievements.txt");
                 actionRow(rows, "Achievements", cfg.achievementsHandler.menuLabel(achFile, false), "View", accent,

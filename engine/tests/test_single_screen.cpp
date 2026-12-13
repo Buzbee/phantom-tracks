@@ -140,10 +140,12 @@ static void test_stitched() {
 }
 
 static void test_story() {
-    // The picture alone, 4:3 (no widescreen sides), no minimap.
+    // layout.hpp's story view (the picture, no widescreen sides, the narration's band under it), no minimap.
     const SingleViews s = compute_single_views(1920, 1080, SingleScene::Story, k169, 1);
-    CHECK(s.views.bottom_shown && !s.views.top_shown && !s.mini_shown);
-    CHECK(close_to(s.views.bottom.w, 1080 * 4 / 3.0f));
+    const Views st = compute_story_views(1920, 1080);
+    CHECK(!s.mini_shown && !s.framed && s.views.bottom_shown == st.bottom_shown && s.views.top_shown == st.top_shown);
+    CHECK(close_to(s.views.bottom.x, st.bottom.x) && close_to(s.views.bottom.w, st.bottom.w));
+    CHECK(close_to(s.views.top.y, st.top.y) && close_to(s.views.top.h, st.top.h));
     CHECK(std::string_view(single_scene_name(SingleScene::Story)) == "story");
 }
 

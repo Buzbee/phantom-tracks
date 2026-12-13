@@ -65,6 +65,7 @@ void Boat::start(ntr::TouchSeq& seq) {
 
 void Boat::step(const ntr::VehicleIntent& in, const Readback& rb, ntr::TouchSeq& seq, ntr::TouchPoint& look) {
     look = {};
+    fired_ = false;
     if (settle_ > 0) settle_--;
     if (fire_wait_ > 0) fire_wait_--;
     const bool readable = rb.valid && rb.lever;
@@ -110,16 +111,16 @@ void Boat::step(const ntr::VehicleIntent& in, const Readback& rb, ntr::TouchSeq&
         if (seq.busy()) seq.release();
         else start(seq);
         seq.tap(int(in.aim_x), int(in.aim_y));
-        fire_wait_ = kFireGap;
+        fire_wait_ = kFireGap, fired_ = true;
     } else if (in.fire && !in.aim_valid && fire_wait_ == 0 && !seq.busy()) {
         start(seq);
         seq.tap(kAheadX, kAheadY);
-        fire_wait_ = kFireGap;
+        fire_wait_ = kFireGap, fired_ = true;
     }
 
     // The view: a touch held at the screen's edge the stick (or the mouse) points to, the stronger way.
     if (!seq.busy()) {
-        const float dx = in.cam_dx, dy = in.cam_dy;
+        const float dx = invert_view_ ? -in.cam_dx : in.cam_dx, dy = in.cam_dy;
         if (std::max(std::fabs(dx), std::fabs(dy)) > 0.5f) {
             const int* p = std::fabs(dx) >= std::fabs(dy) ? (dx < 0 ? kLookLeft : kLookRight)
                                                            : (dy < 0 ? kLookUp : kLookDown);

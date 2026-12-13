@@ -34,6 +34,11 @@ add_executable(test_single_screen ${NTR_ENGINE_DIR}/tests/test_single_screen.cpp
 target_include_directories(test_single_screen PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME single_screen COMMAND test_single_screen)
 
+# The game's text rewritten to name the player's controls (frontend/src/bmg_text.hpp): rules, page CRCs, BMG files.
+add_executable(test_bmg_text ${NTR_ENGINE_DIR}/tests/test_bmg_text.cpp ${NTR_ENGINE_DIR}/frontend/src/bmg_text.cpp)
+target_include_directories(test_bmg_text PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME bmg_text COMMAND test_bmg_text)
+
 # Button actions: the pointer on the game's screens (no game needed).
 add_executable(test_actions test_actions.cpp ${NTR_GAME_DIR}/frontend/src/st_actions.cpp)
 target_include_directories(test_actions PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
@@ -50,6 +55,21 @@ add_test(NAME choice_select COMMAND test_choice_select)
 add_executable(test_shop_select ${NTR_ENGINE_DIR}/tests/test_shop_select.cpp)
 target_include_directories(test_shop_select PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME shop_select COMMAND test_shop_select)
+
+# The touch menus' selector (frontend/src/menu_select.hpp): OAM boxes, panels by their pieces, the input contract.
+add_executable(test_menu_select ${NTR_ENGINE_DIR}/tests/test_menu_select.cpp)
+target_include_directories(test_menu_select PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME menu_select COMMAND test_menu_select)
+
+# Spirit Tracks's menu bars (frontend/src/st_menus.hpp) and selector wiring / dormant safety.
+add_executable(test_menus test_menus.cpp)
+target_include_directories(test_menus PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME menus COMMAND test_menus)
+
+# The developer warp (frontend/src/st_warp.cpp): the scene lookup, the EntranceInfo rewrite, nothing unless armed.
+add_executable(test_warp test_warp.cpp ${NTR_GAME_DIR}/frontend/src/st_warp.cpp ${NTR_GAME_DIR}/frontend/src/st_scenes.cpp)
+target_include_directories(test_warp PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME warp COMMAND test_warp)
 
 # The developer menu both games share (frontend/src/dev_menu.cpp): its rows, the test state library, the debug
 # overlay's layout at every window shape (no SDL needed).
@@ -111,3 +131,14 @@ add_test(NAME stroke COMMAND test_stroke)
 add_executable(test_item_aim ${NTR_ENGINE_DIR}/tests/test_item_aim.cpp ${NTR_ENGINE_DIR}/frontend/src/item_aim.cpp ${NTR_ENGINE_DIR}/frontend/src/stroke.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
 target_include_directories(test_item_aim PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME item_aim COMMAND test_item_aim)
+
+# The 3D texture filters (third_party/texfilter): sizes, the RGB6A5 range, on / off transparency, the soft
+# see-through fallback.
+add_executable(test_texfilter ${NTR_ENGINE_DIR}/tests/test_texfilter.cpp)
+target_link_libraries(test_texfilter PRIVATE ntr_texfilter)
+add_test(NAME texfilter COMMAND test_texfilter)
+
+# Button names in text (frontend/src/st_dialogue_rules.cpp): the rules parse, the INF1 groups' names.
+add_executable(test_st_dialogue test_st_dialogue.cpp ${NTR_GAME_DIR}/frontend/src/st_dialogue_rules.cpp ${NTR_ENGINE_DIR}/frontend/src/bmg_text.cpp)
+target_include_directories(test_st_dialogue PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME st_dialogue COMMAND test_st_dialogue)

@@ -1,5 +1,6 @@
 // Unit tests for frame interpolation's GX stream matching and blending (runtime/src/gx_match.cpp), on synthetic
 // command streams.
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -333,7 +334,218 @@ void test_camera_preserved_when_first_object_culled() {
     CHECK(param(out, 0x1C, 0) == 0x2000);     // object 2 still blended
 }
 
+
+// A textured quad: the camera, the texture (TEXIMAGE_PARAM `teximage`), and one vertex list whose texture coordinates
+// are a 16x16-texel square starting at (s, t) (12.4 fixed point: 16 = one texel).
+std::vector<Entry> textured(uint32_t teximage, int32_t s, int32_t t) {
+    std::vector<Entry> e;
+    const auto add = [&](uint8_t op, uint32_t p) { e.push_back({op, p}); };
+    add(0x10, 2);
+    const uint32_t camera[12] = {0x1000, 0, 0, 0, 0x1000, 0, 0, 0, 0x1000, 0, 0, 0};
+    for (uint32_t p : camera) add(0x17, p);
+    add(0x29, 0x001F00C0);
+    add(0x2A, teximage);
+    add(0x40, 1);
+    const int32_t corners[4][2] = {{0, 0}, {256, 0}, {256, 256}, {0, 256}};
+    for (const auto& c : corners) {
+        add(0x22, (uint32_t(uint16_t(int16_t(t + c[1]))) << 16) | uint16_t(int16_t(s + c[0])));
+        add(0x23, 0x00100010), add(0x23, 0x10);
+    }
+    add(0x41, 0);
+    add(0x50, 0);
+    return e;
+}
+int32_t tex_s(const std::vector<Entry>& e, int n) { return int16_t(param(e, 0x22, n) & 0xFFFF); }
+int32_t tex_t(const std::vector<Entry>& e, int n) { return int16_t(param(e, 0x22, n) >> 16); }
+
+// TEXIMAGE_PARAM sizes: 64x64 texels (8 << 3), repeating in s and t (bits 16, 17) or not.
+constexpr uint32_t kTex64 = (3u << 20) | (3u << 23);
+constexpr uint32_t kTex64Repeat = kTex64 | (1u << 16) | (1u << 17);
+
+// Scrolling water: the texture coordinates slid 4 texels in s and 2 in t (less than half the quad's 16): blended.
+void test_texcoord_slide() {
+    const auto a = textured(kTex64Repeat, 0, 0);
+    const auto b = textured(kTex64Repeat, 64, -32);
+    auto out = b;
+    const auto r = ntr::gx::blend(a, b, out, 1, 2);
+    CHECK(!r.cut);
+    CHECK(r.blended == 4);
+    for (int v = 0; v < 4; v++) {
+        CHECK(tex_s(out, v) == tex_s(b, v) - 32);
+        CHECK(tex_t(out, v) == tex_t(b, v) + 16);
+    }
+    auto quarter = b;
+    ntr::gx::blend(a, b, quarter, 1, 4);
+    CHECK(tex_s(quarter, 0) == 16);  // a quarter of the way from 0 to 64
+}
+
+// An animation swapping pictures in one sheet: the coordinates jumped 32 texels, more than half the quad's span, so
+// they are not blended (slid across the sheet, other pictures would show in between).
+void test_texcoord_jump() {
+    const auto a = textured(kTex64, 0, 0);
+    const auto b = textured(kTex64, 512, 0);
+    auto out = b;
+    const auto r = ntr::gx::blend(a, b, out, 1, 2);
+    CHECK(r.blended == 0);
+    for (int v = 0; v < 4; v++) CHECK(param(out, 0x22, v) == param(b, 0x22, v));
+}
+
+// A repeating texture scrolled past its edge: from s = 62 texels to 0.5 texel (the same as 64.5), 2.5 texels on the
+// short way round, not 61.5 back.
+void test_texcoord_wraps_short_way() {
+    const auto a = textured(kTex64Repeat, 62 * 16, 0);
+    const auto b = textured(kTex64Repeat, 8, 0);
+    auto out = b;
+    const auto r = ntr::gx::blend(a, b, out, 1, 2);
+    CHECK(r.blended == 4);
+    CHECK(tex_s(out, 0) == 8 - 20);  // half of 40 (2.5 texels) back from the new place
+    CHECK(tex_s(out, 1) == 8 + 256 - 20);
+    // Not repeating: the same values are a jump of 61.5 texels, left as they are.
+    const auto c = textured(kTex64, 62 * 16, 0), d = textured(kTex64, 8, 0);
+    auto out2 = d;
+    CHECK(ntr::gx::blend(c, d, out2, 1, 2).blended == 0);
+    CHECK(tex_s(out2, 0) == 8);
+}
+
+// ---- Halfway switching: what is in one scene only ----
+
+int count_op(const std::vector<Entry>& e, uint8_t op) {
+    int n = 0;
+    for (size_t i = 0; i < e.size(); i += ntr::gx::entry_count(e[i].op)) n += e[i].op == op;
+    return n;
+}
+// The polygon attributes in effect at each BEGIN_VTXS (the objects drawn, by their attr).
+std::vector<uint32_t> drawn(const std::vector<Entry>& e) {
+    std::vector<uint32_t> out;
+    uint32_t attr = 0;
+    for (size_t i = 0; i < e.size(); i += ntr::gx::entry_count(e[i].op)) {
+        if (e[i].op == 0x29) attr = e[i].param;
+        if (e[i].op == 0x40) out.push_back(attr);
+    }
+    return out;
+}
+
+// Something appears: before half way its vertices are left out (its matrix commands stay); from half way it is drawn.
+void test_halfway_appearing() {
+    const auto a = scene(0, {{1, 0x1000}});
+    const auto b = scene(0x2000, {{1, 0x3000}, {2, 0x5000}});
+    auto early = b;
+    const auto r = ntr::gx::blend(a, b, early, 1, 4);
+    CHECK(!r.cut);
+    CHECK(r.dropped == 1 && r.restored == 0);
+    CHECK((drawn(early) == std::vector<uint32_t>{1}));
+    CHECK(count_op(early, 0x23) == 1);         // (one vertex: object 1's)
+    CHECK(param(early, 0x1C, 1) == 0x5000);    // object 2's matrix commands kept
+    CHECK(param(early, 0x1C, 0) == 0x1800);    // object 1 still blended, a quarter of the way
+    auto half = b;
+    const auto h = ntr::gx::blend(a, b, half, 1, 2);  // (exactly half way: as before, the 60 fps path)
+    CHECK(h.dropped == 0 && h.restored == 0);
+    CHECK(half.size() == b.size());
+    CHECK((drawn(half) == std::vector<uint32_t>{1, 2}));
+    auto late = b;
+    CHECK(ntr::gx::blend(a, b, late, 3, 4).dropped == 0);
+    CHECK((drawn(late) == std::vector<uint32_t>{1, 2}));
+}
+
+// Something vanishes: before half way it is drawn from the older scene, where it was, under the newer camera.
+void test_halfway_vanishing() {
+    const auto a = scene(0, {{1, 0x1000}, {2, 0x5000}});
+    const auto b = scene(0x2000, {{1, 0x3000}});
+    auto early = b;
+    const auto r = ntr::gx::blend(a, b, early, 1, 4);
+    CHECK(r.restored == 1 && r.dropped == 0);
+    CHECK((drawn(early) == std::vector<uint32_t>{1, 2}));
+    CHECK(param(early, 0x1C, 1) == 0x5000);  // the older scene's own matrix
+    CHECK(param(early, 0x17, 0, 9) == 0x800);  // the camera blended as before
+    CHECK(early.back().op == 0x50);            // drawn before the flush
+    auto late = b;
+    CHECK(ntr::gx::blend(a, b, late, 3, 4).restored == 0);
+    CHECK((drawn(late) == std::vector<uint32_t>{1}));
+}
+
+// A thing whose key changed (an animation swapping its texture or attributes): the older one before half way, the
+// newer one after, never both and never neither.
+void test_halfway_replaced() {
+    const auto a = scene(0, {{1, 0x1000}, {7, 0x5000}});
+    const auto b = scene(0, {{1, 0x1000}, {8, 0x5000}});
+    auto early = b;
+    const auto r = ntr::gx::blend(a, b, early, 1, 4);
+    CHECK(r.restored == 1 && r.dropped == 1);
+    CHECK(r.changed());
+    CHECK((drawn(early) == std::vector<uint32_t>{1, 7}));
+    auto late = b;
+    CHECK(!ntr::gx::blend(a, b, late, 3, 4).changed());
+    CHECK((drawn(late) == std::vector<uint32_t>{1, 8}));
+}
+
+// An older thing that cannot be drawn in the newer stream exactly (here it sets a material, state the next chunk
+// would inherit): its gap is left as it is, so the newer thing is not hidden either (it would blink).
+void test_halfway_unsafe_gap_left() {
+    auto a = scene(0, {{1, 0x1000}, {7, 0x5000}});
+    for (size_t i = 0; i < a.size(); i++)
+        if (a[i].op == 0x29 && a[i].param == 7) {
+            a.insert(a.begin() + ptrdiff_t(i) + 1, Entry{0x30, 0x7FFF7FFF});
+            break;
+        }
+    const auto b = scene(0x2000, {{1, 0x3000}, {8, 0x5000}});
+    auto early = b;
+    const auto r = ntr::gx::blend(a, b, early, 1, 4);
+    CHECK(r.restored == 0 && r.dropped == 0);
+    CHECK(early.size() == b.size());
+    CHECK((drawn(early) == std::vector<uint32_t>{1, 8}));
+    CHECK(param(early, 0x1C, 0) == 0x1800);  // the rest still blended
+}
 }  // namespace
+
+// The game-frame clock (Pacer): the game's scenes arrive every 2 frames, every fifth held 3. Shown 4 times a frame, the
+// scene shown moves at an even pace (no slow motion while a scene is held), never ahead of the newest scene, and
+// about a scene and a half behind it.
+void test_pacer_even_pace() {
+    ntr::gx::Pacer pacer;
+    uint64_t serial = 0, next_at = 10;
+    int held = 0;
+    double last = -1, min_step = 1e9, max_step = 0;
+    bool ahead = false, behind_too_far = false, backwards = false;
+    for (uint64_t f = 10; f < 610; f++) {
+        if (f == next_at) {
+            pacer.arrived(++serial, f);
+            next_at = f + (++held % 5 == 0 ? 3 : 2);
+        }
+        for (int k = 0; k < 4; k++) {
+            const double c = pacer.shown(double(f) + k / 4.0, serial);
+            if (f >= 130) {  // (after it settled: two seconds)
+                ahead |= c > double(serial) + 1e-9;
+                behind_too_far |= c < double(serial) - 2.6;
+                if (last >= 0) {
+                    backwards |= c < last;
+                    min_step = std::min(min_step, c - last), max_step = std::max(max_step, c - last);
+                }
+                last = c;
+            }
+        }
+    }
+    CHECK(!ahead);
+    CHECK(!behind_too_far);
+    CHECK(!backwards);
+    // 5 scenes in 11 frames, 4 pictures a frame: 0.114 of a scene per picture, within a few percent everywhere (timed
+    // by the frame it would be half that while a scene is held).
+    CHECK(min_step > 0.105 && max_step < 0.125);
+    CHECK(pacer.delay() > 1.0 && pacer.delay() <= 2.5);
+}
+
+// Too few scenes, or a pause: the newest scene as it is, until the clock has a steady stream again.
+void test_pacer_restarts() {
+    ntr::gx::Pacer pacer;
+    pacer.arrived(1, 10);
+    pacer.arrived(2, 12);
+    CHECK(pacer.shown(12.5, 2) == 2.0);  // (two scenes: nothing to fit)
+    for (uint64_t s = 3, f = 14; s <= 20; s++, f += 2) pacer.arrived(s, f);
+    CHECK(pacer.shown(48.0, 20) < 20.0);  // (a steady stream: behind the newest)
+    pacer.arrived(21, 200);               // a pause (loading): start again
+    CHECK(pacer.shown(200.5, 21) == 21.0);
+    pacer.reset();
+    CHECK(pacer.shown(201.0, 21) == 21.0);
+}
 
 int main() {
     test_param_counts();
@@ -355,6 +567,15 @@ int main() {
     test_repeated_chunks_frustum_shift();
     test_repeated_view_model_first_culled();
     test_camera_preserved_when_first_object_culled();
+    test_texcoord_slide();
+    test_texcoord_jump();
+    test_texcoord_wraps_short_way();
+    test_halfway_appearing();
+    test_halfway_vanishing();
+    test_halfway_replaced();
+    test_halfway_unsafe_gap_left();
+    test_pacer_even_pace();
+    test_pacer_restarts();
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
         return 1;
