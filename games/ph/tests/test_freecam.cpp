@@ -123,11 +123,27 @@ static void test_directions() {
     }
 }
 
+// A stick that does not rest at 0 leaves the camera alone; past the dead zone it starts slowly, and a full push is full.
+static void test_dead_zone() {
+    FreeCam fc;
+    for (int i = 0; i < 600; i++) fc.frame(true, true, true, 0.14f, -0.15f, 7);  // (ten seconds of a worn stick)
+    CHECK(fc.yaw() == 0 && fc.height() == 0);
+    fc.frame(true, true, true, 0.24f, 0.0f, 7);
+    CHECK(fc.yaw() < 0 && fc.yaw() > -0.045f * 0.05f);
+    float x = -1, y = 0;
+    stick_dead_zone(x, y);
+    CHECK(near(x, -1) && y == 0);
+    x = 0.3f, y = 0.4f;  // (the way it is pushed is kept)
+    stick_dead_zone(x, y);
+    CHECK(near(y / x, 4.0f / 3.0f) && near(std::sqrt(x * x + y * y), (0.5f - kStickDead) / (1 - kStickDead)));
+}
+
 int main() {
     test_active_camera();
     test_orbit();
     test_frame();
     test_directions();
+    test_dead_zone();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     else std::printf("freecam: all tests passed\n");
     return failures ? 1 : 0;

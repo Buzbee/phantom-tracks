@@ -58,6 +58,15 @@ inline void turn_stick(float& x, float& y, float yaw) {
     y = y * c - x * s, x = wx;
 }
 
+// The right stick at rest is seldom quite 0: pushed less than this (of its travel, any way) it does not move the camera,
+// and from there it starts slowly. The reference's dead zone (frontend_sdl.c stick(), 22%).
+constexpr float kStickDead = 0.22f;
+inline void stick_dead_zone(float& x, float& y) {
+    const float m = std::sqrt(x * x + y * y);
+    const float k = m <= kStickDead ? 0.0f : std::fmin(1.0f, (m - kStickDead) / (1.0f - kStickDead)) / m;
+    x *= k, y *= k;
+}
+
 // The player's angle and the weight it is applied with, stepped once a frame on the game thread.
 class FreeCam {
 public:
@@ -129,6 +138,7 @@ inline void FreeCam::frame(bool enabled, bool live, bool steer, float stick_x, f
     }
     if (steer) {
         ctrl_ = ctrl, have_ctrl_ = true;
+        stick_dead_zone(stick_x, stick_y);
         yaw_ -= stick_x * 0.045f;
         if (yaw_ > 3.14159265f) yaw_ -= 6.2831853f;
         else if (yaw_ < -3.14159265f) yaw_ += 6.2831853f;
