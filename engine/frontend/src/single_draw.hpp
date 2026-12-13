@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "choice_select.hpp"
 #include "gl_present.hpp"
 #include "single_layers.hpp"
 #include "single_screen.hpp"
@@ -103,7 +104,7 @@ inline float hint_pill(GlPresenter& gl, float x, float y, float h, const std::st
 // The controls the key hints name (the window's thread works them out, as the title's Start): "" for none (touch:
 // the hint is tapped). `act`: the A button's name with Button actions (the action prompt's "Space Read").
 struct HintKeys {
-    std::string map, hide, act;
+    std::string map, hide, act, back;
     bool operator==(const HintKeys&) const = default;
 };
 
@@ -321,5 +322,121 @@ private:
     bool board_dirty_ = false, logo_ok_ = false;
     int built_w_ = 0, built_h_ = 0, logo_[4] = {};
 };
+
+// ---- The shop monitor (his ledger: place_ledger; PH-PC-Recomp 4797c2a, GPL-2.0-or-later; rewritten). The frontend
+// gives what the game shows (the wares, their places on the touch screen, the wallet); this lays it out and draws it.
+
+// A thing for sale: its item (ShopItem, zeldaret-ph ActorShopItemBase::mShopItemId), its place on the touch screen.
+struct ShopRow {
+    int item = -1;
+    ChoiceBox box;         // on the touch screen (DS pixels): its picture is cut from there
+    int tap_x = 0, tap_y = 0;
+    bool focus = false;    // the controller's selector is on it
+};
+struct ShopState {
+    std::vector<ShopRow> wares;  // left to right on the counter
+    bool picked = false;         // one is held up: Buy, Put back
+    int buy_x = -1, buy_y = 0, back_x = -1, back_y = 0;  // the game's buttons (DS pixels; -1 none)
+    int rupees = -1;             // the wallet (-1 not known)
+    bool talking = false;        // a message is up: a press turns its page
+};
+
+// Draws the monitor. The shopkeeper: the top screen's middle (his crop, 51, 0, 154 x 140), `held_top` / `held_touch`
+// as GlPresenter::screen's `held` (two-screen 3D). `box`: the message box picture (w x h, or none). The presses it
+// takes go to `moved` (each at a point of the touch screen).
+inline void draw_shop(GlPresenter& gl, const Frame& f, const SingleViews& s, const ShopState& st, const HintKeys& keys,
+                      const uint32_t* box, int box_w, int box_h, bool box_new, bool smooth, bool held_top,
+                      bool held_touch, MovedPieces& moved) {
+    moved.clear();
+    const ShopGeo G = shop_geo(s.picture.w, s.picture.h);
+    const float u = G.u;
+    if (u <= 0) return;
+    // The board: a leather rim around parchment.
+    gl.round_box(G.at(70, 54, 1140, 640), 34 * u, 0x6E000000u);
+    gl.round_box(G.at(70, 40, 1140, 640), 30 * u, 0xFF5A3C22u);
+    gl.round_box(G.at(84, 54, 1112, 612), 22 * u, 0xFFF1E3C0u);
+    // The shopkeeper, framed: the picture's middle, as wide as the frame's shape allows.
+    const float lw = 380;
+    gl.round_box(G.at(112, 82, lw, 290), 18 * u, 0xFF8A6A3Au);
+    gl.round_box(G.at(117, 87, lw - 10, 280), 13 * u, 0xFFD9C79Au);
+    {
+        const float cw = 154, chh = 140, fw = lw - 10, fh = 280;
+        float w = cw, h = cw * fh / fw;
+        if (h > chh) h = chh, w = chh * fw / fh;
+        const float x0 = 51 + (cw - w) / 2;
+        gl.screen(f, 0, G.at(117, 87, fw, fh), smooth, false, held_top, 0, h / 192.0f, x0 / 256.0f, (x0 + w) / 256.0f);
+    }
+    // What is said: the game's own message box under the picture, at the frame's width.
+    if (box && box_w > 0) {
+        const float bs = lw * u / float(box_w);
+        gl.image(5, box_new ? box : nullptr, box_w, box_h, {G.ox + 112 * u, G.oy + 390 * u, lw * u, float(box_h) * bs},
+                 true);
+    }
+    // The wallet.
+    if (st.rupees >= 0) {
+        const float rh = 36 * u;
+        gl.round_box(G.at(116, 606 + 4, 18, 28), 6 * u, 0xFF2E9E44u);
+        float x = G.ox + 146 * u;
+        x += gl.label(x, G.oy + 606 * u + rh * 0.18f, rh * 0.62f, std::to_string(st.rupees), 0xFF2E2416u) + 12 * u;
+        gl.label(x, G.oy + 606 * u + rh * 0.30f, rh * 0.40f, "in your wallet", 0xFF7A6648u);
+    }
+    // The wares.
+    const float rx = 520, rw = 1168 - rx, rowh = shop_row_height(int(st.wares.size()));
+    gl.label(G.ox + (rx + 4) * u, G.oy + 76 * u, 24 * u, "Wares", 0xFF5A3C22u);
+    for (size_t i = 0; i < st.wares.size(); i++) {
+        const ShopRow& w = st.wares[i];
+        const float y = 132 + float(i) * rowh, h = rowh - 10;
+        const bool sold = w.item <= 1, focus = w.focus;
+        const float a = sold ? 0.6f : st.picked && !focus ? 0.75f : 1.0f;
+        if (focus) {
+            gl.round_box(G.at(rx - 6, y - 6, rw + 12, h + 12), 20 * u, 0x46FFC23Cu);
+            gl.round_box(G.at(rx, y, rw, h), 16 * u, 0xFFFFC23Cu);
+            gl.round_box(G.at(rx + 4, y + 4, rw - 8, h - 8), 12 * u, 0xFFFFF8E2u);
+        }
+        const float ich = rowh - 22, icw = ich * 1.25f;
+        const uint32_t tile = focus ? 0xFFF3E6C2u : 0xFFE6D5ABu;
+        gl.round_box(G.at(rx + 8, y + 6, icw, ich), 12 * u, (uint32_t(float(tile >> 24) * a) << 24) | (tile & 0xFFFFFFu));
+        // (its picture: where the counter shows it, kept to its shape in the tile)
+        const float bw = w.box.x1 - w.box.x0, bh = w.box.y1 - w.box.y0;
+        if (bw > 0 && bh > 0) {
+            const float sc = std::min(icw / bw, ich / bh) * 0.9f;
+            const Rect r = G.at(rx + 8 + (icw - bw * sc) / 2, y + 6 + (ich - bh * sc) / 2, bw * sc, bh * sc);
+            gl.screen(f, 1, r, smooth, false, held_touch, w.box.y0 / 192.0f, w.box.y1 / 192.0f, w.box.x0 / 256.0f,
+                      w.box.x1 / 256.0f);
+        }
+        const float cap = (h > 60 ? 27.0f : h * 0.45f) * 0.72f * u;
+        gl.label(G.ox + (rx + 8 + icw + 20) * u, G.oy + y * u + (h * u - cap) * 0.5f, cap, shop_item_name(w.item),
+                 0xFF2E2416u, 0, 0, 0, a);
+        if (!st.picked && !sold) moved.add(w.tap_x, w.tap_y, w.tap_x + 1, w.tap_y + 1, G.at(rx, y, rw, h));
+    }
+    // The buttons: what A and B (or a press on them) do now.
+    const float bth = 52 * u, by = G.oy + 612 * u, gap = 16 * u, right = G.ox + 1168 * u;
+    struct Btn {
+        std::string key, word;
+        int x, y;
+    };
+    std::vector<Btn> btns;
+    if (st.talking) {
+        btns.push_back({keys.act, "Continue", 128, 96});
+    } else if (st.picked) {
+        if (st.buy_x >= 0) btns.push_back({keys.act, "Buy", st.buy_x, st.buy_y});
+        if (st.back_x >= 0) btns.push_back({keys.back, "Put back", st.back_x, st.back_y});
+    } else {
+        int fx = -1, fy = 0;
+        for (const ShopRow& w : st.wares)
+            if (w.focus) fx = w.tap_x, fy = w.tap_y;
+        if (fx >= 0) btns.push_back({keys.act, "Pick", fx, fy});
+        if (st.back_x >= 0) btns.push_back({keys.back, "Leave", st.back_x, st.back_y});
+    }
+    float x = right;
+    for (size_t i = btns.size(); i-- > 0;) {
+        const float w = hint_pill(gl, 0, 0, bth, btns[i].key, btns[i].word, 1, false);
+        if (w <= 0) continue;
+        x -= w;
+        hint_pill(gl, x, by, bth, btns[i].key, btns[i].word);
+        moved.add(btns[i].x, btns[i].y, btns[i].x + 1, btns[i].y + 1, {x, by, w, bth});
+        x -= gap;
+    }
+}
 
 }  // namespace ntr

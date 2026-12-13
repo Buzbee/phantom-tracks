@@ -353,6 +353,38 @@ inline void copy_ds256(const uint32_t* px, int width, std::vector<uint32_t>& out
         std::copy(px + y * width + off, px + y * width + off + 256, out.begin() + y * 256);
 }
 
+// The wares' names (zeldaret-ph's ShopItem enum, in words).
+inline const char* shop_item_name(int item) {
+    static const char* const kNames[] = {"?", "Sold out", "Bombs", "Arrows", "Bombchus", "Heart Container", "Bomb Bag",
+                                         "Quiver", "Bombchu Bag", "Ship part", "Treasure", "Courage Gem", "Power Gem",
+                                         "Wisdom Gem", "Shield", "Red Potion", "Purple Potion", "Yellow Potion",
+                                         "Big Bomb Bag", "Big Quiver", "Big Bombchu Bag", "Ship", "Ship"};
+    return item >= 0 && item < int(sizeof kNames / sizeof kNames[0]) ? kNames[item] : "?";
+}
+
+// The other screen's message box, cut out on the CPU (his text_box_of + message_box): a box of a reasonable size,
+// its lower edge completed. `out` gets w x h pixels; false when there is none.
+inline bool cut_text_box(const uint32_t* px, int width, MessageBoxFinder& finder, std::vector<uint32_t>& out, int* w,
+                         int* h) {
+    if (!px || width < 256) return false;
+    const int off = (width - 256) / 2;
+    int x0 = 256, y0 = 192, x1 = -1, y1 = -1;
+    for (int y = 0; y < 192; y += 2)
+        for (int x = 0; x < 256; x += 2)
+            if (px[y * width + off + x] >> 24) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+    if (x1 < 0 || x1 - x0 < 120 || y1 - y0 < 24 || y1 - y0 > 110) return false;
+    const MessageBoxCut c = finder.find(px, width);
+    if (!c.ok) return false;
+    const int H = c.h + c.extra;
+    out.assign(size_t(c.w) * size_t(H), 0);
+    for (int y = 0; y < H; y++) {
+        const int sy = y < c.h ? c.y0 + y : c.y0 + (H - 1 - y);  // (the mirrored top rows)
+        std::copy(px + sy * width + off + c.x0, px + sy * width + off + c.x0 + c.w, out.begin() + size_t(y) * size_t(c.w));
+    }
+    *w = c.w, *h = H;
+    return true;
+}
+
 // Sends the wants to the runtime when they change (asking is cheap, but the runtime resets its reads on a change).
 class LayerRequester {
 public:

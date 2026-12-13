@@ -1694,6 +1694,65 @@ private:
             boards_.judge(frame, count_game_frame);
             sf.board = boards_.board();
             sf.file_select = mode == 3 && boards_.file_select();
+            // A shop's counter (two-screen 3D, its wares seen by the shop hooks, ph_pad_hooks.hpp): the monitor layout
+            // (single_draw.hpp, his ledger). Each ware's item: ActorShopItemBase::mShopItemId (+0x158); the wallet:
+            // gItemManager (DTCM 0x027E0FB4, both releases) -> mNumRupees (+0x22); a message: gMessageManager +4
+            // (zeldaret-ph). (Not the prices: the game works them out in a call, GetPrice, not a field.)
+            if (mode == 2 && dual_3d_ && frame.gl_texture) {
+                std::vector<ph::padhooks::ShopWareSpot> spots;
+                int seller = -1;
+                ntr::ShopState st;
+                if (ph::padhooks::shop_wares(spots, seller)) {
+                    ntr::ChoiceBox hb;
+                    const bool hl = shop_.active && shop_sel_.highlighted(hb);
+                    std::vector<std::pair<int, int>> buttons;  // (x, y of each of the game's buttons)
+                    for (const auto& w : spots) {
+                        const int cx = (w.x0 + w.x1 - 1) / 2, cy = (w.y0 + w.y1 - 1) / 2;
+                        if (w.button) {
+                            if (w.x1 > w.x0) buttons.push_back({cx, cy});
+                            continue;
+                        }
+                        ntr::ShopRow r;
+                        r.item = int(rt_->peek32(w.actor + 0x158));
+                        if (w.x1 > w.x0) r.box = {float(w.x0), float(w.y0), float(w.x1), float(w.y1)}, r.tap_x = cx, r.tap_y = cy;
+                        r.focus = w.raised || (hl && w.x1 > w.x0 && hb.x0 == r.box.x0 && hb.y0 == r.box.y0);
+                        st.picked |= w.raised;
+                        st.wares.push_back(r);
+                    }
+                    std::sort(st.wares.begin(), st.wares.end(),
+                              [](const ntr::ShopRow& a, const ntr::ShopRow& b) { return a.box.x0 < b.box.x0; });
+                    std::sort(buttons.begin(), buttons.end());
+                    if (!buttons.empty()) st.back_x = buttons.back().first, st.back_y = buttons.back().second;
+                    if (st.picked && buttons.size() >= 2) st.buy_x = buttons.front().first, st.buy_y = buttons.front().second;
+                    if (const uint32_t im = rt_->peek32(0x027E0FB4u); im >= 0x02000000u && im < 0x02400000u)
+                        st.rupees = int(rt_->peek32(im + 0x20u) >> 16);
+                    st.talking = (rt_->peek32(0x027E0C68u + 0x04u) & 0xFFu) != 0;
+                }
+                const bool shop_now = !st.wares.empty();
+                if (shop_now) shop_state_ = st;
+                if (count_game_frame) shop_seen_.frame(shop_now);
+                // The message box: the 2D of the engine that was on the top screen the frame before (its picture comes
+                // a frame late), no captures; cut out on the CPU.
+                for (int e = 0; e < 2; e++) {
+                    shop_text_[e] = ntr::LayerJob{e, uint8_t(e == 0 ? ntr::LayerJob::ALL & ~ntr::LayerJob::BG0
+                                                                     : ntr::LayerJob::ALL),
+                                                  false, true, true};
+                    layer_want_.add(shop_text_[e]);
+                }
+                shop_box_new_ = false;
+                if (count_game_frame && before_wide_layer >= 0) {
+                    int pw = 0;
+                    const ntr::LayerJob& j = shop_text_[ntr::engine_of_screen(0, before_wide_layer)];
+                    if (const uint32_t* px = ntr::find_layer_pixels(frame, j, &pw)) {
+                        const bool got = ntr::cut_text_box(px, pw, shop_finder_, shop_box_, &shop_box_w_, &shop_box_h_);
+                        shop_box_seen_.frame(got);
+                        shop_box_new_ = got;
+                    }
+                }
+            } else if (count_game_frame) {
+                shop_seen_.reset(), shop_box_seen_.reset();
+            }
+            sf.shop = shop_seen_.on(10) && dual_3d_ && !shop_state_.wares.empty();
             // The title (mode 1, StartupScreen, with two-screen 3D: the seagulls): the logo over its sky, covering the
             // window (LinkFarore's title view). The logo is engine A's 2D layers on the top screen: asked for each frame
             // (read back the next, so judged when engine A was on top the frame before), seen when it covers a part of
@@ -1767,6 +1826,15 @@ private:
         ntr::MovedPieces board_moved;  // (the menu board's corner buttons)
         if (single && single_.custom)  // (the menu board, the file select: drawn from layer renders)
             boards_.draw(*gl_, frame, single_, view.smooth, board_moved);
+        if (single && single_.scene == ntr::SingleScene::Shop) {  // (the shop monitor)
+            const bool box = shop_box_seen_.on(6) && shop_box_w_ > 0;
+            ntr::draw_shop(*gl_, frame, single_, shop_state_, hint_keys, box ? shop_box_.data() : nullptr, shop_box_w_,
+                           shop_box_h_, shop_box_new_ || !shop_box_drawn_, view.smooth, layer_held(0), layer_held(1),
+                           board_moved);
+            shop_box_drawn_ = box;
+        } else {
+            shop_box_drawn_ = false;
+        }
         if (single && single_.framed) {  // (the panes' frames: a border a little outside each)
             const float b = std::max(2.0f, float(h) * 0.006f);
             for (const ntr::Rect* r : {&v.top, &v.bottom})
@@ -2185,6 +2253,14 @@ private:
     ntr::SingleMessage message_;     // the other screen's message box, over the field (single_draw.hpp)
     bool single_hints_ = false;      // the field's key hints are shown (with the HUD, no message)
     ntr::SingleBoards boards_;       // the menu board and the file select (single_draw.hpp)
+    // The shop monitor (single_draw.hpp): what the shop shows, its message box cut out of the top screen.
+    ntr::ShopState shop_state_;
+    ntr::Recently shop_seen_, shop_box_seen_;
+    ntr::LayerJob shop_text_[2];
+    ntr::MessageBoxFinder shop_finder_;
+    std::vector<uint32_t> shop_box_;
+    int shop_box_w_ = 0, shop_box_h_ = 0;
+    bool shop_box_new_ = false, shop_box_drawn_ = false;
     bool single_message_ = false;
     int last_wide_layer_ = -1;    // two-screen 3D: the screen engine A was on last frame,
     int dual_run_ = 0;            // frames in a row it changed screens,
@@ -3486,7 +3562,7 @@ int main(int argc, char** argv) {
     std::vector<SDL_Gamepad*> pads;
     TextControls text_shown = {ntr::bmg::kPad, {{"", ""}}};  // (none yet: the first frame sets them)
     std::string title_key_shown = "Start";
-    ntr::HintKeys hint_keys_shown = {"?", "?", "?"};
+    ntr::HintKeys hint_keys_shown = {"?", "?", "?", "?"};
     bool hint_press = false, hint_was_down = false;  // a press on a Single key hint: not the touch screen's
     auto open_pad = [&](SDL_JoystickID id) {
         for (SDL_Gamepad* p : pads)
@@ -4193,6 +4269,7 @@ int main(int argc, char** argv) {
                 hk.hide = pad_used ? "" : "F6";
 #endif
                 hk.act = tc.scheme == ntr::bmg::kTouch ? "" : tc.names["A"];
+                hk.back = tc.scheme == ntr::bmg::kTouch ? "" : tc.names["B"];
                 if (!(hk == hint_keys_shown)) {
                     hint_keys_shown = hk;
                     std::lock_guard<std::mutex> lock(shared.hint_mutex);

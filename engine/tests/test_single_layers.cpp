@@ -1,6 +1,7 @@
 // The Single screen layout's layer renders (frontend/src/single_layers.hpp): the jobs it asks for, finding their
 // pictures in a frame, and the 2D engine registers it reads (the backdrop background, a fade).
 #include <cstdio>
+#include <string>
 #include <vector>
 
 #include "single_layers.hpp"
@@ -267,11 +268,28 @@ static void test_board() {
     CHECK(ds.size() == 256 * 192 && ds[0] == 0xFF000000u);
 }
 
+static void test_shop_text() {
+    // The shop's message box: a box of a reasonable size, cut out with its lower edge completed.
+    std::vector<uint32_t> msg = message_screen(256, 120, 132, 140, 176, 184);
+    MessageBoxFinder f;
+    std::vector<uint32_t> out;
+    int w = 0, h = 0;
+    CHECK(cut_text_box(msg.data(), 256, f, out, &w, &h) && w == 224 && h == 72 + 4 && out.size() == size_t(w * h));
+    CHECK(out[size_t((h - 1) * w)] == msg[size_t(120 * 256 + 16)]);  // (the last row: the box's top row, mirrored)
+    std::vector<uint32_t> small(256 * 192, 0);
+    for (int y = 100; y < 110; y++)
+        for (int x = 0; x < 60; x++) small[size_t(y * 256 + x)] = 0xFFFFFFFFu;
+    CHECK(!cut_text_box(small.data(), 256, f, out, &w, &h));  // (too small to be a message box)
+    CHECK(std::string(shop_item_name(2)) == "Bombs" && std::string(shop_item_name(1)) == "Sold out" &&
+          std::string(shop_item_name(99)) == "?");
+}
+
 int main() {
     test_wants();
     test_title();
     test_message_box();
     test_board();
+    test_shop_text();
     test_requester();
     test_find();
     test_registers();

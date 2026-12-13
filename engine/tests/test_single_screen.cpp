@@ -270,8 +270,26 @@ static void test_boards() {
     CHECK(std::string_view(single_scene_name(SingleScene::Board)) == "menu board");
 }
 
+static void test_shop() {
+    SingleFrame f;
+    f.playing = 1, f.dual_3d = true, f.shop = true;
+    CHECK(single_scene(f) == SingleScene::Shop);
+    f.shop = false;
+    CHECK(single_scene(f) == SingleScene::Stitched);
+    const SingleViews s = compute_single_views(1920, 1080, SingleScene::Shop, k169, 2);
+    CHECK(s.custom && !s.views.top_shown && !s.views.bottom_shown);  // (presses: the monitor's own)
+    // 1280 x 720 units, fitted and centred.
+    ShopGeo g = shop_geo(1920, 1080);
+    CHECK(close_to(g.u, 1.5f) && close_to(g.ox, 0) && close_to(g.oy, 0));
+    g = shop_geo(2560, 1080);
+    CHECK(close_to(g.u, 1.5f) && close_to(g.ox, 320) && close_to(g.at(100, 10, 20, 30).x, 470));
+    CHECK(close_to(shop_row_height(5), 92) && close_to(shop_row_height(8), 460.0f / 8) && close_to(shop_row_height(0), 80));
+    CHECK(std::string_view(single_scene_name(SingleScene::Shop)) == "shop");
+}
+
 int main() {
     test_title();
+    test_shop();
     test_boards();
     test_hints();
     test_message_place();

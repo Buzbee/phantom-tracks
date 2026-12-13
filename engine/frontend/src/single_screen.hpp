@@ -31,6 +31,8 @@ enum class SingleScene {
                // backdrops, the top screen's content on its left half, the touch screen's on its right (drawn by the
                // frontend from layer renders: views.top / .bottom are the two panels)
     FileSelect,  // the file select: one board (the touch screen's), the file list at reading size, the logo beside it
+    Shop,      // a shop's counter (Phantom Hourglass): a monitor - the shopkeeper and what is said on the left, the wares
+               // listed on the right (drawn by the frontend; no screen shown whole, presses go to what is drawn)
 };
 
 // What the frame is. `playing`: 1 the game is in play (not the title or file select), 0 not, -1 not known (a
@@ -45,6 +47,7 @@ struct SingleFrame {
     bool peek = false;      // the player asked to look at the map (Field only)
     bool board = false;     // a two-screen menu was seen (the frontend's test, from layer renders)
     bool file_select = false;  // the file select's board was seen (the same)
+    bool shop = false;      // a shop's counter is up (the frontend's game state)
 };
 
 inline SingleScene single_scene_of(const SingleFrame& f);
@@ -58,6 +61,7 @@ inline SingleScene single_scene_of(const SingleFrame& f) {
     if (f.title == 1) return SingleScene::Title;
     if (f.title == 2) return SingleScene::TitleJoined;
     if (f.file_select) return SingleScene::FileSelect;
+    if (f.shop) return SingleScene::Shop;
     if (f.dual_3d) return SingleScene::Stitched;
     if (f.story) return SingleScene::Story;
     if (f.train) return SingleScene::Field;
@@ -81,6 +85,7 @@ inline const char* single_scene_name(SingleScene s) {
         case SingleScene::Peek: return "map peek";
         case SingleScene::Board: return "menu board";
         case SingleScene::FileSelect: return "file select";
+        case SingleScene::Shop: return "shop";
     }
     return "?";
 }
@@ -169,6 +174,10 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
             s.custom = true;
             break;
         }
+        case SingleScene::Shop:  // (nothing shown whole: MovedPieces take the presses)
+            s.picture = {0, 0, win_w, win_h};
+            s.custom = true;
+            break;
         case SingleScene::Peek:
             s.views = compute_views(win_w, win_h, Layout::Top, false, wide_extra, wide_layer);
             s.picture = s.views.top;
@@ -292,7 +301,7 @@ struct HintHits {
 // Pieces of the touch screen drawn somewhere else (the menu board's corner buttons): a press on one is a press on its
 // place on the touch screen (his g_moved, single_click).
 struct MovedPieces {
-    static constexpr int kMax = 4;
+    static constexpr int kMax = 12;
     struct Piece {
         int x0, y0, x1, y1;  // on the touch screen (DS pixels)
         Rect where;          // in the window
@@ -314,5 +323,19 @@ struct MovedPieces {
         return false;
     }
 };
+
+// The shop monitor's frame (his ledger_geo): designed at 1280 x 720 units, scaled to fit the window and centred.
+struct ShopGeo {
+    float u = 0, ox = 0, oy = 0;
+    Rect at(float x, float y, float w, float h) const { return {ox + x * u, oy + y * u, w * u, h * u}; }
+};
+inline ShopGeo shop_geo(float win_w, float win_h) {
+    ShopGeo g;
+    g.u = std::max(0.0f, std::min(win_h / 720.0f, win_w / 1280.0f));
+    g.ox = (win_w - 1280.0f * g.u) * 0.5f, g.oy = (win_h - 720.0f * g.u) * 0.5f;
+    return g;
+}
+// The wares' rows: from 132 to 592 units, at most 92 each.
+inline float shop_row_height(int wares) { return wares > 0 ? std::min(92.0f, (592.0f - 132.0f) / float(wares)) : 80.0f; }
 
 }  // namespace ntr
