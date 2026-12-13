@@ -108,11 +108,13 @@ constexpr float kSingleMapHeight = 0.34f;  // of the picture's height (his "Norm
 // The seam camera's framing (ntr/seam_camera.h): the view of screen `k` (0 top, 1 touch) widened `s` times and moved
 // `cy` screen heights towards the other screen. LinkFarore's seam camera takes 1.5 and 1 (three quarters of each
 // screen, the line between them in the middle); here 2 and 1, both screens whole, so all of the touch screen (its HUD,
-// its buttons) stays in the picture and can be touched. Drawn from the top screen's list, as his: Spirit Tracks poses a
-// big boss once per screen, and the top's pose reads right from further away.
+// its buttons) stays in the picture and can be touched. Drawn from the touch screen's list, as his union's base: the
+// game leaves out of each screen's list what that screen does not show, and Link and the floor are on the touch screen
+// (the top screen's list, his seam camera's, had no Link in a boss fight). What only the top screen shows (a boss high
+// up) can then be missing from the picture: his union adds it.
 struct SeamView {
     float s = 2.0f, cy = 1.0f;
-    int k = 0;
+    int k = 1;
     int32_t fixed_s() const { return int32_t(s * 4096.0f + 0.5f); }
     int32_t fixed_cy() const { return int32_t(cy * 4096.0f + 0.5f); }
 };
