@@ -111,7 +111,9 @@
 #include "item_aim.hpp"
 #include "st_aim.hpp"
 #include "menu.hpp"
+#include "rom_art.hpp"
 #ifndef __ANDROID__
+#include "background.hpp"
 #include "bug_report.hpp"
 #include "minimap_draw.hpp"
 #ifdef ST_PC_SETUP
@@ -203,6 +205,37 @@ std::string resume_time(const fs::path& dir) {
         if (!std::getline(f, t[size_t(i)]) || t[size_t(i)].empty()) t[size_t(i)] = "saved";
     }
     return t;
+}
+
+// The slot saved last, by its file's time (1-12; 0: none).
+[[maybe_unused]] int latest_slot(const fs::path& dir) {  // (the PC menu)
+    int latest = 0;
+    fs::file_time_type best{};
+    for (int i = 1; i <= kSlots; i++) {
+        std::error_code ec;
+        const fs::file_time_type at = fs::last_write_time(slot_file(dir, i, "state"), ec);
+        if (!ec && (!latest || at > best)) latest = i, best = at;
+    }
+    return latest;
+}
+
+// What the PC menu shows of the states, read from their files.
+struct SlotFiles {
+    std::array<std::string, kSlots> times{};
+    int latest = 0;
+    std::string resume;                                    // when the resume state was written ("" none)
+    std::array<std::vector<uint32_t>, kSlots> pixels{};    // both screens, one over the other (empty: no picture)
+};
+[[maybe_unused]] SlotFiles read_slots(const fs::path& dir) {
+    SlotFiles f;
+    f.times = slot_times(dir), f.latest = latest_slot(dir), f.resume = resume_time(dir);
+    for (int i = 0; i < kSlots; i++) {
+        std::vector<uint32_t> px;
+        int w = 0, h = 0;
+        if (!f.times[size_t(i)].empty() && ntr::read_png(slot_file(dir, i + 1, "png").string(), px, w, h) && w == kW && h == kH * 2)
+            f.pixels[size_t(i)] = std::move(px);
+    }
+    return f;
 }
 
 std::vector<uint8_t> read_file(const fs::path& p) {
@@ -340,6 +373,7 @@ struct Settings {
     // are the train's, not the DS buttons the On foot map makes them.
     ntr::VehicleBinds train_binds = ntr::default_vehicle_binds(ntr::VehicleSet::Train);
     int language = kLangAuto;  // DS firmware language: -1 auto (system locale), 0-5 explicit DS code
+    bool menu_pause = true;    // the game waits while the menu is open (Pause in this menu)
     int frame_rate = 0;   // 3D frame rate: 0 Off, 1 60, 2 120, 3 144, 4 165, 5 240
     bool interp = false;  // 3D at 60 fps: the game's 30 fps 3D blended (synced with frame_rate > 0)
     bool perf_log = false;  // developer option: the frame timing log in log.txt too (perf_log.hpp)
@@ -419,6 +453,8 @@ Settings load_settings(const fs::path& p) {
         } else if (k == "lid_key") {
             const int sc = std::atoi(v.c_str());
             if (sc >= 0 && sc < 512) s.buttons.lid_key = sc;
+        } else if (k == "menu_pause") {
+            s.menu_pause = v != "0";
         } else if (k == "zelda_key") {
             const int sc = std::atoi(v.c_str());
             if (sc >= 0 && sc < 512) s.buttons.zelda_key = sc;
@@ -482,6 +518,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "lid_key=" << s.buttons.lid_key << "\n";
     f << "zelda_key=" << s.buttons.zelda_key << "\n";
     f << "language=" << language_name(s.language) << "\n";
+    f << "menu_pause=" << (s.menu_pause ? 1 : 0) << "\n";
 #ifndef __ANDROID__
     f << "minimap=" << (s.minimap ? 1 : 0) << "\n";
     f << "one_camera=" << (s.one_camera ? 1 : 0) << "\n";
@@ -689,11 +726,13 @@ struct Shared {
     std::mutex view_mutex;
     Settings view;
     bool menu_open = false;
-    int menu_selected = 0;
-    int menu_page = 0;
-    int menu_category = 0;
-    int menu_capture = -1;     // (the pad editor)
-    int menu_bind_focus = 0;
+#ifndef __ANDROID__
+    ntr::Menu menu;            // (a copy of the main thread's, for the game thread to draw)
+    int menu_flute_song = 0;   // (its "Play a song" row: the song chosen)
+    // The menu's pictures from the ROM (rom_art.hpp), read once at start; the game thread uploads them.
+    ntr::MenuPictures menu_pictures;
+    std::string rom_name;      // ("USA (BKIE)": the menu's Info tab)
+#endif
     bool video_dirty = false;
     std::atomic<bool> gpu_failed{false};  // the GPU renderer could not start
     std::atomic<bool> compute_failed{false};  // the compute renderer was asked for and cannot run (the OpenGL one does)
@@ -1653,19 +1692,19 @@ private:
 
     // Shows the frame (and the FPS counter, a note, the PC's menu) and applies a renderer change asked for in the menu.
     void draw(const ntr::Frame& frame, bool count_game_frame = true) {
+        const uint64_t draw_began = SDL_GetTicks();
         Settings view;
         bool menu_open, video_dirty;
-        int selected, page, category = 0, capture = -1, bind_focus = 0;
+#ifndef __ANDROID__
+        ntr::Menu menu;
+#endif
         {
             std::lock_guard<std::mutex> lock(s_.view_mutex);
             view = s_.view;
             menu_open = s_.menu_open;
-            selected = s_.menu_selected;
-            page = s_.menu_page;
-            category = s_.menu_category;
-            capture = s_.menu_capture;
-            bind_focus = s_.menu_bind_focus;
-            (void)selected, (void)page, (void)capture, (void)bind_focus;
+#ifndef __ANDROID__
+            menu = s_.menu;
+#endif
             video_dirty = s_.video_dirty;
             s_.video_dirty = false;
         }
@@ -2060,30 +2099,34 @@ private:
         }
 #ifndef __ANDROID__
         if (menu_open) {
-            // The slots' pictures, read again when a slot changed.
-            if (const int version = s_.states_version.load(); version != thumbs_version_) {
+            // The slots' pictures, read again when a slot changed. (On a thread of its own, as the trophy icons below: this
+            // one is the game's, and waiting for a slow disk here would stop the game and the menu.)
+            if (const int version = s_.states_version.load(); version != thumbs_version_ && !slots_read_.busy()) {
                 thumbs_version_ = version;
-                times_ = slot_times(s_.state_dir);
-                resume_time_ = resume_time(s_.state_dir);
-                for (int i = 0; i < kSlots; i++) {
-                    std::vector<uint32_t> px;
-                    int tw = 0, th = 0;
-                    if (!times_[size_t(i)].empty() && ntr::read_png(slot_file(s_.state_dir, i + 1, "png").string(), px, tw, th) &&
-                        tw == kW && th == kH * 2)
-                        gl_->set_thumbnail(i, px.data());
-                }
+                slots_read_.start([dir = s_.state_dir] { return read_slots(dir); });
             }
-            ntr::Menu menu;
+            if (SlotFiles read; slots_read_.take(read)) {
+                times_ = read.times, latest_slot_ = read.latest, resume_time_ = read.resume;
+                for (int i = 0; i < kSlots; i++)
+                    if (!read.pixels[size_t(i)].empty()) gl_->set_thumbnail(i, read.pixels[size_t(i)].data());
+            }
+            // The menu's pictures from the ROM: given to the presenter once (rom_art.hpp).
+            if (!menu_art_ready_) {
+                menu_art_ready_ = true;
+                for (int i = 0; i < ntr::kArtSlots; i++) {
+                    const ntr::RomPicture& pic = s_.menu_pictures.slot[size_t(i)];
+                    if (pic.empty()) continue;
+                    gl_->set_ui_image(i, pic.w, pic.h, pic.argb.data());
+                    menu_art_.w[size_t(i)] = pic.w, menu_art_.h[size_t(i)] = pic.h;
+                }
+                menu_art_.section = s_.menu_pictures.section;
+            }
             menu.open = true;
-            menu.page = page;
-            menu.category = category;
-            menu.capture = capture;
-            menu.bind_focus = bind_focus;
-            menu.selected = selected;
             ntr::MenuState ms{view.layout, view.gpu, view.scale, view.smooth, view.fps, view.fullscreen, s_.gpu_failed.load(),
                              view.slot, times_};
             ms.fps_corner = view.fps_corner;
             ms.resume_time = resume_time_;
+            ms.latest_slot = latest_slot_;
             ms.stick = view.stick;
             ms.wide = view.wide;
             ms.wide_mode = view.wide_mode;
@@ -2095,11 +2138,13 @@ private:
             ms.hd_text = view.hd_text;
             ms.subtitles = view.subtitles;
             ms.button_text = view.button_text;
+            ms.button_text_rules = st::dialogue::has_rules();  // (no rules yet: no row; st_dialogue_rules.cpp)
             ms.action_prompt = view.action_prompt;
             ms.zelda_move = view.zelda_move, ms.zelda_ok = s_.zelda_ok.load();
             ms.minimap = view.minimap;
             ms.one_camera = view.one_camera;
             ms.buttons = view.buttons;
+            ms.pad_face = menu.pad_face;
             ms.pad_play = view.pad_play;
             ms.train = view.train;
             ms.pad_mode = view.pad_mode;
@@ -2108,22 +2153,39 @@ private:
             ms.aim_mode = view.aim_mode;
             ms.aim_speed = view.aim_speed;
             ms.item_hold = view.item_hold;
+            ms.auto_duet = view.auto_duet;
+            ms.flute_song = s_.menu_flute_song;
             ms.rom_patched = s_.rom_patched;
             ms.unpaced = ntr::pad::unpaced.load();
             ms.language = view.language;
+            ms.menu_pause = view.menu_pause;
+            ms.dev_tab = view.dev;
             ms.europe = s_.europe;
             {
                 std::lock_guard<std::mutex> lock(s_.dev_menu_mutex);
                 ms.dev = s_.dev_menu.dev;
             }
+            ms.game = ntr::MenuGame::SpiritTracks;
+#ifdef ST_BUILD_LABEL
+            ms.build = ST_BUILD_LABEL;
+#endif
+            ms.rom_name = s_.rom_name;
+            ms.fps_now = float(ntr::pad::game_fps10.load()) / 10.0f;
             const int layer = view.layout == Layout::Top ? 0 : 1;  // the screen the player looks at
-            menu.draw(*gl_, ms, float(w), float(h), ui, float(ntr::pad::game_fps10.load()) / 10.0f,
-                      [&](int slot, const ntr::Rect& r) { gl_->thumbnail(slot, layer, r); });
+            menu.draw(*gl_, ms, float(w), float(h), ui, menu_art_, SDL_GetTicks(),
+                      [&](int slot, const ntr::Rect& r) { gl_->thumbnail(slot, layer, r); }, &menu_motion_);
+        } else {
+            menu_motion_ = {};
         }
 #else
         (void)menu_open;
 #endif
+        const uint64_t drawn = SDL_GetTicks();
         gl_->end();
+        // (a picture that held the game up: which part of it did)
+        if (const uint64_t now = SDL_GetTicks(); now - draw_began > 500)
+            std::fprintf(stderr, "video: a picture took %d ms (drawing %d, handing it over %d; menu %s)\n", int(now - draw_began),
+                         int(drawn - draw_began), int(now - drawn), menu_open ? "open" : "closed");
     }
 
     // Runs at the DS's 59.83 frames a second (unless unpaced, by --unpaced or the menu's developer option, or
@@ -2165,6 +2227,20 @@ private:
         if (s_.debug_hold.load()) {
             while (s_.debug_hold.load() && !s_.debug_step.exchange(false) && !s_.quit.load()) SDL_Delay(5);
             next_ = {}, perf_end_ = {};  // (the time paused is not a slow frame)
+        }
+        // Pause in this menu: the game waits here while the menu is open, its last picture drawn again with the menu
+        // over it (still inside on_frame, so the frame's pictures are the runtime's still).
+        // A state saved or loaded from the menu, or a save under way, lets the game run on to do it.
+        const auto hold = [this] {
+            return ntr::pad::menu_hold.load() && !s_.quit.load() && !s_.paused.load() && !save_slot_ && !load_slot_ &&
+                   !s_.state_save.load() && !s_.state_load.load() && !s_.restart.load();
+        };
+        if (hold() && have_last_) {
+            while (hold()) {
+                if (gl_) draw(last_, false);
+                SDL_Delay(gl_ ? 1 : 16);
+            }
+            next_ = {}, perf_end_ = {};
         }
     }
 
@@ -2417,7 +2493,12 @@ private:
     int dual_still_ = 0;          // frames since it last did,
     bool dual_3d_ = false;        // and whether the game is drawing its 3D on both screens
 #ifndef __ANDROID__
-    int thumbs_version_ = -1;  // the slot pictures in gl_ (states_version)
+    bool menu_art_ready_ = false;  // the menu's pictures given to gl_
+    ntr::MenuArt menu_art_;
+    int latest_slot_ = 0;          // the slot saved last (with times_)
+    ntr::MenuMotion menu_motion_;  // what moves in the menu, from frame to frame
+    int thumbs_version_ = -1;  // the slot pictures in gl_, or being read (states_version)
+    ntr::Background<SlotFiles> slots_read_;
     std::array<std::string, kSlots> times_{};
     std::string resume_time_;  // when the resume state was written ("" none)
 #endif
@@ -3352,7 +3433,10 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "PT_SEAM=%s: not s,cy,k (s 1-4, cy 0-2, k 0 or 1); left as it was\n", seam);
     int flute_song_pick = 0;  // (the menu's "play a song" row: the song chosen)
 #ifndef __ANDROID__
+#ifndef __ANDROID__
     ntr::pad::flute_auto_duet.store(settings.auto_duet);  // (the menu's Auto Duet; the phone has its own switch)
+    ntr::pad::button_text_rules.store(st::dialogue::has_rules());  // (the phone's Button names in text: none without)
+#endif  // (the phone sends its own, kept as "auto_duet", before the game starts: DsPad.setAutoDuet)
 #endif
     if (testing) settings.language = kLangEn;  // scripted tests stay deterministic unless --language overrides it
     if (fullscreen_arg) settings.fullscreen = true;
@@ -3433,13 +3517,21 @@ int main(int argc, char** argv) {
     shared.view = settings;
     shared.europe = is_europe;
     shared.rom_patched = rom_patched;
+#ifndef __ANDROID__
+    // The menu's pictures, from this ROM (nothing of the game's art is in the program: rom_art.hpp).
+    shared.menu_pictures = ntr::menu_pictures(rom, ntr::MenuGame::SpiritTracks);
+    shared.rom_name = std::string(known->region ? known->region : "") + " (" + known->game_code + ")";
+#endif
+#ifdef __ANDROID__
+    ntr::publish_menu_pictures(ntr::menu_pictures(rom, ntr::MenuGame::SpiritTracks));  // (the phone's menu: GameMenu.java)
+#endif
     if (std::error_code ec; fs::exists(data_dir / "pad-debug.txt", ec)) st::set_pad_debug(true);  // (testing)
     shared.shot_dir = data_dir / "screenshots";
     shared.state_dir = data_dir / "states";
     shared.dev_state_dir = ntr::dev::dev_states_dir(data_dir);
     shared.dev_states = int(ntr::dev::list_dev_states(shared.dev_state_dir).size());
     // Developer: the Dev rows on the menu (--dev, or dev=1), and a state to start from.
-    const bool dev = dev_arg || settings.dev;
+    bool dev = dev_arg || settings.dev;  // (INFO's Developer tab can turn it on or off)
     ntr::game::dev_tools()->set_on(dev);
     st::dialogue::set_page_log(dev);  // (--dev: each message's page CRCs in the log, to write Button names rules)
     std::vector<ntr::dev::TestState> test_states = dev ? ntr::dev::list_test_states(data_dir)
@@ -3605,12 +3697,10 @@ int main(int argc, char** argv) {
         shared.view = settings;
 #ifndef __ANDROID__
         shared.menu_open = menu.open;
+        ntr::pad::menu_hold = menu.open && settings.menu_pause;  // (the game waits: Pause in this menu)
         if (menu.open && shared.debug_hold.load()) shared.debug_hold = false;
-        shared.menu_selected = menu.selected;
-        shared.menu_page = menu.page;
-        shared.menu_category = menu.category;
-        shared.menu_capture = menu.capture;
-        shared.menu_bind_focus = menu.bind_focus;
+        shared.menu = menu;
+        shared.menu_flute_song = flute_song_pick;
         menu_open = menu.open || map_edit;  // (the game's input held back)
 #endif
         if (video) shared.video_dirty = true;
@@ -3637,10 +3727,12 @@ int main(int argc, char** argv) {
         ms.hd_text = settings.hd_text;
         ms.subtitles = settings.subtitles;
         ms.button_text = settings.button_text;
+        ms.button_text_rules = st::dialogue::has_rules();  // (no rules yet: no row; st_dialogue_rules.cpp)
         ms.action_prompt = settings.action_prompt;
         ms.minimap = settings.minimap;
         ms.one_camera = settings.one_camera;
         ms.buttons = settings.buttons;
+        ms.pad_face = menu.pad_face;
         ms.pad_play = settings.pad_play;
         ms.train = settings.train;
         ms.auto_duet = settings.auto_duet;
@@ -3656,25 +3748,27 @@ int main(int argc, char** argv) {
         ms.rom_patched = rom_patched;
         ms.unpaced = ntr::pad::unpaced.load();
         ms.language = settings.language;
+        ms.menu_pause = settings.menu_pause;
         ms.europe = is_europe;
         ms.dev.on = dev;
+        ms.dev_tab = settings.dev;
         if (dev) {
             // (files added while it runs show up)
-            if (menu.category == ntr::Menu::dev_category()) test_states = ntr::dev::list_test_states(data_dir);
+            if (menu.on_tab(ntr::MenuTab::Dev)) test_states = ntr::dev::list_test_states(data_dir);
             for (const ntr::dev::TestState& t : test_states) ms.dev.test_states.push_back(t.label);
             ms.dev.test_state = dev_pick.test_state;
             ms.dev.overlay = shared.debug_overlay.load();
             ms.dev.speed = shared.debug_speed.load();
             ms.dev.sandbox = shared.sandboxed.load();
             ms.dev.sandbox_save = ntr::dev::has_sandbox_save(data_dir);
-            if (menu.category == ntr::Menu::dev_category()) sandbox_list = ntr::dev::list_sandbox_saves(data_dir);
+            if (menu.on_tab(ntr::MenuTab::Dev)) sandbox_list = ntr::dev::list_sandbox_saves(data_dir);
             for (const ntr::dev::SandboxSave& sv : sandbox_list) {
                 ms.dev.sandbox_saves.push_back(sv.label);
                 ms.dev.sandbox_save_files.push_back({sv.file1, sv.file2});
             }
             ms.dev.sandbox_pick = dev_pick.sandbox_pick;
             ms.dev.dev_states = shared.dev_states.load();
-            if (menu.category == ntr::Menu::dev_category()) dev_state_list = ntr::dev::list_dev_states(shared.dev_state_dir);
+            if (menu.on_tab(ntr::MenuTab::Dev)) dev_state_list = ntr::dev::list_dev_states(shared.dev_state_dir);
             for (const ntr::dev::DevState& d : dev_state_list) ms.dev.dev_state_labels.push_back(ntr::dev::dev_state_label(d.info));
             ms.dev.dev_state = dev_pick.dev_state;
             ms.dev.warps = ntr::dev::warp_labels(ntr::game::dev_tools()->warps());
@@ -3683,8 +3777,17 @@ int main(int argc, char** argv) {
             ms.dev.warp_now = ntr::game::dev_tools()->can_warp_now();
             ms.dev.flag_diff = ntr::game::dev_tools()->has_flag_diff();
             ms.dev.flag_changes = dev_pick.flag_changes;
-            std::lock_guard<std::mutex> lock(shared.dev_menu_mutex);  // (for the game thread, which draws the menu)
-            shared.dev_menu = ms;
+        }
+        ms.game = ntr::MenuGame::SpiritTracks;
+#ifdef ST_BUILD_LABEL
+        ms.build = ST_BUILD_LABEL;
+#endif
+        ms.rom_name = shared.rom_name;
+        ms.fps_now = float(ntr::pad::game_fps10.load()) / 10.0f;
+        {  // (for the game thread, which draws the menu; off too, so it drops the DEV tab)
+            std::lock_guard<std::mutex> lock(shared.dev_menu_mutex);
+            if (dev) shared.dev_menu = ms;
+            else shared.dev_menu.dev.on = false;
         }
         return ms;
     };
@@ -3727,6 +3830,12 @@ int main(int argc, char** argv) {
         settings.interp = settings.frame_rate > 0;
         settings.compute = ms.compute;
         settings.language = ms.language;
+        settings.menu_pause = ms.menu_pause;
+        settings.dev = ms.dev_tab;
+        if (const bool now = dev_arg || settings.dev; now != dev) {  // (INFO: Developer tab)
+            dev = now;
+            ntr::game::dev_tools()->set_on(dev);
+        }
         ntr::pad::unpaced = ms.unpaced;  // (not saved: every start is paced again)
         settings.minimap = ms.minimap;
         settings.one_camera = ms.one_camera;
@@ -3916,9 +4025,19 @@ int main(int argc, char** argv) {
     uint64_t start_closed_menu_at = 0;  // when a gamepad's Start (alone) last closed this menu
     Layout l3_before = Layout::Bottom;  // the screen shown before L3 last swapped it...
     bool l3_swapped = false;            // ...while that swap can still turn out to be half of L3 + R3 (a shout)
+    // DS buttons this menu took (its Select + Start chord, or Start closing it): the game doesn't get them until they
+    // are let go.
+    uint32_t menu_hold_back = 0;
+    // When this menu last opened or closed from a gamepad (the chord or Guide). Some pads and drivers also report
+    // Guide for Select + Start (or the chord for Guide), so a second toggle this soon is the same press, not a new one.
+    uint64_t menu_toggled_at = 0;
     bool l3_peeked = false;             // (Single: L3 opened or closed the map peek instead)
-    bool hold_back_start = false;        // the menu closed by Start: the game doesn't get it until it is let go
     int menu_tap = 0;  // a gamepad's Start: main-loop turns left of a tap on the game's Menu button
+#ifndef __ANDROID__
+    ntr::MenuRepeat menu_repeat;  // the menu: a direction held on a gamepad repeats
+    uint64_t menu_hover_at = 0;   // ...when the mouse last chose a row in it
+    int menu_dpad_tap = 0;        // ...and a D-pad press since the last look (1 up, 2 down, 3 left, 4 right)
+#endif
     float finger_x = 0, finger_y = 0;  // window pixels
     std::vector<uint32_t> pixels(size_t(kW) * kH * 2);
     while (!shared.game_done) {
@@ -3982,6 +4101,7 @@ int main(int argc, char** argv) {
                     const int b = e.gbutton.button;
                     SDL_Gamepad* event_pad = SDL_GetGamepadFromID(e.gbutton.which);
 #ifndef __ANDROID__
+                    if (event_pad) menu.pad_face = ntr::menu_pad_face(event_pad);  // (the menu names its buttons)
                     if (map_edit) {  // the minimap's edit mode (its sticks, D-pad and L / R are read below)
                         const int ds = ntr::ds_of_pad(settings.buttons, b);
                         if (ds == ntr::kDsA) map_edit_end(true);
@@ -3990,6 +4110,12 @@ int main(int argc, char** argv) {
                         break;
                     }
                     if (menu.open && menu.capture >= 0) {  // the pad editor waits for this button
+                        // (a key's binding takes no gamepad button: B cancels it)
+                        if (menu.page == ntr::MenuPage::KeyboardKeys && ntr::ds_of_pad(settings.buttons, b) == ntr::kDsB) {
+                            menu.capture = -1;
+                            publish(false);
+                            break;
+                        }
                         ntr::MenuState ms = menu_state();
                         menu_done(ms, menu.bind_input(b, 0, ms));
                         break;
@@ -4005,32 +4131,62 @@ int main(int argc, char** argv) {
                     if (combo && !testing) {
                         // (Start first, then Select: Start alone already closed the menu - the chord is the same press)
                         if (!menu.open && SDL_GetTicks() - start_closed_menu_at < 500) break;
+                        if (SDL_GetTicks() - menu_toggled_at < 400) break;
                         menu.open = !menu.open;
-                        if (!menu.open) hold_back_start = true;
+                        menu.reset();
+                        menu.pad_hints = true;
+                        menu_toggled_at = SDL_GetTicks();
+                        std::fprintf(stderr, "menu: %s (Select + Start)\n", menu.open ? "opened" : "closed");
+                        // (The chord is this menu's, not the game's: neither button reaches the game until both are let
+                        // go, a press of either still waiting for the game is taken back, and so is the tap on the
+                        // game's Menu button the first Start began. A Start the game took a frame or more before this
+                        // can't be taken back: it opened the game's own menu.)
+                        menu_hold_back |= ntr::KeyStart | ntr::KeySelect;
+                        shared.pressed &= ~(ntr::KeyStart | ntr::KeySelect);
+                        menu_tap = 0;
+                        publish(false);
+                        break;
+                    }
+                    // The Guide button (where the system leaves it to games): opens or closes this menu on its own. No
+                    // DS button can be put on it (button_map.hpp's reserved buttons), so the game never sees it.
+                    if (b == SDL_GAMEPAD_BUTTON_GUIDE && !testing) {
+                        // (Not with Select or Start held, nor right after the chord: then it is the chord's own echo.)
+                        if (held_ds(ntr::kDsSelect) || held_ds(ntr::kDsStart) || SDL_GetTicks() - menu_toggled_at < 400) {
+                            std::fprintf(stderr, "menu: Guide ignored (part of Select + Start)\n");
+                            break;
+                        }
+                        menu.open = !menu.open;
+                        menu.reset();
+                        menu.pad_hints = true;
+                        menu_toggled_at = SDL_GetTicks();
+                        std::fprintf(stderr, "menu: %s (Guide)\n", menu.open ? "opened" : "closed");
+                        menu_tap = 0;
                         publish(false);
                         break;
                     }
                     if (menu.open) {  // the gamepad drives the menu as the keyboard does
+                        menu.pad_hints = true;  // (the footer names the gamepad's buttons)
                         SDL_Scancode k = SDL_SCANCODE_UNKNOWN;
                         switch (ds) {  // (by the map: the DS's A chooses wherever the player put it)
-                            case ntr::kDsUp: k = SDL_SCANCODE_UP; break;
-                            case ntr::kDsDown: k = SDL_SCANCODE_DOWN; break;
-                            case ntr::kDsLeft: k = SDL_SCANCODE_LEFT; break;
-                            case ntr::kDsRight: k = SDL_SCANCODE_RIGHT; break;
+                            // (the D-pad: read with the left stick below, so a held one repeats)
+                            case ntr::kDsUp: menu_dpad_tap = 1; break;
+                            case ntr::kDsDown: menu_dpad_tap = 2; break;
+                            case ntr::kDsLeft: menu_dpad_tap = 3; break;
+                            case ntr::kDsRight: menu_dpad_tap = 4; break;
                             case ntr::kDsA: k = SDL_SCANCODE_RETURN; break;
-                            case ntr::kDsB:
-                            case ntr::kDsStart: k = SDL_SCANCODE_ESCAPE; break;
-                            case ntr::kDsL: k = SDL_SCANCODE_PAGEUP; break;    // category
+                            case ntr::kDsB: k = SDL_SCANCODE_ESCAPE; break;   // back (at the top: close)
+                            case ntr::kDsStart: k = SDL_SCANCODE_F1; break;   // close
+                            case ntr::kDsL: k = SDL_SCANCODE_PAGEUP; break;   // tabs
                             case ntr::kDsR: k = SDL_SCANCODE_PAGEDOWN; break;
-                            case ntr::kDsSelect: k = SDL_SCANCODE_TAB; break;  // next page
-                            case ntr::kDsX: k = SDL_SCANCODE_S; break;         // save states: save
-                            case ntr::kDsY: k = SDL_SCANCODE_L; break;         // ...load
+                            case ntr::kDsX: k = SDL_SCANCODE_S; break;        // save states: save; trophies: the filter
+                            case ntr::kDsY: k = SDL_SCANCODE_L; break;        // ...load
+                            case ntr::kDsSelect: k = SDL_SCANCODE_DELETE; break;  // trophies: Icons & reset
                             default: break;
                         }
                         if (k != SDL_SCANCODE_UNKNOWN) {
                             ntr::MenuState ms = menu_state();
                             menu_done(ms, menu.key(k, ms));
-                            if (ds == ntr::kDsStart && !menu.open) start_closed_menu_at = SDL_GetTicks(), hold_back_start = true;
+                            if (ds == ntr::kDsStart && !menu.open) start_closed_menu_at = SDL_GetTicks(), menu_hold_back |= ntr::KeyStart;
                         }
                         break;
                     }
@@ -4076,6 +4232,7 @@ int main(int argc, char** argv) {
                 case SDL_EVENT_MOUSE_BUTTON_DOWN:
                     if (testing) break;  // (a test run's input is its script's alone)
                     if (menu.open && e.button.button == SDL_BUTTON_LEFT) {
+                        menu.pad_hints = false;
                         ntr::MenuState ms = menu_state();
                         menu_done(ms, menu.click(e.button.x * density, e.button.y * density, float(win_pw), float(win_ph),
                                                  ui, ms));
@@ -4084,9 +4241,19 @@ int main(int argc, char** argv) {
                                                      settings.map_place, float(win_pw), float(win_ph), map_aspect);
                     }
                     break;
+                case SDL_EVENT_MOUSE_MOTION:  // (the menu: the row under the mouse is chosen; a look every 30 ms at most)
+                    if (testing || !menu.open || SDL_GetTicks() - menu_hover_at < 30) break;
+                    menu_hover_at = SDL_GetTicks();
+                    menu.pad_hints = false;
+                    {
+                        const ntr::MenuState ms = menu_state();
+                        menu.hover(e.motion.x * density, e.motion.y * density, float(win_pw), float(win_ph), ui, ms);
+                    }
+                    publish(false);
+                    break;
                 case SDL_EVENT_MOUSE_WHEEL:
                     if (testing) break;
-                    if (menu.open && (menu.page == 0 || menu.page == 2)) {
+                    if (menu.open) {
                         ntr::MenuState ms = menu_state();
                         menu.wheel(e.wheel.y, ms);
                         publish(false);
@@ -4099,8 +4266,18 @@ int main(int argc, char** argv) {
                     break;
 #endif
                 case SDL_EVENT_KEY_DOWN: {
-                    if (e.key.repeat || testing) break;  // (a test run's input is its script's alone)
+                    if (testing) break;  // (a test run's input is its script's alone)
                     const SDL_Scancode k = e.key.scancode;
+#ifndef __ANDROID__
+                    // (a held key repeats in the menu: its arrows; nowhere else)
+                    if (e.key.repeat && !(menu.open && menu.capture < 0 &&
+                                          (k == SDL_SCANCODE_UP || k == SDL_SCANCODE_DOWN || k == SDL_SCANCODE_LEFT ||
+                                           k == SDL_SCANCODE_RIGHT)))
+                        break;
+                    if (menu.open) menu.pad_hints = false;
+#else
+                    if (e.key.repeat) break;
+#endif
 #ifndef __ANDROID__
                     if (map_edit) {  // the minimap's edit mode has the keyboard (the arrows, - and = are read below)
                         const uint32_t bit = key_bit(settings.buttons, k);
@@ -4124,6 +4301,8 @@ int main(int argc, char** argv) {
                     }
                     if (k == SDL_SCANCODE_F1 || k == SDL_SCANCODE_ESCAPE) {
                         menu.open = true;
+                        menu.reset();
+                        menu.pad_hints = false;
                         publish(false);
                         break;
                     }
@@ -4206,7 +4385,25 @@ int main(int argc, char** argv) {
             }
             shared.train_buttons = tb;
         }
-        if (hold_back_start && !(pad_held & ntr::KeyStart)) hold_back_start = false;
+        menu_hold_back &= pad_held;  // (each button the menu took is the game's again once it is let go)
+#ifndef __ANDROID__
+        // The menu: a direction held on a gamepad (the D-pad by the map, or the left stick) moves its choice, again and
+        // again while it is held (a press let go between two looks still counts once).
+        if (menu.open && !testing) {
+            uint32_t dirs = 0;
+            for (SDL_Gamepad* p : pads) dirs |= gamepad_buttons(p, false, settings.buttons);
+            const int want = (dirs & ntr::KeyUp) ? 1 : (dirs & ntr::KeyDown) ? 2 : (dirs & ntr::KeyLeft) ? 3
+                           : (dirs & ntr::KeyRight) ? 4 : menu_dpad_tap;
+            menu_dpad_tap = 0;
+            if (const SDL_Scancode k = menu_repeat.step(want, SDL_GetTicks()); k != SDL_SCANCODE_UNKNOWN && menu.capture < 0) {
+                ntr::MenuState ms = menu_state();
+                menu_done(ms, menu.key(k, ms));
+            }
+        } else {
+            menu_repeat = {};
+            menu_dpad_tap = 0;
+        }
+#endif
         shared.pad_mode = settings.pad_mode;
         shared.pointer_speed = settings.pointer_speed;
         shared.choice_select = settings.choice_select;
@@ -4218,9 +4415,9 @@ int main(int argc, char** argv) {
         shared.held_buttons =
             (menu_open ? 0u : keyboard_buttons(settings.buttons, train_binds) | pad_buttons) | ntr::pad::held.load();
         if (const uint32_t p = ntr::pad::pressed.exchange(0); p && !menu_open) shared.pressed |= p;
-        if (hold_back_start)
-            shared.held = shared.held & ~ntr::KeyStart, shared.held_buttons &= ~ntr::KeyStart,
-            shared.pressed &= ~ntr::KeyStart;  // (on-screen presses)
+        if (menu_hold_back)
+            shared.held = shared.held & ~menu_hold_back, shared.held_buttons &= ~menu_hold_back,
+            shared.pressed &= ~menu_hold_back;  // (on-screen presses)
 #ifndef __ANDROID__
         // (The minimap's edit mode closed by A, B or Start: the game does not see that press until it is let go.)
         map_hold_back &= keyboard_buttons(settings.buttons) | pad_held;
@@ -4387,6 +4584,9 @@ int main(int argc, char** argv) {
         if (const int want = ntr::pad::aim_mode.exchange(-1); want >= 0 && want <= 1) settings.aim_mode = want, changed = true;
         if (const int want = ntr::pad::aim_speed.exchange(-1); want >= 0 && want <= 4) settings.aim_speed = want, changed = true;
         if (const int want = ntr::pad::item_hold.exchange(-1); want >= 0 && want <= 1) settings.item_hold = want, changed = true;
+        if (const int want = ntr::pad::pointer_speed.exchange(-1); want >= 0 && want <= 2)
+            settings.pointer_speed = want, changed = true;
+        if (const int want = ntr::pad::choice_select.exchange(-1); want >= 0) settings.choice_select = want != 0, changed = true;
         if (ntr::pad::pad_map_new.exchange(false)) {
             std::lock_guard<std::mutex> lock(ntr::pad::pad_map_mutex);
             ntr::parse_pad_map(ntr::pad::pad_map_text, settings.buttons);
@@ -4743,6 +4943,7 @@ int main(int argc, char** argv) {
             shared.touch_x = tx;
             shared.touch_y = ty;
         }
+        if (menu_open) menu_tap = 0;  // (a Start's tap still to come when the menu opened is not saved for its close)
         if (moved_touch) {
             touching = true;
             shared.touch_x = moved_x;

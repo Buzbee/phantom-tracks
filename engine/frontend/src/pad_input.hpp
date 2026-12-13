@@ -55,7 +55,13 @@ extern std::atomic<int> sea_cam_invert;  // 0 off, 1 on
 extern std::atomic<int> free_cam;        // 0 off, 1 on
 extern std::atomic<int> rumble;          // 0 off, 1 on
 extern std::atomic<int> button_text;     // both games: button names in text (0 off, 1 on); -1: no change
+extern std::atomic<bool> button_text_rules;  // the game has rules for it (set by the game; the phone shows the row)
 extern std::atomic<int> action_prompt;   // 0 off, 1 on
+extern std::atomic<int> pointer_speed;  // Pointer speed (0 Slow, 1 Normal, 2 Fast); -1: no change
+extern std::atomic<int> choice_select;  // Choices with D-pad (0 off, 1 on); -1: no change
+// The game waits between frames while this is set: the menu is open with Pause in this menu on (the phone's menu sets
+// it through android_bridge.cpp; the PC's, the game's main thread).
+extern std::atomic<bool> menu_hold;
 // Spirit Tracks: Phantom Zelda (st_zelda.hpp). The setting (0 Drawn path, 1 Free move; -1: no change), the phone's
 // ZELDA button held, and what the game says the key does now, for the button (0 she is not there, else 1 + the
 // steering: 1 Link has the stick, 2 Zelda, 3 Drawn path, 4 drawing, 5 aboard her shield).

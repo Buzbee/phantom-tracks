@@ -70,6 +70,12 @@ public final class NativeInput {
     public static native void nativeSetAimMode(int v);
     /** Aim speed: 0..4 (the item-aware aiming's stick speed). */
     public static native void nativeSetAimSpeed(int v);
+    public static native void nativeSetPointerSpeed(int v);  // 0 Slow, 1 Normal, 2 Fast
+    public static native void nativeSetChoiceSelect(boolean on);
+    /** The game waits between frames while set (the menu open, Pause in this menu on). */
+    public static native void nativeSetMenuHold(boolean on);
+    /** The menu's picture in `slot` from the player's ROM (rom_art.hpp): {w, h, argb...}, or null. */
+    public static native int[] nativeMenuPicture(int slot);
     /** Item hold: 0 Hold (L / R held), 1 Toggle (a press holds the item ready until the next). */
     public static native void nativeSetItemHold(int v);
 
@@ -123,8 +129,10 @@ public final class NativeInput {
     public static native void nativeSetZeldaMove(int mode);
     public static native void nativeSetZeldaKey(boolean held);
     public static native int nativeZeldaHud();
-    /** Phantom Hourglass: the game's stylus instructions name the player's buttons (Button actions). */
+    /** The game's stylus instructions name the player's buttons (Button actions). */
     public static native void nativeSetButtonText(boolean on);
+    /** The game has rules for Button names in text (Spirit Tracks: once st_dialogue_rules.cpp has some). */
+    public static native boolean nativeButtonTextRules();
 
     /** Widescreen mode: 0 off, 1 16:9, 2 21:9, 3 16:10. */
     public static native void nativeSetWide(int mode);
