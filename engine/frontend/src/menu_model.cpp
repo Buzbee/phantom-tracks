@@ -216,7 +216,7 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
     // picture from one camera taking in both: single_screen.hpp, ntr/seam_camera.h. One camera needs a GPU renderer.)
     out.push_back(choice(kRowTwoScreen, "display.two_screen", "Two-screen scenes", {"Two halves", "One camera"},
                          s.one_camera ? 1 : 0,
-                         "With Single: a boss fight on both screens as two halves, one above the other, or as one picture from one camera (needs OpenGL or Compute)."));
+                         "With Single: a boss fight on both screens as two halves, one above the other, or as one picture from one camera (needs OpenGL)."));
 #ifndef __SWITCH__
     r = toggle(kRowFullscreen, "display.fullscreen", "Fullscreen", s.fullscreen,
                "The game fills the whole display. F11 or Alt+Enter does it too.");
@@ -277,11 +277,11 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
     if (!deko) r.reason = "Needs the GPU renderer.";
     out.push_back(std::move(r));
 #else
-    MenuRow r = choice(kRowRenderer, "graphics.renderer", "Renderer", {"Software", "OpenGL", "Compute"},
-                       !s.gpu ? 0 : s.compute ? 2 : 1,
-                       "Software draws the 3D as the DS does. OpenGL and Compute draw it on your graphics card, and can "
-                       "draw it larger and wider.",
-                       {true, !s.gpu_failed, !s.gpu_failed});
+    // (Compute is for developers only, --renderer compute: a run on it shows OpenGL here; renderer_choice.hpp.)
+    MenuRow r = choice(kRowRenderer, "graphics.renderer", "Renderer", {"Software", "OpenGL"}, s.gpu ? 1 : 0,
+                       "Software draws the 3D as the DS does. OpenGL draws it on your graphics card, and can draw it "
+                       "larger and wider.",
+                       {true, !s.gpu_failed});
     r.section = "RENDERER";
     if (s.gpu_failed) r.help += " The GPU renderer could not start here, so the game stays on Software.";
     out.push_back(std::move(r));
@@ -293,11 +293,12 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
                    "How sharp the 3D is drawn inside, before it is fitted to your window. 1x is the DS's own size (the "
                    "Software renderer). Higher is sharper and costs more of your graphics card.",
                    {!s.gpu, s.gpu, s.gpu, s.gpu, s.gpu});
-        if (!s.gpu) r.reason = "Needs a GPU renderer (OpenGL or Compute).";
+        if (!s.gpu) r.reason = "Needs the OpenGL renderer.";
         out.push_back(std::move(r));
     }
     {
-        // (the OpenGL renderer's: with Compute or Software it is greyed, and the setting is kept for OpenGL)
+        // (the OpenGL renderer's, the default: with Software, or a developer's Compute run, it is greyed and the
+        // setting is kept for OpenGL)
         const bool gl = s.gpu && !s.compute;
         r = choice(kRowTextures, "graphics.textures", "Texture filter",
                    {"Off", "Smooth", "xBR 2x", "xBR 3x", "xBR 4x", "HQ2x", "HQ3x", "HQ4x"},
@@ -335,7 +336,7 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
         r = choice(kRowWide, "graphics.wide", "Widescreen", {"4:3", "16:10", "16:9", "21:9"}, chosen,
                    "Shows more of the world at the sides, to fill a wide window. The HUD stays at the edges.",
                    {true, s.gpu, s.gpu, s.gpu});
-        if (!s.gpu) r.reason = "Needs a GPU renderer (OpenGL or Compute).";
+        if (!s.gpu) r.reason = "Needs the OpenGL renderer.";
         out.push_back(std::move(r));
     }
 #endif
@@ -741,8 +742,9 @@ MenuResult choose_row(int id, int c, MenuState& s) {
 #else
         case kRowRenderer:
             if (c >= 1 && s.gpu_failed) return MenuResult::None;
-            s.gpu = c >= 1;
-            s.compute = c == 2;
+            if (c < 0 || c > 1) return MenuResult::None;
+            s.gpu = c == 1;
+            s.compute = false;
             break;
         case kRowResolution:
             if (!s.gpu || c <= 0 || c > 4) return MenuResult::None;  // (1x is the software renderer's)

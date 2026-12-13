@@ -39,6 +39,12 @@ enum class Renderer {
 
 const char* renderer_name(Renderer r);
 
+// The renderer to try when `r` cannot start (no context of its OpenGL version, or a shader that does not compile or
+// link): Compute, then OpenGL, then Software (which always runs).
+constexpr Renderer fallback_renderer(Renderer r) {
+    return r == Renderer::Compute ? Renderer::OpenGL : Renderer::Software;
+}
+
 // The texture filter for the game's 3D textures (OpenGL renderer only; Compute and Software draw them as the DS does):
 // the DS reads each texture with nearest sampling, so upscaled textures show their texels as blocks. Smooth blends the
 // four texels around a point (in the 3D shader: third_party/ffcc_smooth_tex.glsl). The others enlarge each texture on

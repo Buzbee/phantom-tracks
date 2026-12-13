@@ -301,14 +301,21 @@ void choices() {
     CHECK(choose_row(kRowResolution, 3, s) == MenuResult::Changed && s.scale == 6);
     CHECK(choose_row(kRowWide, 2, s) == MenuResult::Changed && s.wide && s.wide_mode == 1);  // (16:9)
     CHECK(choose_row(kRowWide, 0, s) == MenuResult::Changed && !s.wide);
-    CHECK(choose_row(kRowRenderer, 2, s) == MenuResult::Changed && s.gpu && s.compute);
-    CHECK(choose_row(kRowTextures, 1, s) == MenuResult::None);  // (compute: no texture filtering)
+    // Software and OpenGL only: Compute is for developers (--renderer compute), and a run on it shows OpenGL.
+    CHECK(choose_row(kRowRenderer, 2, s) == MenuResult::None && s.gpu && !s.compute);
+    s.compute = true;
+    {
+        const MenuRow* r = find(s, kRowRenderer);
+        CHECK(r && r->choices.size() == 2 && r->choices[1] == "OpenGL" && r->chosen == 1);
+    }
+    CHECK(choose_row(kRowTextures, 1, s) == MenuResult::None);  // (a Compute run: no texture filtering)
+    CHECK(choose_row(kRowRenderer, 1, s) == MenuResult::Changed && s.gpu && !s.compute);
     s.gpu_failed = true;
     s.gpu = s.compute = false;
     CHECK(choose_row(kRowRenderer, 1, s) == MenuResult::None && !s.gpu);
     {
         const MenuRow* r = find(s, kRowRenderer);
-        CHECK(r && r->enabled.size() == 3 && r->enabled[0] && !r->enabled[1]);
+        CHECK(r && r->enabled.size() == 2 && r->enabled[0] && !r->enabled[1]);
     }
 
     // The minimap's edit mode: only with the minimap shown and one screen.
@@ -402,7 +409,12 @@ void carried_rows() {
 
     MenuState s;
     // The texture filter: eight choices with the OpenGL renderer; greyed (and kept) with Compute or Software.
+    // OpenGL is the default renderer, so a player who never changed it can pick a filter at once; it is still Off.
     s.gpu = true, s.compute = false;
+    {
+        const MenuRow* r = find(s, kRowTextures);
+        CHECK(r && r->usable() && r->chosen == 0 && s.textures == 0);
+    }
     {
         const MenuRow* r = find(s, kRowTextures);
         CHECK(r && r->label == "Texture filter" && r->choices.size() == 8 && r->usable());

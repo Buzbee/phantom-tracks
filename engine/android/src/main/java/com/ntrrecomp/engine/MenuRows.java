@@ -139,7 +139,7 @@ final class MenuRows {
                         + "Single: both made into one picture, scene by scene. L3 swaps them while you play.");
         add("display.two_screen", DISPLAY, "", "Two-screen scenes", CHOICE,
                 "With Single: a boss fight on both screens as two halves, one above the other, or as one picture from "
-                        + "one camera (needs OpenGL or Compute).");
+                        + "one camera (needs OpenGL).");
         add("display.portrait", DISPLAY, MAIN, "", "Portrait", TOGGLE,
                 "Hold the phone upright: both screens stacked, like a DS held open, the controls under them (also the "
                         + "⟳ button).", true, BOTH_GAMES, "PHONE");
@@ -165,8 +165,8 @@ final class MenuRows {
 
         // ---- GRAPHICS
         add("graphics.renderer", GRAPHICS, "RENDERER", "Renderer", CHOICE,
-                "Software draws the 3D as the DS does. OpenGL and Compute draw it on the phone's graphics chip, larger "
-                        + "and wider. A GPU renderer starts the game again where you are.");
+                "Software draws the 3D as the DS does. OpenGL draws it on the phone's graphics chip, larger and wider. "
+                        + "Changing it starts the game again where you are.");
         add("graphics.resolution", GRAPHICS, "", "Resolution", CHOICE,
                 "How sharp the 3D is drawn inside, before it is fitted to the screen: up to 4x on a phone. 1x is the "
                         + "DS's own size (the Software renderer).");
@@ -181,7 +181,7 @@ final class MenuRows {
                         + "faster. Off: as the game draws it. One frame more lag, and more work: on phones already "
                         + "below 60 fps it can slow the game.", false, BOTH_GAMES, "");
         add("graphics.wide", GRAPHICS, "", "Widescreen", CHOICE,
-                "Shows more of the world at the sides (OpenGL or Compute). A change starts the game again where you "
+                "Shows more of the world at the sides (OpenGL). A change starts the game again where you "
                         + "are.");
 
         // ---- CONTROLS

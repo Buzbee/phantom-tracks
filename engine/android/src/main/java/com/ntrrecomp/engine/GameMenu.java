@@ -1142,21 +1142,19 @@ final class GameMenu {
     // ---- GRAPHICS ---------------------------------------------------------------------------------------------------
 
     private void graphicsTab(LinearLayout list) {
-        // Software, OpenGL (melonDS's OpenGL renderer: much faster on weak phones such as the LG V30, but its 3D can
-        // flicker in some scenes) or Compute (accurate). If a driver's compute feature is missing, the runtime falls
-        // back to OpenGL automatically; if graphics cannot start at all, it falls back to software.
+        // Software or OpenGL (melonDS's OpenGL renderer). Compute is for developers only (--renderer compute). If
+        // OpenGL cannot start, the game falls back to software and remembers it (NtrGameActivity).
         final boolean graphicsFailed = NativeInput.nativeGpuFailed();
-        final boolean computeFailed = !graphicsFailed && NativeInput.nativeComputeFailed();
         final boolean hardware = prefs.getBoolean("gpu", cfg.gpuDefault) && !graphicsFailed;
         final boolean software = !hardware;
-        final boolean opengl = hardware && (computeFailed || !prefs.getBoolean("compute", true));
+        final boolean opengl = hardware;
         final int scale = Math.min(4, prefs.getInt("scale", 2));
-        final int current = software ? 0 : opengl ? 1 : 2;
-        final Item renderer = choiceRow(list, "graphics.renderer", null, new String[] {"Software", "OpenGL", "Compute"},
+        final int current = software ? 0 : 1;
+        final Item renderer = choiceRow(list, "graphics.renderer", null, new String[] {"Software", "OpenGL"},
                 current, null, i -> {
+                    if (i == current) return;
                     final boolean useHardware = i > 0;
-                    final boolean useCompute = i == 2;
-                    prefs.edit().putBoolean("gpu", useHardware).putBoolean("compute", useCompute)
+                    prefs.edit().putBoolean("gpu", useHardware).putBoolean("compute", false)
                             .putInt("scale", Math.min(4, prefs.getInt("scale", 2))).apply();
                     if (useHardware) {
                         // A GPU renderer made in a running game can fail on some drivers (LG V30, Adreno 540: "Output
@@ -1172,10 +1170,8 @@ final class GameMenu {
                     pad.setWide(0);
                 });
         // (each GPU choice restarts, so a failed start this run is no reason to grey it)
-        if (graphicsFailed) renderer.help("Hardware rendering could not start; the DS software renderer is active. "
-                + "A GPU renderer starts the game again where you are.");
-        else if (computeFailed) renderer.help("Compute is unavailable on this phone; the OpenGL renderer is drawing "
-                + "the game.");
+        if (graphicsFailed) renderer.help("OpenGL could not start; the DS software renderer is active. OpenGL "
+                + "starts the game again where you are.");
         else if (cfg.openglNote != null && !cfg.openglNote.isEmpty())
             renderer.help(MenuRows.get("graphics.renderer").help + " " + cfg.openglNote);
 
@@ -1187,10 +1183,10 @@ final class GameMenu {
                     prefs.edit().putInt("scale", scales[i]).apply();
                     NativeInput.nativeSetVideo(true, scales[i]);
                 });
-        if (software) resolution.disable("Software runs at the DS's own resolution (1x). OpenGL and Compute draw "
-                + "larger, up to 4x on a phone.");
+        if (software) resolution.disable("Software runs at the DS's own resolution (1x). OpenGL draws larger, up "
+                + "to 4x on a phone.");
 
-        // (the OpenGL renderer's: with Compute or Software it is greyed, and the setting is kept for OpenGL)
+        // (the OpenGL renderer's, the default: with Software it is greyed, and the setting is kept for OpenGL)
         final int texFilter = ScopedPrefs.getTexFilter(prefs);
         final Item tex = choiceRow(list, "graphics.textures", null, ScopedPrefs.TEX_FILTER_NAMES,
                 opengl ? texFilter : 0, null, i -> {
