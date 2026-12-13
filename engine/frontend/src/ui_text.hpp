@@ -18,6 +18,10 @@ std::vector<uint32_t> utf8_codepoints(const std::string& s);  // (a bad byte: U+
 int ui_font_px(float px);                                     // the size glyphs are made at (whole pixels)
 float ui_font_scale(const stbtt_fontinfo* font, float px);    // font units to pixels
 float ui_cap_height(const stbtt_fontinfo* font, float px);    // a capital's height, pixels
+// How far the next letter is after this one (an icon's too: button_icons.hpp), pixels.
+float ui_advance(const stbtt_fontinfo* font, float px, uint32_t codepoint);
+// The text size at which a button's icon is `height` pixels high.
+float ui_icon_px(float height);
 // How wide `s` is at `px`.
 float ui_text_width(float px, const std::string& s);
 // `s` broken into lines no wider than `width` (at spaces; a word too long alone is cut); "\n" breaks too.

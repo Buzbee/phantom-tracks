@@ -81,6 +81,7 @@
 #include "ntr/rom.hpp"
 #include "ntr/runtime.hpp"
 #include "renderer_choice.hpp"
+#include "pad_icons.hpp"
 #include "pad_input.hpp"
 #include "perf_log.hpp"
 #include "ph_stick.hpp"
@@ -389,6 +390,7 @@ struct Settings {
     bool rumble = false;          // PH enhancement: controller rumble
     bool action_prompt = false;   // PH enhancement: action prompt HUD
     bool button_text = false;     // the game's text names the bound keys or buttons (ph_dialogue.hpp)
+    bool button_icons = true;  // the buttons and keys shown as icons, not their names (button_icons.hpp)
     bool subtitles = false; // mirror top screen dialogue text as a styled balloon on touch screen
     int pad_mode = 0;      // the Controls: 0 Auto, 1 Controller, 2 Touch (menu.hpp)
     int pointer_speed = 1;  // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
@@ -463,6 +465,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "rumble") s.rumble = v == "1";
         else if (k == "action_prompt") s.action_prompt = v == "1";
         else if (k == "button_text") s.button_text = v == "1";
+        else if (k == "button_icons") s.button_icons = v != "0";
         else if (k == "perf_log") s.perf_log = v == "1";
         else if (k == "dev") s.dev = v == "1";
         else if (k == "join_screens") s.join_screens = v == "1";
@@ -530,6 +533,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "rumble=" << (s.rumble ? 1 : 0) << "\n";
     f << "action_prompt=" << (s.action_prompt ? 1 : 0) << "\n";
     f << "button_text=" << (s.button_text ? 1 : 0) << "\n";
+    f << "button_icons=" << (s.button_icons ? 1 : 0) << "\n";
     f << "perf_log=" << (s.perf_log ? 1 : 0) << "\n";
     f << "subtitles=" << (s.subtitles ? 1 : 0) << "\n";
     f << "pad_play=" << (s.pad_play ? 1 : 0) << "\n";
@@ -1952,7 +1956,7 @@ private:
         gl_->begin(w, h);
         ntr::HintKeys hint_keys;  // (the key hints' controls, from the window's thread)
         ntr::HintHits hint_hits;  // (where this frame's key hints are)
-        if (single) {
+        {
             std::lock_guard<std::mutex> lock(s_.hint_mutex);
             hint_keys = s_.hint_keys;
         }
@@ -2042,13 +2046,17 @@ private:
             } else if (prompt_.on && !s_.pointer_shown.load()) {
                 // (the label and its look: the same in both games, action_prompt.hpp)
                 ntr::prompt::draw_label(*gl_, v.bottom, bot_extra, ui, prompt_.x, prompt_.y,
-                                        ntr::prompt::label(prompt_.verb, s_.pad_play.load()));
+                                        ntr::prompt::label(prompt_.verb, s_.pad_play.load(), hint_keys.act));
             }
             // The drawing panel (the Mercay number sign's; touch-screen mode 54) with the controller's pointer up:
             // what its buttons do, along the top of the touch screen.
             if (draw_panel_ && s_.pointer_shown.load()) {
-                const std::string guide = "D-pad / stick: pen   A (hold): draw   B: back";
-                const float size = 9 * ui, bw = size * float(guide.size()) + 12 * ui, bh = size + 8 * ui;
+                const auto named = [](const std::string& key, const char* name) {  // (its icon, with Button icons)
+                    return ntr::icons::starts_with_icon(key) ? key : std::string(name);
+                };
+                const std::string guide = "D-pad / stick: pen   " + named(hint_keys.act, "A") + " (hold): draw   " +
+                                          named(hint_keys.back, "B") + ": back";
+                const float size = 9 * ui, bw = size * ntr::icons::cells(guide) + 12 * ui, bh = size + 8 * ui;
                 const float x = v.bottom.x + std::max(0.0f, (v.bottom.w - bw) / 2), y = v.bottom.y + 4 * ui;
                 gl_->fill({x, y, bw, bh}, 0xC0000000u);
                 gl_->text(x + 6 * ui, y + 4 * ui, size, guide, 0xFFFFFFFFu);
@@ -2280,6 +2288,7 @@ private:
             ms.rumble = view.rumble;
             ms.action_prompt = view.action_prompt;
             ms.button_text = view.button_text;
+            ms.button_icons = view.button_icons;
             ms.compute = view.compute;
             ms.language = view.language;
             ms.menu_pause = view.menu_pause;
@@ -2291,7 +2300,7 @@ private:
             ms.minimap = view.minimap;
             ms.one_camera = view.one_camera;
             ms.buttons = view.buttons;
-            ms.pad_face = menu.pad_face;
+            ms.pad_face = menu.pad_face, ms.pad_family = menu.pad_family;
             ms.trophy_key = g_trophy_key.load(), ms.trophy_icons_ok = ntr::http_available();
             ms.icons_state = g_trophy_dl.state.load(), ms.icons_done = g_trophy_dl.done.load();
             ms.icons_total = g_trophy_dl.total.load(), ms.icons_missing = g_trophy_dl.missing.load();
@@ -2793,7 +2802,10 @@ uint32_t keyboard_buttons(const ntr::ButtonMap& m, const ntr::VehicleBinds* boat
 // The "Button names in text" setting (ph_dialogue.hpp): which controls the game's text names, and each token's name.
 // Touch without Button actions (the stylus's text is right); a controller's buttons when one is in use (the first
 // connected; on a phone without one, its on-screen DS buttons); else the keyboard's keys.
-const char* pad_text_name(SDL_Gamepad* pad, int button) {
+// `icons`: the "Button icons" setting, a control's icon (button_icons.hpp) for its name where it has one.
+std::string pad_text_name(SDL_Gamepad* pad, int button, bool icons) {
+    if (icons)
+        if (std::string icon = ntr::icons::button_icon(pad, button); !icon.empty()) return icon;
     if (pad && button >= SDL_GAMEPAD_BUTTON_SOUTH && button <= SDL_GAMEPAD_BUTTON_NORTH)
         switch (SDL_GetGamepadButtonLabel(pad, SDL_GamepadButton(button))) {
             case SDL_GAMEPAD_BUTTON_LABEL_A: return "A";
@@ -2809,18 +2821,25 @@ const char* pad_text_name(SDL_Gamepad* pad, int button) {
     return ntr::pad_short(button);
 }
 
+// A key's name, or its icon.
+std::string key_text_name(int sc, bool icons) {
+    if (icons)
+        if (std::string icon = ntr::icons::key_icon(sc); !icon.empty()) return icon;
+    const char* n = sc > 0 && sc < SDL_SCANCODE_COUNT ? SDL_GetScancodeName(SDL_Scancode(sc)) : "";
+    return n ? n : "";
+}
+
 // The Start control's name, for the Single title's "Press <name> to start": the controller's button when one is in use
 // (Controls not Touch), else the keyboard's key; "" with touch alone (a phone without a controller, or Controls: Touch on
 // a phone): "Tap to start".
-std::string start_control_name(const ntr::ButtonMap& m, int pad_mode, SDL_Gamepad* pad) {
-    if (pad && pad_mode != 2) return pad_text_name(pad, m.pad[size_t(ntr::kDsStart)]);
+std::string start_control_name(const ntr::ButtonMap& m, int pad_mode, SDL_Gamepad* pad, bool icons) {
+    if (pad && pad_mode != 2) return pad_text_name(pad, m.pad[size_t(ntr::kDsStart)], icons);
 #ifdef __ANDROID__
-    (void)m;
+    (void)m, (void)icons;
     return "";
 #else
-    const int sc = m.key[size_t(ntr::kDsStart)];
-    const char* n = sc > 0 && sc < SDL_SCANCODE_COUNT ? SDL_GetScancodeName(SDL_Scancode(sc)) : "";
-    return n && *n ? n : "Start";
+    const std::string n = key_text_name(m.key[size_t(ntr::kDsStart)], icons);
+    return n.empty() ? "Start" : n;
 #endif
 }
 
@@ -2830,7 +2849,8 @@ struct TextControls {
     bool operator==(const TextControls&) const = default;
 };
 
-TextControls text_controls(const ntr::ButtonMap& m, bool pad_play, bool stick, int pad_mode, SDL_Gamepad* pad) {
+TextControls text_controls(const ntr::ButtonMap& m, bool pad_play, bool stick, int pad_mode, SDL_Gamepad* pad,
+                           bool icons) {
     TextControls t;
     if (!pad_play) return t;
     static constexpr std::pair<const char*, int> kTokens[] = {{"A", ntr::kDsA}, {"B", ntr::kDsB}, {"X", ntr::kDsX}};
@@ -2842,23 +2862,31 @@ TextControls text_controls(const ntr::ButtonMap& m, bool pad_play, bool stick, i
 #endif
     if (use_pad) {
         t.scheme = ntr::bmg::kPad;
-        for (const auto& [tok, ds] : kTokens) t.names[tok] = pad ? pad_text_name(pad, m.pad[size_t(ds)]) : ntr::kDsButtonNames[ds];
+        for (const auto& [tok, ds] : kTokens) {
+            std::string& n = t.names[tok];
+            n = pad ? pad_text_name(pad, m.pad[size_t(ds)], icons) : icons ? ntr::icons::ds_button_icon(ds) : "";
+            if (n.empty()) n = ntr::kDsButtonNames[ds];
+        }
         t.names["MOVE"] = pad && stick ? "the left stick" : pad ? "the D-pad" : "the stick";
+        if (pad && icons)
+            t.names["MOVE"] =
+                ntr::icons::pad_icon(ntr::icons::pad_family(pad), stick ? ntr::icons::kStick : ntr::icons::kDpad);
         return t;
     }
     t.scheme = ntr::bmg::kKeyboard;
     const auto key = [&](int ds) {
-        const int sc = m.key[size_t(ds)];
-        const char* n = sc > 0 && sc < SDL_SCANCODE_COUNT ? SDL_GetScancodeName(SDL_Scancode(sc)) : "";
-        return std::string(n && *n ? n : "?");
+        const std::string n = key_text_name(m.key[size_t(ds)], icons);
+        return n.empty() ? std::string("?") : n;
     };
     for (const auto& [tok, ds] : kTokens) t.names[tok] = key(ds);
     if (m.key[ntr::kDsUp] == SDL_SCANCODE_UP && m.key[ntr::kDsDown] == SDL_SCANCODE_DOWN &&
         m.key[ntr::kDsLeft] == SDL_SCANCODE_LEFT && m.key[ntr::kDsRight] == SDL_SCANCODE_RIGHT)
-        t.names["MOVE"] = "the arrow keys";
+        t.names["MOVE"] = icons ? ntr::icons::arrow_keys_icon() : "the arrow keys";
     else {  // ("WASD"; "I/J/K/Numpad 5" when a name is longer than a letter)
         const std::string k[4] = {key(ntr::kDsUp), key(ntr::kDsLeft), key(ntr::kDsDown), key(ntr::kDsRight)};
-        const bool letters = std::all_of(std::begin(k), std::end(k), [](const std::string& s) { return s.size() == 1; });
+        const bool letters = std::all_of(std::begin(k), std::end(k), [](const std::string& s) {
+            return s.size() == 1 || ntr::icons::starts_with_icon(s);
+        });
         std::string& move = t.names["MOVE"];
         for (int i = 0; i < 4; ++i) move += (i && !letters ? "/" : "") + k[i];
     }
@@ -3824,7 +3852,7 @@ int main(int argc, char** argv) {
     std::vector<SDL_Gamepad*> pads;
     TextControls text_shown = {ntr::bmg::kPad, {{"", ""}}};  // (none yet: the first frame sets them)
     std::string title_key_shown = "Start";
-    ntr::HintKeys hint_keys_shown = {"?", "?", "?", "?"};
+    ntr::HintKeys hint_keys_shown = {"?", "?", "?", "?", "?"};
     bool hint_press = false, hint_was_down = false;  // a press on a Single key hint: not the touch screen's
     auto open_pad = [&](SDL_JoystickID id) {
         for (SDL_Gamepad* p : pads)
@@ -3923,6 +3951,7 @@ int main(int argc, char** argv) {
         ms.rumble = settings.rumble;
         ms.action_prompt = settings.action_prompt;
         ms.button_text = settings.button_text;
+        ms.button_icons = settings.button_icons;
         ms.compute = settings.compute;
         ms.language = settings.language;
         ms.menu_pause = settings.menu_pause;
@@ -3933,7 +3962,7 @@ int main(int argc, char** argv) {
         ms.minimap = settings.minimap;
         ms.one_camera = settings.one_camera;
         ms.buttons = settings.buttons;
-        ms.pad_face = menu.pad_face;
+        ms.pad_face = menu.pad_face, ms.pad_family = menu.pad_family;
         ms.trophy_key = g_trophy_key.load(), ms.trophy_icons_ok = ntr::http_available();
         ms.icons_state = g_trophy_dl.state.load(), ms.icons_done = g_trophy_dl.done.load();
         ms.icons_total = g_trophy_dl.total.load(), ms.icons_missing = g_trophy_dl.missing.load();
@@ -4020,6 +4049,7 @@ int main(int argc, char** argv) {
         settings.rumble = ms.rumble;
         settings.action_prompt = ms.action_prompt;
         settings.button_text = ms.button_text;
+        settings.button_icons = ms.button_icons;
         settings.compute = ms.compute;
         settings.language = ms.language;
         settings.menu_pause = ms.menu_pause;
@@ -4314,7 +4344,8 @@ int main(int argc, char** argv) {
                     const int b = e.gbutton.button;
                     SDL_Gamepad* event_pad = SDL_GetGamepadFromID(e.gbutton.which);
 #ifndef __ANDROID__
-                    if (event_pad) menu.pad_face = ntr::menu_pad_face(event_pad);  // (the menu names its buttons)
+                    if (event_pad)  // (the menu names its buttons)
+                        menu.pad_face = ntr::menu_pad_face(event_pad), menu.pad_family = ntr::icons::pad_family(event_pad);
                     if (map_edit) {  // the minimap's edit mode (its sticks, D-pad and L / R are read below)
                         const int ds = ntr::ds_of_pad(settings.buttons, b);
                         if (ds == ntr::kDsA) map_edit_end(true);
@@ -4650,7 +4681,7 @@ int main(int argc, char** argv) {
         {  // "Button names in text": the controls the game's text names (ph_dialogue.hpp)
             ph::dialogue::set_enabled(settings.button_text && !rom_patched);
             TextControls tc = text_controls(settings.buttons, settings.pad_play && !rom_patched, settings.stick,
-                                            settings.pad_mode, pads.empty() ? nullptr : pads.front());
+                                            settings.pad_mode, pads.empty() ? nullptr : pads.front(), settings.button_icons);
             if (!(tc == text_shown)) text_shown = tc, ph::dialogue::set_controls(tc.scheme, tc.names);
             {  // (the Single layout's key hints: the controls they name)
                 ntr::HintKeys hk;
@@ -4660,8 +4691,9 @@ int main(int argc, char** argv) {
                 hk.map = hk.hide = "";  // (touch: the hints are tapped; L3 and F6 are the PC's)
 #else
                 const bool pad_used = pad && settings.pad_mode != 2;
-                hk.map = pad_used ? ntr::pad_short(ntr::kPadLeftStick) : "Tab";
-                hk.hide = pad_used ? "" : "F6";
+                const bool icons = settings.button_icons;
+                hk.map = pad_used ? pad_text_name(pad, ntr::kPadLeftStick, icons) : key_text_name(SDL_SCANCODE_TAB, icons);
+                hk.hide = pad_used ? "" : key_text_name(SDL_SCANCODE_F6, icons);
 #endif
                 hk.act = tc.scheme == ntr::bmg::kTouch ? "" : tc.names["A"];
                 hk.back = tc.scheme == ntr::bmg::kTouch ? "" : tc.names["B"];
@@ -4673,7 +4705,7 @@ int main(int argc, char** argv) {
             }
             // (the Single title's prompt: the Start control's name)
             if (std::string k = start_control_name(settings.buttons, settings.pad_mode,
-                                                   pads.empty() ? nullptr : pads.front());
+                                                   pads.empty() ? nullptr : pads.front(), settings.button_icons);
                 k != title_key_shown) {
                 title_key_shown = k;
                 std::lock_guard<std::mutex> lock(shared.title_mutex);
@@ -4946,6 +4978,8 @@ int main(int argc, char** argv) {
             settings.action_prompt = want != 0, changed = true;
         if (const int want = ntr::pad::button_text.exchange(-1); want >= 0 && (want != 0) != settings.button_text)
             settings.button_text = want != 0, changed = true;
+        if (const int want = ntr::pad::button_icons.exchange(-1); want >= 0 && (want != 0) != settings.button_icons)
+            settings.button_icons = want != 0, changed = true;
         if (const int want = ntr::pad::compute.exchange(-1); want >= 0 && (want != 0) != settings.compute)
             settings.compute = want != 0, changed = video = true;
         ntr::pad::compute_failed = shared.compute_failed.load();

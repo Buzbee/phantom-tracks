@@ -184,6 +184,7 @@ final class ScopedPrefs {
                 putBoolean(ctx, registry, 0, "rumble", false);
                 putBoolean(ctx, registry, 0, "action_prompt", false);
                 putBoolean(ctx, registry, 0, "button_text", false);
+                putBoolean(ctx, registry, 0, "button_icons", true);
                 putInt(ctx, registry, 0, "zelda_move", 0);
             } else {
                 final List<GameConfig> games = registry.games();
@@ -192,6 +193,7 @@ final class ScopedPrefs {
                 e.putString("language", sh.getString("language", "auto"));
                 e.putBoolean("action_prompt", sh.getBoolean("action_prompt", false));  // (both games)
                 e.putBoolean("button_text", sh.getBoolean("button_text", false));  // (both games)
+                e.putBoolean("button_icons", sh.getBoolean("button_icons", true));  // (both games)
                 if (games.get(idx).boatControls) {
                     e.putInt("sail_speed", sh.getInt("sail_speed", 0));
                     e.putBoolean("sea_cam_invert", sh.getBoolean("sea_cam_invert", false));

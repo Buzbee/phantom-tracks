@@ -725,6 +725,8 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
                     int(Category::Game), "Speak / Read / Lift / Open above what A acts on", "action_prompt"});
     opts.push_back({"Button names in text", {"Off", "On"}, is_on(get("button_text", "0")) ? 1 : 0, {}, Kind::Toggle,
                     int(Category::Game), "The game's stylus instructions name your keys and buttons", "button_text"});
+    opts.push_back({"Button icons", {"Off", "On"}, is_on(get("button_icons", "1")) ? 1 : 0, {}, Kind::Toggle,
+                    int(Category::Game), "Keys and buttons shown as icons, not names", "button_icons"});
     if (scope == 0 || scope == 1) {
         opts.push_back({"Join dual-screen 3D (PH test)", {"Off", "On"}, is_on(get("join_screens", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Game), "", "join_screens"});
     }
@@ -749,7 +751,7 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
         case Category::Game: {
             std::vector<std::pair<std::string, std::string>> defs = {
                 {"language", "auto"}, {"slot", "1"}, {"join_screens", "0"}, {"auto_duet", "0"}, {"action_prompt", "0"},
-                {"button_text", "0"},
+                {"button_text", "0"}, {"button_icons", "1"},
             };
             if (game_id.empty() || game_id == "st") defs.push_back({"zelda_move", "0"});
             if (game_id.empty() || game_id == "ph") {

@@ -1251,6 +1251,10 @@ final class GameMenu {
                 prefs.edit().putBoolean("button_text", on).apply();
                 NativeInput.nativeSetButtonText(on);
             });
+        toggleRow(list, "controls.button_icons", null, prefs.getBoolean("button_icons", true), on -> {
+            prefs.edit().putBoolean("button_icons", on).apply();
+            NativeInput.nativeSetButtonIcons(on);
+        });
         choiceRow(list, "controls.stick", null, new String[] {"D-pad", "Analog"}, pad.stickMode() ? 1 : 0, null,
                 i -> pad.setStickMode(i == 1));
         choiceRow(list, "controls.pointer_speed", null, new String[] {"Slow", "Normal", "Fast"},

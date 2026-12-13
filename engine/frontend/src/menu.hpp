@@ -76,6 +76,7 @@ public:
     // wheel, keys and buttons do). -1: none, the list follows the row chosen. pin_where: the tab and page it is for.
     int scroll_pin = -1, ach_scroll_pin = -1, pin_where = -1;
     bool pad_hints = false;          // the footer names the gamepad's buttons (else the keyboard's keys)
+    icons::Family pad_family = icons::Family::Xbox;  // the controller last pressed: whose icons it has (pad_icons.hpp)
     std::array<int, 4> pad_face{1, 2, 3, 4};  // the controller last pressed: its face buttons' letters (menu_pad_face)
 
     static constexpr int kPopupSlot = 1 << 20;        // States: a slot's Load / Save here

@@ -12,7 +12,8 @@
 
 namespace ntr {
 
-// The prompt: `before` [key] `after`, the key drawn as a keycap; with `key` empty only `before` ("Tap to start").
+// The prompt: `before` [key] `after`, the key drawn as a keycap (a button's icon as it is:
+// button_icons.hpp); with `key` empty only `before` ("Tap to start").
 struct TitlePrompt {
     std::string before = "Press", key = "Start", after = "to start";
 };
@@ -43,8 +44,9 @@ inline void draw_title_words(GlPresenter& gl, const SingleViews& s, const TitleP
     const float gap = cap * 0.45f, pad = cap * 0.38f;
     const float w_before = gl.label(0, 0, cap, prompt.before, 0, 0, 0, 0, 1, false);
     const bool keyed = !prompt.key.empty();
-    const float key_cap = cap * 0.72f;
-    const float w_key = keyed ? gl.label(0, 0, key_cap, prompt.key, 0, 0, 0, 0, 1, false) + 2 * pad : 0.0f;
+    const bool icon = icons::starts_with_icon(prompt.key);
+    const float key_cap = cap * (icon ? 1.1f : 0.72f);
+    const float w_key = keyed ? gl.label(0, 0, key_cap, prompt.key, 0, 0, 0, 0, 1, false) + (icon ? 0.0f : 2 * pad) : 0.0f;
     const float w_after = keyed ? gl.label(0, 0, cap, prompt.after, 0, 0, 0, 0, 1, false) : 0.0f;
     const float total = w_before + (keyed ? gap + w_key + gap + w_after : 0.0f);
     if (total <= 0) return;  // (no HD font)
@@ -53,7 +55,12 @@ inline void draw_title_words(GlPresenter& gl, const SingleViews& s, const TitleP
     if (band) gl.round_box({x - cap, y - cap * 0.5f, total + 2 * cap, cap * 2.0f}, cap * 0.6f, 0x90000000u);
     if (alpha > 0.01f) {
         x += gl.label(x, y, cap, prompt.before, c.bottom, c.top, c.outline, out, alpha);
-        if (keyed) {
+        if (keyed && icon) {
+            x += gap;
+            gl.label(x, y + (cap - key_cap) / 2, key_cap, prompt.key, 0xFFF6F1E4u, 0, c.outline, out, alpha);
+            x += w_key + gap;
+            gl.label(x, y, cap, prompt.after, c.bottom, c.top, c.outline, out, alpha);
+        } else if (keyed) {
             x += gap;
             const float kh = cap * 1.45f;
             const auto a = [&](uint32_t argb) {

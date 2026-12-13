@@ -740,6 +740,10 @@ final class LauncherLook {
                 ScopedPrefs.putBoolean(a, registry, settingsScope, "button_text", v);
                 host.onRefresh();
             });
+            toggleRow(rows, "Button icons", sp.getBoolean("button_icons", true), accent, v -> {
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "button_icons", v);
+                host.onRefresh();
+            });
             // Spirit Tracks: Phantom Zelda (st_zelda.hpp; the PC launcher's "Phantom Zelda"), the USA release's.
             final boolean showSt = !registry.isSuite() ? cfg.trainControls
                     : (settingsScope == 0 || registry.games().get(

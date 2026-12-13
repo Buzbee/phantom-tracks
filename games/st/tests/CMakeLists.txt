@@ -48,6 +48,15 @@ add_executable(test_bmg_text ${NTR_ENGINE_DIR}/tests/test_bmg_text.cpp ${NTR_ENG
 target_include_directories(test_bmg_text PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME bmg_text COMMAND test_bmg_text)
 
+# The buttons and keys as icons (frontend/src/button_icons.hpp): each control's icon, the icon font, the label's text.
+include(${NTR_ENGINE_DIR}/cmake/ButtonIcons.cmake)
+ntr_button_icons(ICONS_TEST_SRC)
+add_executable(test_button_icons ${NTR_ENGINE_DIR}/tests/test_button_icons.cpp
+               ${NTR_ENGINE_DIR}/frontend/src/button_map.cpp ${ICONS_TEST_SRC})
+target_include_directories(test_button_icons PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include
+                           ${NTR_ENGINE_DIR}/third_party/stb)
+add_test(NAME button_icons COMMAND test_button_icons)
+
 # Button actions: the pointer on the game's screens (no game needed).
 add_executable(test_actions test_actions.cpp ${NTR_GAME_DIR}/frontend/src/st_actions.cpp)
 target_include_directories(test_actions PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
@@ -89,9 +98,11 @@ add_test(NAME dev_menu COMMAND test_dev_menu)
 # The PC menu both games share (frontend/src/menu.hpp, menu_model.hpp): its rows against tests/menu_manifest.txt,
 # every row of the menu before its tabs, the choices, and the keys, gamepad buttons and mouse (no window needed).
 if(TARGET SDL3::Headers)
+include(${NTR_ENGINE_DIR}/cmake/ButtonIcons.cmake)
+ntr_button_icons(MENU_ICONS_SRC)
 add_executable(test_menu ${NTR_ENGINE_DIR}/tests/test_menu.cpp ${NTR_ENGINE_DIR}/frontend/src/menu.cpp
                ${NTR_ENGINE_DIR}/frontend/src/menu_model.cpp ${NTR_ENGINE_DIR}/frontend/src/ui_text.cpp
-               ${NTR_ENGINE_DIR}/frontend/src/dev_menu.cpp ${NTR_ENGINE_DIR}/frontend/src/button_map.cpp)
+               ${NTR_ENGINE_DIR}/frontend/src/dev_menu.cpp ${NTR_ENGINE_DIR}/frontend/src/button_map.cpp ${MENU_ICONS_SRC})
 target_include_directories(test_menu PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include
                            ${NTR_ENGINE_DIR}/third_party/stb)
 target_compile_definitions(test_menu PRIVATE "MENU_MANIFEST=\"${NTR_ENGINE_DIR}/tests/menu_manifest.txt\""

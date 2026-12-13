@@ -11,6 +11,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "button_icons.hpp"
 #include "hd_text.hpp"
 #include "layout.hpp"
 #include "ntr/runtime.hpp"
@@ -71,7 +72,7 @@ public:
                 uint32_t outline = 0, float outline_px = 0.0f, float alpha = 1.0f, bool draw = true);
     // A filled box with rounded corners (`radius` pixels; the key hints' pills).
     void round_box(const Rect& where, float radius, uint32_t argb);
-    // 8x8 characters at `size` pixels each; returns the width drawn.
+    // 8x8 characters at `size` pixels each (a button's icon wider: icons::cells); returns the width drawn.
     float text(float x, float y, float size, const std::string& s, uint32_t argb);
 
     // The menu's drawing (menu.cpp). A box with rounded corners (`border` > 0: only its outline, that thick); a

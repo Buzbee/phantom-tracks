@@ -84,14 +84,8 @@ void arrow(GlPresenter& gl, float cx, float cy, float s, int dir, uint32_t c) { 
     }
 }
 
-// A button's sign in the footer (a gamepad's face button round, the others a key cap). Returns its width.
-float glyph_width(const std::string& k, bool pad, const MenuState& s, float u) {
-    if (k == "UPDOWN" || k == "LEFTRIGHT") return kArrowsW * u;
-    const std::string word = key_word(k, pad, s);
-    const bool round = pad && word.size() == 1 && std::strchr("ABXY", word[0]);
-    return round ? kGlyphH * u : std::max(kGlyphH * u, ui_text_width(kGlyphPx * u, word) + 14 * u);
-}
-
+// A button's sign in the footer: its icon (Button icons), else its word (a gamepad's face button round, the others a
+// key cap). Returns its width (sign_width).
 float glyph(GlPresenter& gl, const std::string& k, bool pad, const MenuState& s, float x, float cy, float u) {
     const float h = kGlyphH * u;
     if (k == "UPDOWN" || k == "LEFTRIGHT") {
@@ -102,6 +96,7 @@ float glyph(GlPresenter& gl, const std::string& k, bool pad, const MenuState& s,
         else arrow(gl, b.x + 12 * u, cy, 5 * u, 2, kText), arrow(gl, b.x + 26 * u, cy, 5 * u, 3, kText);
         return b.w;
     }
+    if (const std::string icon = key_icon(k, pad, s); !icon.empty()) return gl.ui_text(x, cy, ui_icon_px(h), icon, kText);
     const std::string word = key_word(k, pad, s);
     const bool round = pad && word.size() == 1 && std::strchr("ABXY", word[0]);
     const float w = round ? h : std::max(h, ui_text_width(kGlyphPx * u, word) + 14 * u);
@@ -295,9 +290,9 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
     gl.fill({g.header.x + g.header.w * 0.28f, rail_y, g.header.w * 0.72f, 1 * u}, kEdge);
 
     // The tabs.
-    glyph(gl, "L", pad_hints, s, g.tab_l.x + (g.tab_l.w - glyph_width("L", pad_hints, s, u)) / 2,
+    glyph(gl, "L", pad_hints, s, g.tab_l.x + (g.tab_l.w - sign_width("L", pad_hints, s, u)) / 2,
           g.tab_l.y + g.tab_l.h / 2, u);
-    glyph(gl, "R", pad_hints, s, g.tab_r.x + (g.tab_r.w - glyph_width("R", pad_hints, s, u)) / 2,
+    glyph(gl, "R", pad_hints, s, g.tab_r.x + (g.tab_r.w - sign_width("R", pad_hints, s, u)) / 2,
           g.tab_r.y + g.tab_r.h / 2, u);
     for (size_t i = 0; i < g.tabs.size(); i++) {
         const ntr::Rect& b = g.tabs[i];

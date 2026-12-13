@@ -248,6 +248,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetButtonText)(
     ntr::pad::button_text.store(on != JNI_FALSE ? 1 : 0);
 }
 
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetButtonIcons)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::button_icons.store(on != JNI_FALSE ? 1 : 0);
+}
+
 extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeButtonTextRules)(JNIEnv*, jclass) {
     return ntr::pad::button_text_rules.load() ? JNI_TRUE : JNI_FALSE;
 }

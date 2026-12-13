@@ -131,6 +131,8 @@ public final class NativeInput {
     public static native int nativeZeldaHud();
     /** The game's stylus instructions name the player's buttons (Button actions). */
     public static native void nativeSetButtonText(boolean on);
+    /** Buttons and keys shown as icons instead of their names (button_icons.hpp). */
+    public static native void nativeSetButtonIcons(boolean on);
     /** The game has rules for Button names in text (Spirit Tracks: once st_dialogue_rules.cpp has some). */
     public static native boolean nativeButtonTextRules();
 

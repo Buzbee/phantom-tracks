@@ -11,6 +11,8 @@
 #include <cstdint>
 #include <string>
 
+#include "button_icons.hpp"
+
 namespace ntr::prompt {
 
 // (Phantom Hourglass's first ten keep their order: ph_prompt.hpp's tests and tables use them.)
@@ -23,9 +25,11 @@ inline const char* verb_name(Verb v) {
     return i >= 0 && i < int(sizeof kNames / sizeof kNames[0]) ? kNames[i] : "";
 }
 
-// The label as shown: "A Speak" with Button actions (A acts on it), else "Speak" (a touch on it does).
-inline std::string label(Verb v, bool button_actions) {
-    return std::string(button_actions ? "A " : "") + verb_name(v);
+// The label as shown: "A Speak" with Button actions (A acts on it), else "Speak" (a touch on it does). `key`: the
+// control that is A, shown instead of the letter when it is an icon (Button icons, button_icons.hpp).
+inline std::string label(Verb v, bool button_actions, const std::string& key = "") {
+    if (!button_actions) return verb_name(v);
+    return (icons::starts_with_icon(key) ? key : std::string("A")) + " " + verb_name(v);
 }
 
 // The label drawn above (x, y), the target's point on the touch screen (DS pixels; with a wide picture x runs from
@@ -35,7 +39,7 @@ template <class G, class R>
 void draw_label(G& gl, const R& bottom, int extra, float ui, float x, float y, const std::string& text) {
     const float px = bottom.w / (256.0f + 2.0f * float(extra)), py = bottom.h / 192.0f;
     const float X = bottom.x + (x + float(extra)) * px, Y = bottom.y + y * py;
-    const float size = 10 * ui, bw = size * float(text.size()) + 10 * ui, bh = size + 8 * ui;
+    const float size = 10 * ui, bw = size * icons::cells(text) + 10 * ui, bh = size + 8 * ui;
     const float bx = std::clamp(X - bw / 2, bottom.x, std::max(bottom.x, bottom.x + bottom.w - bw));
     const float by = std::clamp(Y - bh - 5 * ui, bottom.y, std::max(bottom.y, bottom.y + bottom.h - bh));
     gl.fill({bx, by, bw, bh}, 0xE01B1D24u);

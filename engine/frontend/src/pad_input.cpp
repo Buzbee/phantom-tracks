@@ -52,6 +52,7 @@ std::atomic<int> zelda_move{-1};
 std::atomic<bool> zelda_key{false};
 std::atomic<int> zelda_hud{0};
 std::atomic<int> button_text{-1};
+std::atomic<int> button_icons{-1};
 std::atomic<bool> button_text_rules{true};
 std::mutex pad_map_mutex;
 std::string pad_map_text;

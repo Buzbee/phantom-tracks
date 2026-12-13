@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include "button_icons.hpp"
 #include "hd_text.hpp"
 #include "stb_truetype.h"
 
@@ -45,18 +46,29 @@ float ui_cap_height(const stbtt_fontinfo* font, float px) {
     return cap > 1.0f ? cap : px * 0.7f;
 }
 
+float ui_advance(const stbtt_fontinfo* font, float px, uint32_t codepoint) {
+    if (icons::is_icon(codepoint)) return icons::advance(codepoint, ui_cap_height(font, px));
+    int advance = 0, bearing = 0;
+    stbtt_GetCodepointHMetrics(font, int(codepoint), &advance, &bearing);
+    return float(advance) * ui_font_scale(font, px);
+}
+
+float ui_icon_px(float height) {
+    const stbtt_fontinfo* font = game::hd_font_info();
+    const float cap = font ? ui_cap_height(font, 100.0f) / 100.0f : 0.7f;
+    return height / (icons::kTimesCapital * cap);
+}
+
 float ui_text_width(float px, const std::string& s) {
     const std::vector<uint32_t> cps = utf8_codepoints(s);
     const stbtt_fontinfo* font = game::hd_font_info();
-    if (!font) return float(cps.size()) * px * kUiFallbackScale;
+    if (!font) return icons::cells(s) * px * kUiFallbackScale;
     const float scale = ui_font_scale(font, float(ui_font_px(px)));
     float w = 0;
     uint32_t prev = 0;
     for (uint32_t c : cps) {
         if (prev) w += float(stbtt_GetCodepointKernAdvance(font, int(prev), int(c))) * scale;
-        int advance = 0, bearing = 0;
-        stbtt_GetCodepointHMetrics(font, int(c), &advance, &bearing);
-        w += float(advance) * scale;
+        w += ui_advance(font, float(ui_font_px(px)), c);
         prev = c;
     }
     return w;

@@ -191,6 +191,10 @@ final class MenuRows {
         add("controls.pad_play", CONTROLS, "", "Button actions", TOGGLE, "");
         add("controls.button_text", CONTROLS, "", "Button names in text", TOGGLE,
                 "With Button actions, the game's instructions for the stylus name the buttons that do it instead.");
+        add("controls.button_icons", CONTROLS, "", "Button icons", TOGGLE,
+                "Buttons as icons, by the controller in use (Xbox, PlayStation or Nintendo) or the buttons on the "
+                        + "screen: in the game's text with Button names in text, and the action prompt. Off: their "
+                        + "names.");
         add("controls.stick", CONTROLS, "", "Left stick", CHOICE,
                 "Analog: Link walks the way you push it, running at the rim (the on-screen pad too, like the 3DS's "
                         + "circle pad). D-pad: the stick is the D-pad.");
