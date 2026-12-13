@@ -231,6 +231,9 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetRumble)(JNIE
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetActionPrompt)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::action_prompt.store(on != JNI_FALSE ? 1 : 0);
 }
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPromptStyle)(JNIEnv*, jclass, jint v) {
+    ntr::pad::prompt_style.store(v >= 0 && v <= 3 ? v : 0);
+}
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetZeldaMove)(JNIEnv*, jclass, jint mode) {
     ntr::pad::zelda_move.store(mode != 0 ? 1 : 0);
@@ -246,6 +249,10 @@ extern "C" JNIEXPORT jint JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeZeldaHud)(JNIEn
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetButtonText)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::button_text.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetButtonIcons)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::button_icons.store(on != JNI_FALSE ? 1 : 0);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeButtonTextRules)(JNIEnv*, jclass) {

@@ -454,7 +454,9 @@ const GlPresenter::HdAtlasGlyph* GlPresenter::get_hd_glyph(uint16_t codepoint) {
     const float cap_units = float(hy1 - hy0);
     const float scale = (cap_units > 10.0f) ? (hd_atlas_px_ / cap_units) : stbtt_ScaleForPixelHeight(font, hd_atlas_px_ * 1.5f);
     int w = 0, h = 0, xoff = 0, yoff = 0;
-    unsigned char* bmp = stbtt_GetCodepointBitmap(font, scale, scale, int(codepoint), &w, &h, &xoff, &yoff);
+    unsigned char* bmp = icons::is_icon(codepoint)  // (a button's icon, button_icons.hpp)
+                             ? icons::bitmap(codepoint, hd_atlas_px_, &w, &h, &xoff, &yoff)
+                             : stbtt_GetCodepointBitmap(font, scale, scale, int(codepoint), &w, &h, &xoff, &yoff);
 
     HdAtlasGlyph g;
     g.w = w;
@@ -721,9 +723,11 @@ const GlPresenter::LabelGlyph* GlPresenter::get_label_glyph(uint32_t codepoint) 
     LabelGlyph lg;
     int adv = 0, lsb = 0;
     stbtt_GetCodepointHMetrics(font, int(codepoint), &adv, &lsb);
-    lg.advance = float(adv) * label_scale_;
+    const bool icon = icons::is_icon(codepoint);  // (a button's, button_icons.hpp)
+    lg.advance = icon ? icons::advance(codepoint, kLabelPx) : float(adv) * label_scale_;
     int w = 0, h = 0, xoff = 0, yoff = 0;
-    unsigned char* bmp = stbtt_GetCodepointBitmap(font, label_scale_, label_scale_, int(codepoint), &w, &h, &xoff, &yoff);
+    unsigned char* bmp = icon ? icons::bitmap(codepoint, kLabelPx, &w, &h, &xoff, &yoff)
+                              : stbtt_GetCodepointBitmap(font, label_scale_, label_scale_, int(codepoint), &w, &h, &xoff, &yoff);
     HdAtlasGlyph& g = lg.g;
     g.w = w, g.h = h, g.xoff = xoff, g.yoff = yoff;
     if (bmp && w > 0 && h > 0) {
@@ -817,13 +821,25 @@ void GlPresenter::round_box(const Rect& r, float radius, uint32_t argb) {
 }
 
 float GlPresenter::text(float x, float y, float size, const std::string& s, uint32_t argb) {
-    glUniform1i(u_mode_, 2);
-    set_color(u_color_, argb);
-    glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, font_tex_);
-    glActiveTexture(GL_TEXTURE0);
+    const auto letters = [&] {
+        glUniform1i(u_mode_, 2);
+        set_color(u_color_, argb);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, font_tex_);
+        glActiveTexture(GL_TEXTURE0);
+    };
+    letters();
     float cx = x;
-    for (unsigned char c : s) {
+    for (size_t i = 0; i < s.size(); i++) {
+        if (const std::string icon = s.substr(i, 3); icons::starts_with_icon(icon)) {  // (a button's, button_icons.hpp)
+            const float cap = size * 1.6f / icons::kTimesCapital, w = label(0, 0, cap, icon, 0, 0, 0, 0, 1, false);
+            label(cx + (icons::kCells * size - w) / 2, y + (size - cap) / 2, cap, icon, argb);
+            letters();
+            cx += icons::kCells * size;
+            i += 2;
+            continue;
+        }
+        unsigned char c = static_cast<unsigned char>(s[i]);
         if (c >= 128) c = '?';
         const float u0 = float(c % 16) * 8.0f / 128.0f, v0 = float(c / 16) * 8.0f / 64.0f;
         quad({cx, y, size, size}, u0, v0, u0 + 8.0f / 128.0f, v0 + 8.0f / 64.0f);
@@ -884,7 +900,10 @@ const GlPresenter::HdAtlasGlyph* GlPresenter::ui_glyph(uint32_t codepoint, int p
     }
     const float scale = ui_font_scale(font, float(px));
     int w = 0, h = 0, xoff = 0, yoff = 0;
-    unsigned char* bmp = stbtt_GetCodepointBitmap(font, scale, scale, int(codepoint), &w, &h, &xoff, &yoff);
+    unsigned char* bmp = px & kCrisp ? crisp_bitmap(font, px & ~kCrisp, codepoint, &w, &h, &xoff, &yoff)
+                         : icons::is_icon(codepoint)  // (a button's icon, button_icons.hpp)
+                             ? icons::bitmap(codepoint, ui_cap_height(font, float(px)), &w, &h, &xoff, &yoff)
+                             : stbtt_GetCodepointBitmap(font, scale, scale, int(codepoint), &w, &h, &xoff, &yoff);
     HdAtlasGlyph g;
     g.w = w, g.h = h, g.xoff = xoff, g.yoff = yoff;
     if (bmp && w > 0 && h > 0) {
@@ -908,6 +927,40 @@ const GlPresenter::HdAtlasGlyph* GlPresenter::ui_glyph(uint32_t codepoint, int p
     }
     if (bmp) stbtt_FreeBitmap(bmp, nullptr);
     return &ui_glyphs_.emplace(key, g).first->second;
+}
+
+float GlPresenter::sharp_label(float x, float cy, float cap, const std::string& s, uint32_t fill, uint32_t outline,
+                               float outline_px, bool draw) {
+    const stbtt_fontinfo* font = game::hd_font_info();
+    if (!font) return 0;
+    const std::vector<uint32_t> cps = utf8_codepoints(s);
+    // (an icon alone is as high as asked; letters, the height that fits their stems)
+    const int rows = cps.size() == 1 && icons::is_icon(cps[0]) ? std::max(1, int(std::lround(cap))) : crisp_cap(font, cap);
+    const float left = std::round(x), baseline = std::round(cy - float(rows) / 2) + float(rows);
+    const auto pass = [&](float dx, float dy, uint32_t argb, bool show) {
+        float pen = 0;
+        for (size_t i = 0; i < cps.size(); i++) {
+            const HdAtlasGlyph* g = show ? ui_glyph(cps[i], rows | kCrisp) : nullptr;
+            if (g && !g->empty) {
+                glUniform1i(u_mode_, 2);
+                set_color(u_color_, argb);
+                glActiveTexture(GL_TEXTURE1);
+                glBindTexture(GL_TEXTURE_2D, ui_font_tex_);
+                glActiveTexture(GL_TEXTURE0);
+                quad({left + std::round(pen) + float(g->xoff) + dx, baseline + float(g->yoff) + dy, float(g->w), float(g->h)}, g->u0, g->v0,
+                     g->u1, g->v1);
+            }
+            pen += crisp_advance(font, rows, cps[i], i + 1 < cps.size() ? cps[i + 1] : 0);
+        }
+        return pen;
+    };
+    if (!draw) return pass(0, 0, 0, false);
+    if (const float o = std::round(outline_px); outline >> 24 && o > 0) {
+        const float d = std::max(1.0f, std::round(o * 0.7071f));
+        const float offs[8][2] = {{o, 0}, {-o, 0}, {0, o}, {0, -o}, {d, d}, {-d, d}, {d, -d}, {-d, -d}};
+        for (const auto& f : offs) pass(f[0], f[1], outline, true);
+    }
+    return pass(0, 0, fill, true);
 }
 
 float GlPresenter::ui_text(float x, float cy, float px, const std::string& s, uint32_t argb, int align) {
@@ -939,9 +992,7 @@ float GlPresenter::ui_text(float x, float cy, float px, const std::string& s, ui
             quad({std::round(pen) + float(g->xoff), baseline + float(g->yoff), float(g->w), float(g->h)}, g->u0, g->v0,
                  g->u1, g->v1);
         }
-        int advance = 0, bearing = 0;
-        stbtt_GetCodepointHMetrics(font, int(c), &advance, &bearing);
-        pen += float(advance) * scale;
+        pen += ui_advance(font, float(ipx), c);
         prev = c;
     }
     return width;

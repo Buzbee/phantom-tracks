@@ -25,6 +25,7 @@ struct RomPicture {
 struct MenuPictures {
     std::array<RomPicture, kArtSlots> slot;  // (MenuArtSlot)
     std::array<std::string, 2> section{};    // the section heads kArtSection0 / 1 go beside
+    RomPicture bubble;                       // the game's speech bubble, the action prompt's box (action_prompt.hpp)
 };
 
 // The menu's pictures for `game` from its ROM (the whole .nds file).

@@ -370,6 +370,9 @@ MenuPictures menu_pictures(std::span<const uint8_t> rom, MenuGame game) {
         out.slot[size_t(r.slot)] = std::move(p);
         found++;
     }
+    const bool st = game == MenuGame::SpiritTracks;
+    out.bubble = rom_art::cell(rom_art::narc(rom_art::nds_file(rom, st ? "English/Screen/Layout/CmnM.bin" : "English/Menu/UI_main/UIM.bin")),
+                               st ? "cmnm" : "uim", st ? 39 : 31);
     std::fprintf(stderr, "menu: %d of %d pictures from the ROM\n", found, int(recipes.size()));
     return out;
 }

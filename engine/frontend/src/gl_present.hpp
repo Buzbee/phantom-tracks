@@ -11,6 +11,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "button_icons.hpp"
 #include "hd_text.hpp"
 #include "layout.hpp"
 #include "ntr/runtime.hpp"
@@ -69,9 +70,14 @@ public:
     // Returns the width (with `draw` false, only that). Nothing without an HD font.
     float label(float x, float y, float cap, const std::string& utf8, uint32_t fill, uint32_t fill_top = 0,
                 uint32_t outline = 0, float outline_px = 0.0f, float alpha = 1.0f, bool draw = true);
+    // The same for small words (the action prompt's): the letters made at just this size, fitted to the pixels
+    // (crisp_bitmap(), ui_text.hpp; `cap`: crisp_cap()), so they are sharp where label()'s are scaled. `cy`: the
+    // middle of the capitals; `outline_px` is rounded too.
+    float sharp_label(float x, float cy, float cap, const std::string& utf8, uint32_t fill, uint32_t outline = 0,
+                      float outline_px = 0.0f, bool draw = true);
     // A filled box with rounded corners (`radius` pixels; the key hints' pills).
     void round_box(const Rect& where, float radius, uint32_t argb);
-    // 8x8 characters at `size` pixels each; returns the width drawn.
+    // 8x8 characters at `size` pixels each (a button's icon wider: icons::cells); returns the width drawn.
     float text(float x, float y, float size, const std::string& s, uint32_t argb);
 
     // The menu's drawing (menu.cpp). A box with rounded corners (`border` > 0: only its outline, that thick); a
@@ -87,6 +93,7 @@ public:
     // pixels, `alpha` over the picture's own.
     void set_ui_image(int slot, int w, int h, const uint32_t* argb);
     void ui_image(int slot, const Rect& where, float alpha = 1.0f);
+    bool has_ui_image(int slot) const { return slot >= 0 && slot < kUiImages && ui_image_tex_[slot]; }
     // A part of one (u0, v0)-(u1, v1), 0-1 across it: a cell of a picture of many (the trophy icons).
     void ui_image_part(int slot, const Rect& where, float u0, float v0, float u1, float v1, float alpha = 1.0f);
     // All that is drawn from here on `alpha` as strong and `dy` pixels lower, until it is called again (1, 0: as it is;
@@ -114,6 +121,7 @@ private:
     void reset_hd_atlas(float px_height);
     const HdAtlasGlyph* get_hd_glyph(uint16_t codepoint);
     const HdAtlasGlyph* ui_glyph(uint32_t codepoint, int px);  // (the menu's atlas: each size its own glyphs)
+    static constexpr int kCrisp = 1 << 20;  // (added to `px`, which is then the capitals' height: crisp_bitmap()'s)
     struct LabelGlyph {
         HdAtlasGlyph g;
         float advance = 0;  // at the atlas's size

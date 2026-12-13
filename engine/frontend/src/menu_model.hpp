@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "achievement_view.hpp"
+#include "button_icons.hpp"
 #include "button_map.hpp"
 #include "dev_menu.hpp"
 #include "layout.hpp"
@@ -57,6 +58,7 @@ struct MenuState {
     // The controller in use: its face buttons' own letters (bottom, right, left, top; SDL_GamepadButtonLabel: 1 A, 2 B,
     // 3 X, 4 Y, 5 Cross, 6 Circle, 7 Square, 8 Triangle, 0 unknown). The footer and the bindings name the buttons so.
     std::array<int, 4> pad_face{1, 2, 3, 4};
+    icons::Family pad_family = icons::Family::Xbox;  // ...and whose icons it has (pad_icons.hpp)
     // Trophies: the icons' download (trophy_icons.hpp). A RetroAchievements Web API key saved; the download's state
     // (TrophyDownload::State), how far it is, and the trophies it found no badge for. trophy_icons_ok: it can run here.
     bool trophy_key = false, trophy_icons_ok = false;
@@ -76,10 +78,13 @@ struct MenuState {
     bool free_cam = false;     // the right stick orbits the camera on land
     bool rumble = false;       // the controller rumbles when Link is hurt
     bool action_prompt = false;  // Speak / Read / Lift / Open over what is in front of Link
+    int prompt_style = 0;        // ... its look (prompt::Style, action_prompt.hpp)
     // Both games: the game's stylus instructions name the player's keys and buttons (ph_dialogue.hpp, st_dialogue.hpp).
     // button_text_rules: the game has rules for it (Spirit Tracks: st::dialogue::has_rules()); without, no row.
     bool button_text = false;
     bool button_text_rules = true;
+    // Both games: buttons and keys shown as icons instead of their names (button_icons.hpp).
+    bool button_icons = true;
     // Spirit Tracks: Phantom Zelda's controls (st_zelda.hpp): 0 Drawn path (the DS's), 1 Free move; zelda_ok: the USA
     // release (else the row is greyed and stays on Drawn path).
     int zelda_move = 0;
@@ -112,7 +117,7 @@ struct MenuArt {
     int emblem_frames() const { return has(kArtEmblem0) ? has(kArtEmblem1) ? has(kArtEmblem2) ? 3 : 2 : 1 : 0; }
     // The player's trophy icons (trophy_icons.hpp), one picture in the presenter's slot kArtTrophyIcons: its grid of
     // cells, and each trophy's cell by its number (-1 none; lock_cell: its locked look).
-    static constexpr int kArtTrophyIcons = 7;
+    static constexpr int kArtTrophyIcons = 7;  // (6: the action prompt's bubble, action_prompt.hpp)
     static constexpr int kTrophyCell = 64;  // (a cell's side, in its own pixels: TrophyIcons::kCell)
     int trophy_cols = 0, trophy_rows = 0;
     std::vector<int> trophy_cell, trophy_lock_cell;
@@ -164,8 +169,8 @@ enum MenuRowId {
     kRowKeyBind0, kRowKeyBindLast = kRowKeyBind0 + kDsButtons - 1, kRowKeyBlow, kRowKeyLid, kRowKeyReset,
     kRowDev0, kRowDevLast = kRowDev0 + ntr::dev::kRowCount - 1,
     kRowInfoBuild, kRowInfoRom, kRowInfoFps, kRowInfoButtons, kRowInfoMenu, kRowUnpaced, kRowDevTab,
-    kRowSailSpeed, kRowSeaCam, kRowFreeCam, kRowRumble, kRowActionPrompt, kRowButtonText,
-    kRowZeldaMove, kRowKeyZelda, kRowTwoScreen,
+    kRowSailSpeed, kRowSeaCam, kRowFreeCam, kRowRumble, kRowActionPrompt, kRowButtonText, kRowButtonIcons,
+    kRowZeldaMove, kRowKeyZelda, kRowTwoScreen, kRowPromptStyle,
     kMenuRowCount
 };
 

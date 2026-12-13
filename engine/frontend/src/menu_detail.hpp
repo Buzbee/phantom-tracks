@@ -6,10 +6,13 @@
 #include <array>
 #include <cctype>
 #include <cstdint>
+#include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "menu.hpp"
+#include "ui_text.hpp"
 
 namespace ntr {
 namespace menu_detail {
@@ -201,6 +204,36 @@ inline std::string key_word(const std::string& k, bool pad, const MenuState& s) 
     return k;
 }
 
+// ...and its icon (the "Button icons" setting; button_icons.hpp); "": none, its word is written.
+inline std::string key_icon(const std::string& k, bool pad, const MenuState& s) {
+    if (!s.button_icons) return "";
+    if (pad) {
+        for (int ds = 0; ds < kDsButtons; ds++) {
+            std::string name = kDsButtonNames[ds];
+            for (char& c : name) c = char(std::toupper(static_cast<unsigned char>(c)));
+            const int p = s.buttons.pad[size_t(ds)];
+            if (name == k && p >= 0)
+                return icons::button_icon(s.pad_family, p, p <= kPadNorth ? s.pad_face[size_t(p)] : 0);
+        }
+        return "";
+    }
+    static constexpr std::pair<const char*, int> kKeys[] = {
+        {"A", SDL_SCANCODE_RETURN}, {"B", SDL_SCANCODE_ESCAPE}, {"Esc", SDL_SCANCODE_ESCAPE}, {"X", SDL_SCANCODE_S},
+        {"Y", SDL_SCANCODE_L}, {"START", SDL_SCANCODE_F1}, {"SELECT", SDL_SCANCODE_DELETE}};
+    for (const auto& [name, code] : kKeys)
+        if (k == name) return icons::key_icon(code);
+    return "";
+}
+
+// How wide a hint's button is, drawn (menu_draw.cpp's glyph): its icon, else its word on a key cap (a gamepad's face
+// button round).
+inline float sign_width(const std::string& k, bool pad, const MenuState& s, float u) {
+    if (k == "UPDOWN" || k == "LEFTRIGHT") return kArrowsW * u;
+    if (const std::string icon = key_icon(k, pad, s); !icon.empty()) return ui_text_width(ui_icon_px(kGlyphH * u), icon);
+    const std::string word = key_word(k, pad, s);
+    const bool round = pad && word.size() == 1 && std::strchr("ABXY", word[0]);
+    return round ? kGlyphH * u : std::max(kGlyphH * u, ui_text_width(kGlyphPx * u, word) + 14 * u);
+}
 
 }  // namespace menu_detail
 

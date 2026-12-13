@@ -79,18 +79,26 @@ inline bool draw_message_box(GlPresenter& gl, const Frame& frame, const LayerJob
 }
 
 // A key hint (his pill): a dark rounded box `h` high with the control's keycap (`key`; none when empty: a tap on it)
-// and what it does. Returns the width (with `draw` false, only that).
+// and what it does; a button's icon (button_icons.hpp) is drawn as it is, without the keycap. Returns the width (with
+// `draw` false, only that).
 inline float hint_pill(GlPresenter& gl, float x, float y, float h, const std::string& key, const std::string& word,
                        float alpha = 1.0f, bool draw = true) {
     const float pad = h * 0.2f, cap = h * 0.36f, kcap = h * 0.30f, kh = h * 0.70f;
-    const float kw = key.empty() ? 0.0f : gl.label(0, 0, kcap, key, 0, 0, 0, 0, 1, false) + h * 0.36f;
+    const bool icon = icons::starts_with_icon(key);
+    const float icap = kh / icons::kTimesCapital;  // (the icon as tall as the keycap)
+    const float kw = key.empty() ? 0.0f
+                     : icon      ? gl.label(0, 0, icap, key, 0, 0, 0, 0, 1, false)
+                                 : gl.label(0, 0, kcap, key, 0, 0, 0, 0, 1, false) + h * 0.36f;
     const float ww = gl.label(0, 0, cap, word, 0, 0, 0, 0, 1, false);
     const float w = pad + (kw > 0 ? kw + pad : 0.0f) + ww + pad;
     if (!draw || ww <= 0) return ww > 0 ? w : 0.0f;
     const auto a = [&](uint32_t argb) { return (uint32_t(float(argb >> 24) * alpha) << 24) | (argb & 0xFFFFFFu); };
     gl.round_box({x, y, w, h}, h * 0.3f, a(0xC81B1D24u));
     float cx = x + pad;
-    if (kw > 0) {
+    if (kw > 0 && icon) {
+        gl.label(cx, y + (h - icap) / 2, icap, key, 0xFFEDE6D2u, 0, 0, 0, alpha);
+        cx += kw + pad;
+    } else if (kw > 0) {
         const float ky = y + (h - kh) / 2;
         gl.round_box({cx, ky + kh * 0.08f, kw, kh}, kh * 0.22f, a(0xBE15130Fu));
         gl.round_box({cx, ky, kw, kh * 0.92f}, kh * 0.22f, a(0xFFEDE6D2u));
@@ -102,9 +110,11 @@ inline float hint_pill(GlPresenter& gl, float x, float y, float h, const std::st
 }
 
 // The controls the key hints name (the window's thread works them out, as the title's Start): "" for none (touch:
-// the hint is tapped). `act`: the A button's name with Button actions (the action prompt's "Space Read").
+// the hint is tapped). `act`: the A button's name with Button actions (the action prompt's "Space Read"). `zelda`:
+// Spirit Tracks' Phantom Zelda key, with a controller its D-pad up too ("R/D-Up"). With Button icons each is its icon.
 struct HintKeys {
-    std::string map, hide, act, back;
+    std::string map, hide, act, back, zelda;
+    std::string place;  // (not the Single layout's: the minimap's edit mode, its whole line, minimap_draw.hpp)
     bool operator==(const HintKeys&) const = default;
 };
 

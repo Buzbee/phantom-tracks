@@ -56,7 +56,9 @@ extern std::atomic<int> free_cam;        // 0 off, 1 on
 extern std::atomic<int> rumble;          // 0 off, 1 on
 extern std::atomic<int> button_text;     // both games: button names in text (0 off, 1 on); -1: no change
 extern std::atomic<bool> button_text_rules;  // the game has rules for it (set by the game; the phone shows the row)
+extern std::atomic<int> button_icons;    // both games: buttons shown as icons (0 off, 1 on); -1: no change
 extern std::atomic<int> action_prompt;   // 0 off, 1 on
+extern std::atomic<int> prompt_style;    // its look (prompt::Style, action_prompt.hpp); -1: no change
 extern std::atomic<int> pointer_speed;  // Pointer speed (0 Slow, 1 Normal, 2 Fast); -1: no change
 extern std::atomic<int> choice_select;  // Choices with D-pad (0 off, 1 on); -1: no change
 // The game waits between frames while this is set: the menu is open with Pause in this menu on (the phone's menu sets

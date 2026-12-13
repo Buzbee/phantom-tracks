@@ -120,6 +120,7 @@ static void test_suite_settings() {
     };
     const std::vector<std::pair<std::string, std::string>> ph_enh_defs = {
         {"sail_speed", "0"}, {"sea_cam_invert", "0"}, {"free_cam", "0"}, {"rumble", "0"}, {"action_prompt", "0"},
+        {"prompt_style", "0"},
     };
     restore_scoped_keys(shared, games, 0, gfx_defs);
     restore_scoped_keys(shared, games, 0, ph_enh_defs);

@@ -80,6 +80,8 @@ if(ANDROID)
             -D OUTPUT=${PH_HD_FONT_SRC} -D NS=ph -P ${NTR_ENGINE_DIR}/cmake/EmbedFont.cmake
     DEPENDS ${NTR_ENGINE_DIR}/frontend/res/fonts/Inter-Bold.ttf ${NTR_ENGINE_DIR}/cmake/EmbedFont.cmake
     VERBATIM)
+  include(${NTR_ENGINE_DIR}/cmake/ButtonIcons.cmake)
+  ntr_button_icons(PH_BUTTON_ICONS_SRC)
 
   add_library(ph_main SHARED
     ${PH_DIR}/frontend/src/main.cpp ${PH_DIR}/frontend/src/ph_game.cpp ${PH_DIR}/frontend/src/ph_hooks.cpp
@@ -88,7 +90,7 @@ if(ANDROID)
     ${PH_DIR}/frontend/src/ph_text.cpp ${NTR_ENGINE_SRC}/bmg_text.cpp ${PH_DIR}/frontend/src/ph_dialogue.cpp ${PH_DIR}/frontend/src/ph_dialogue_rules.cpp ${PH_DIR}/frontend/src/achievements.cpp ${PH_DIR}/frontend/src/ph_actions.cpp ${PH_DIR}/frontend/src/ph_aim.cpp ${PH_DIR}/frontend/src/ph_boat.cpp
     ${PH_DIR}/frontend/src/ph_pad_hooks.cpp ${PH_DIR}/frontend/src/ph_freecam.cpp
     ${PH_DIR}/frontend/src/ph_mapobj.cpp ${PH_DIR}/frontend/src/ph_prompt.cpp
-    ${PH_HD_FONT_SRC}
+    ${PH_HD_FONT_SRC} ${PH_BUTTON_ICONS_SRC}
     ${NTR_ENGINE_SRC}/game_module.cpp ${NTR_ENGINE_SRC}/png.cpp ${NTR_ENGINE_SRC}/android_bridge.cpp
     ${NTR_ENGINE_SRC}/pad_input.cpp ${NTR_ENGINE_SRC}/second_display.cpp ${NTR_ENGINE_SRC}/gl_present.cpp ${NTR_ENGINE_SRC}/ui_text.cpp
     ${NTR_ENGINE_SRC}/rom_art.cpp
@@ -116,13 +118,15 @@ if(ANDROID)
             -D OUTPUT=${ST_HD_FONT_SRC} -D NS=st -P ${NTR_ENGINE_DIR}/cmake/EmbedFont.cmake
     DEPENDS ${NTR_ENGINE_DIR}/frontend/res/fonts/Inter-Bold.ttf ${NTR_ENGINE_DIR}/cmake/EmbedFont.cmake
     VERBATIM)
+  include(${NTR_ENGINE_DIR}/cmake/ButtonIcons.cmake)
+  ntr_button_icons(ST_BUTTON_ICONS_SRC)
 
   add_library(st_main SHARED
     ${ST_DIR}/frontend/src/main.cpp ${ST_DIR}/frontend/src/st_game.cpp ${ST_DIR}/frontend/src/st_hooks.cpp ${ST_DIR}/frontend/src/st_warp.cpp
     ${ST_DIR}/frontend/src/st_stick.cpp ${ST_DIR}/frontend/src/st_pad.cpp ${ST_DIR}/frontend/src/st_prompt.cpp ${ST_DIR}/frontend/src/st_zelda.cpp ${ST_DIR}/frontend/src/st_text.cpp
     ${ST_DIR}/frontend/src/st_actions.cpp ${ST_DIR}/frontend/src/st_aim.cpp ${ST_DIR}/frontend/src/st_dev.cpp ${ST_DIR}/frontend/src/st_scenes.cpp ${NTR_ENGINE_SRC}/bmg_text.cpp ${ST_DIR}/frontend/src/st_dialogue.cpp ${ST_DIR}/frontend/src/st_dialogue_rules.cpp ${NTR_ENGINE_SRC}/dev_menu.cpp ${NTR_ENGINE_SRC}/save_sink.cpp ${NTR_ENGINE_SRC}/dev_save.cpp ${NTR_ENGINE_SRC}/dev_states.cpp
     ${ST_DIR}/frontend/src/st_train.cpp
-    ${ST_HD_FONT_SRC}
+    ${ST_HD_FONT_SRC} ${ST_BUTTON_ICONS_SRC}
     ${NTR_ENGINE_SRC}/game_module.cpp ${NTR_ENGINE_SRC}/png.cpp ${NTR_ENGINE_SRC}/android_bridge.cpp
     ${NTR_ENGINE_SRC}/pad_input.cpp ${NTR_ENGINE_SRC}/second_display.cpp ${NTR_ENGINE_SRC}/gl_present.cpp ${NTR_ENGINE_SRC}/ui_text.cpp
     ${NTR_ENGINE_SRC}/rom_art.cpp

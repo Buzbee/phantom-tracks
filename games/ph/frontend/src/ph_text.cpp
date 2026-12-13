@@ -10,6 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "button_icons.hpp"
 #include "ntr/recomp.h"
 
 namespace ph {
@@ -345,6 +346,34 @@ extern "C" int ph_text_draw_char(NtrCpu* c) {
     const uint16_t ccode = ntr_rd16(c, c->r[13] + 4u);
     const uint32_t this_obj = pCC - 0x10u;
 
+    // A button's icon ("Button names in text" with Button icons, button_icons.hpp): no letter of the game's font, so
+    // it is ours to draw with HD text on or off. As tall as the presenter draws it beside the text (capitals 9.2).
+    if (ntr::icons::is_icon(ccode)) {
+        ph::NftrMetrics m;
+        ph::NftrMetrics step, space;  // (the character the font has for one it lacks: what the game steps past it)
+        if (!ph::lookup_nftr_metrics(c, pFont, 'A', m) || !ph::lookup_nftr_metrics(c, pFont, ccode, step) ||
+            !ph::lookup_nftr_metrics(c, pFont, ' ', space))
+            return 0;
+        const float cell = float(m.cell_h > 0 ? m.cell_h : 16) / 16.0f;
+        const int wide = std::max(1, int(ntr::icons::advance(ccode, 9.2f * cell) + 0.5f));
+        ph::RecordedGlyph g;
+        g.codepoint = ccode;
+        // (in the middle of its step and the space put after it: icons::spaced)
+        g.x = static_cast<int16_t>(x + std::max(0, (int(step.char_w) + int(space.char_w) - wide) / 2));
+        g.y = static_cast<int16_t>(y);
+        g.cell_h = m.cell_h > 0 ? m.cell_h : 16;
+        g.baseline = m.baseline > 0 ? m.baseline : 14;
+        g.glyph_w = static_cast<uint8_t>(wide);
+        g.char_w = static_cast<int8_t>(wide);
+        g.color_idx = static_cast<uint8_t>(cl & 0xFu);
+        g.bpp = m.bpp > 0 ? m.bpp : 2;
+        std::lock_guard<std::mutex> lock(ph::g_mutex);
+        // (Not one of the text boxes: its width is left free, nothing else would show there.)
+        if (auto it = ph::g_canvases.find(this_obj); it != ph::g_canvases.end()) it->second.glyphs.push_back(g);
+        c->r[0] = static_cast<uint32_t>(wide);
+        return 1;
+    }
+
     // Never intercept Private Use Area symbols (custom Nintendo/Zelda button & icon glyphs).
     if (ccode >= 0xE000u && ccode <= 0xF8FFu) return 0;
 
@@ -405,8 +434,10 @@ extern "C" void ph_text_obj_draw(NtrCpu* c) {
     // Where the box is, for the minimap (with HD text off too).
     if (box_w > 0 && box_h > 0 && box_w <= 512 && box_h <= 384)
         ph::g_box_pending[engine].push_back({float(screen_x), float(screen_y), float(screen_x + box_w), float(screen_y + box_h)});
-    auto it = ph::g_canvases.find(this_obj);
-    if (it == ph::g_canvases.end() || it->second.glyphs.empty()) return;
+    // (A text box made before a save state was loaded was never seen by ph_text_obj_init: known from here, as in
+    // Spirit Tracks, so its next page can show a button's icon.)
+    auto it = ph::g_canvases.try_emplace(this_obj).first;
+    if (it->second.glyphs.empty()) return;
     // Its lines of text (the glyphs by their row), for the choice selector: HD text on or off.
     {
         auto& lines = ph::g_line_pending[engine];
@@ -425,11 +456,12 @@ extern "C" void ph_text_obj_draw(NtrCpu* c) {
             if (!found) lines.push_back({x0, y0, x1, y1});
         }
     }
-    if (!ph::g_enabled.load(std::memory_order_relaxed)) return;  // (HD text off: the DS drew them)
+    const bool hd = ph::g_enabled.load(std::memory_order_relaxed);  // (off: the DS drew the letters, not the icons)
 
     auto& dst = ph::g_pending[engine];
     dst.reserve(dst.size() + it->second.glyphs.size());
     for (const ph::RecordedGlyph& g : it->second.glyphs) {
+        if (!hd && !ntr::icons::is_icon(g.codepoint)) continue;
         if (g.color_idx & ph::kDsDrawn) continue;  // (the DS's own pixels are there: HD text was off when it was written)
         ph::PendingEntry e;
         e.glyph.codepoint = g.codepoint;

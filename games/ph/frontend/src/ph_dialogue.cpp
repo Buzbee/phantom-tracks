@@ -9,6 +9,7 @@
 #include <mutex>
 #include <vector>
 
+#include "button_icons.hpp"
 #include "ntr/recomp.h"
 
 namespace ph::dialogue {
@@ -233,6 +234,7 @@ void set_controls(bmg::Scheme scheme, const std::map<std::string, std::string>& 
     if (gen == 0) gen = 1;
     std::lock_guard<std::mutex> lock(g_mutex);
     g_scheme = scheme, g_names = names, g_gen = gen;
+    for (auto& [k, v] : g_names) v = ntr::icons::spaced(v);  // (room for a button's icon: button_icons.hpp)
 }
 
 void reset() { g_reset.store(true); }

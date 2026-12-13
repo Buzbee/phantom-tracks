@@ -13,6 +13,8 @@
 //   replacement lines (any scheme)
 //   --pad
 //   replacement lines for a controller (optional: else the lines above)
+//   --phone
+//   replacement lines for a phone's on-screen controls (optional: else the controller's)
 // A page is three lines, as the message box shows them. Lines starting with # are comments. In replacement lines:
 //   {c0} {c1} {c2} {c3}   the default colour, red, blue, green
 //   {NAME}                the player's name (the game's own code)
@@ -29,13 +31,14 @@
 namespace ntr::bmg {
 
 // Which controls the text names. Touch: none (the game's own text: the stylus is the finger or the mouse).
-enum Scheme { kTouch = 0, kKeyboard = 1, kPad = 2 };
+// Phone: its on-screen controls, no controller connected (a finger on the picture is the stylus).
+enum Scheme { kTouch = 0, kKeyboard = 1, kPad = 2, kPhone = 3 };
 
 struct Rule {
     std::string file;  // the message file's name ("main_isl")
     int msg = 0, p0 = 0, p1 = 0;
     uint32_t crc = 0;
-    std::string any, pad;  // replacement lines, '\n' between them (pad empty: `any` for every scheme)
+    std::string any, pad, phone;  // replacement lines, '\n' between them (pad empty: `any`; phone empty: as pad)
     std::string flags;
 };
 

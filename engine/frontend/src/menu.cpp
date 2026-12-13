@@ -68,7 +68,7 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
     {
         // (wide enough for the buttons L and R are on: "LB", or "D-Left" when the player put them there)
         float gw = 44 * u;
-        for (const char* k : {"L", "R"}) gw = std::max(gw, ui_text_width(kGlyphPx * u, key_word(k, pad_hints, s)) + 14 * u);
+        for (const char* k : {"L", "R"}) gw = std::max(gw, sign_width(k, pad_hints, s, u));
         g.tab_l = {g.tabs_bar.x, g.tabs_bar.y + 4 * u, gw, g.tabs_bar.h - 8 * u};
         g.tab_r = {g.tabs_bar.x + g.tabs_bar.w - gw, g.tab_l.y, gw, g.tab_l.h};
         const float x0 = g.tab_l.x + gw + 8 * u, x1 = g.tab_r.x - 8 * u;
@@ -195,7 +195,7 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
         const auto words = summary_words(s.achievements);
         const float sum_w = ui_text_width(40 * u, words[0]) + ui_text_width(20 * u, words[1]) + ui_text_width(16 * u, words[2]) + 22 * u;
         const auto names = filter_names(s.achievements);
-        const float sign = std::max(kGlyphH * u, ui_text_width(kGlyphPx * u, key_word("X", pad_hints, s)) + 14 * u);
+        const float sign = sign_width("X", pad_hints, s, u);
         float bar_w = 4 * u + sign + 6 * u + 3 * u;
         for (const std::string& n : names) bar_w += ui_text_width(14 * u, n) + 24 * u;
         const float line = 36 * u;
@@ -318,11 +318,7 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
         float total = 0;
         for (const Hint& hint : h) {
             float w = 0;
-            for (const std::string& k : hint.keys) {
-                const std::string word = key_word(k, pad_hints, s);
-                const bool arrows = k == "UPDOWN" || k == "LEFTRIGHT";
-                w += (arrows ? kArrowsW * u : std::max(kGlyphH * u, ui_text_width(kGlyphPx * u, word) + 14 * u)) + 4 * u;
-            }
+            for (const std::string& k : hint.keys) w += sign_width(k, pad_hints, s, u) + 4 * u;
             widths.push_back(w + ui_text_width(kHintPx * u, hint.label) + 6 * u);
             total += widths.back();
         }

@@ -124,6 +124,7 @@ public final class NativeInput {
     public static native void nativeSetFreeCam(boolean on);
     public static native void nativeSetRumble(boolean on);
     public static native void nativeSetActionPrompt(boolean on);
+    public static native void nativeSetPromptStyle(int style);  // ScopedPrefs.PROMPT_STYLE_NAMES
     // Spirit Tracks: Phantom Zelda (st_zelda.hpp): the setting (0 Drawn path, 1 Free move), the ZELDA button held,
     // and what the key does now (0: she is not there; else 1 + the steering, pad_input.hpp).
     public static native void nativeSetZeldaMove(int mode);
@@ -131,6 +132,8 @@ public final class NativeInput {
     public static native int nativeZeldaHud();
     /** The game's stylus instructions name the player's buttons (Button actions). */
     public static native void nativeSetButtonText(boolean on);
+    /** Buttons and keys shown as icons instead of their names (button_icons.hpp). */
+    public static native void nativeSetButtonIcons(boolean on);
     /** The game has rules for Button names in text (Spirit Tracks: once st_dialogue_rules.cpp has some). */
     public static native boolean nativeButtonTextRules();
 

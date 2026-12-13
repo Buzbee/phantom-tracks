@@ -117,12 +117,13 @@ int lines_of(const uint16_t* u, int n, std::vector<int>& st) {
 std::vector<Rule> parse_rules(std::string_view text) {
     std::vector<Rule> rules;
     Rule* cur = nullptr;
-    std::string any, pad;
-    bool in_pad = false;
+    std::string any, pad, phone;
+    std::string* to = &any;
     const auto close = [&] {
         if (!cur) return;
         cur->any = std::string(trim_cr(any));
         cur->pad = std::string(trim_cr(pad));
+        cur->phone = std::string(trim_cr(phone));
     };
     while (!text.empty()) {
         size_t e = text.find('\n');
@@ -132,7 +133,7 @@ std::vector<Rule> parse_rules(std::string_view text) {
         if (!line.empty() && line[0] == '@') {
             close();
             cur = nullptr;
-            any.clear(), pad.clear(), in_pad = false;
+            any.clear(), pad.clear(), phone.clear(), to = &any;
             Rule r;
             char file[32] = {}, pg[32] = {};
             unsigned crc = 0;
@@ -150,12 +151,15 @@ std::vector<Rule> parse_rules(std::string_view text) {
         }
         if (!cur) continue;
         if (trim_cr(line) == "--pad") {
-            in_pad = true;
+            to = &pad;
             continue;
         }
-        std::string& to = in_pad ? pad : any;
-        to.append(line);
-        to.push_back('\n');
+        if (trim_cr(line) == "--phone") {
+            to = &phone;
+            continue;
+        }
+        to->append(line);
+        to->push_back('\n');
     }
     close();
     return rules;
@@ -243,7 +247,9 @@ bool rewrite_message(const std::vector<Rule>& rules, std::string_view file, int 
             if (lb > nl) lb = nl;
             const int b = st[size_t(lb)] - 1;
             if (page_crc(u, a, b) == r->crc) {
-                std::string_view t = scheme == kPad && !r->pad.empty() ? r->pad : r->any;
+                std::string_view t = scheme == kPhone && !r->phone.empty()                    ? r->phone
+                                     : (scheme == kPad || scheme == kPhone) && !r->pad.empty() ? r->pad
+                                                                                               : r->any;
                 int count = 0;
                 while (true) {
                     const size_t e = t.find('\n');

@@ -53,7 +53,7 @@ static void test_parse() {
     CHECK(r.size() == 2);
     CHECK(r[0].file == "main_isl" && r[0].msg == 4 && r[0].p0 == 0 && r[0].p1 == 1 && r[0].crc == 0xabcd);
     CHECK(r[0].flags == "mic");
-    CHECK(r[0].any == "line one\nline two" && r[0].pad == "pad line");
+    CHECK(r[0].any == "line one\nline two" && r[0].pad == "pad line" && r[0].phone.empty());
     CHECK(r[1].file == "sea" && r[1].p0 == 2 && r[1].p1 == 2 && r[1].any == "only" && r[1].pad.empty());
 }
 
@@ -78,6 +78,10 @@ static void test_rewrite_message() {
     CHECK(text_of(out) == "Hi there\n#Press Enter#\nto talk.\nBye");
     CHECK(rewrite_message(rules, "f", 3, in, kPad, kNames, out));
     CHECK(text_of(out) == "Pad Enter {Z}\n\n\nBye");  // (a page padded to three lines; an unknown token as it is)
+    CHECK(rewrite_message(rules, "f", 3, in, kPhone, kNames, out) && text_of(out) == "Pad Enter {Z}\n\n\nBye");
+    const auto phone = parse_rules(text + "--phone\nTouch or {A}\n");
+    CHECK(rewrite_message(phone, "f", 3, in, kPhone, kNames, out) && text_of(out) == "Touch or Enter\n\n\nBye");
+    CHECK(rewrite_message(phone, "f", 3, in, kPad, kNames, out) && text_of(out) == "Pad Enter {Z}\n\n\nBye");
     CHECK(!rewrite_message(rules, "f", 3, in, kTouch, kNames, out));  // (the stylus: the game's own text)
     CHECK(!rewrite_message(rules, "f", 4, in, kKeyboard, kNames, out));
     CHECK(!rewrite_message(rules, "g", 3, in, kKeyboard, kNames, out));

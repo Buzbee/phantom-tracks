@@ -1125,12 +1125,21 @@ final class GameMenu {
             // (both games; Phantom Hourglass's is its USA release's only: games/ph/frontend/src/ph_prompt.hpp)
             final boolean eurOnly = ph && LauncherLook.isEuropeRom(gameFilesDir(), cfg.romRelPath,
                     cfg.europeGameCode);
-            final Item prompt = toggleRow(list, "display.action_prompt", null,
-                    !eurOnly && prefs.getBoolean("action_prompt", false), on -> {
-                        prefs.edit().putBoolean("action_prompt", on).apply();
-                        NativeInput.nativeSetActionPrompt(on);
+            final boolean shown = !eurOnly && prefs.getBoolean("action_prompt", false);
+            final Item prompt = toggleRow(list, "display.action_prompt", null, shown, on -> {
+                prefs.edit().putBoolean("action_prompt", on).apply();
+                NativeInput.nativeSetActionPrompt(on);
+                rebuild("display.action_prompt");  // (the style's row below)
+            });
+            final Item style = choiceRow(list, "display.prompt_style", null, ScopedPrefs.PROMPT_STYLE_NAMES,
+                    ScopedPrefs.getPromptStyle(prefs), null, i -> {
+                        prefs.edit().putInt("prompt_style", i).apply();
+                        NativeInput.nativeSetPromptStyle(i);
                     });
-            if (eurOnly) prompt.disable("USA release only: off on this Europe ROM.");
+            if (eurOnly) {
+                prompt.disable("USA release only: off on this Europe ROM.");
+                style.disable("USA release only: off on this Europe ROM.");
+            } else if (!shown) style.disable("Turn the Action prompt on first.");
         }
         toggleRow(list, "display.minimap", null, pad.groupOn("map"), on -> pad.setGroup("map", on));
         toggleRow(list, "display.fps", null, prefs.getBoolean("fps", false), on -> {
@@ -1251,6 +1260,10 @@ final class GameMenu {
                 prefs.edit().putBoolean("button_text", on).apply();
                 NativeInput.nativeSetButtonText(on);
             });
+        toggleRow(list, "controls.button_icons", null, prefs.getBoolean("button_icons", true), on -> {
+            prefs.edit().putBoolean("button_icons", on).apply();
+            NativeInput.nativeSetButtonIcons(on);
+        });
         choiceRow(list, "controls.stick", null, new String[] {"D-pad", "Analog"}, pad.stickMode() ? 1 : 0, null,
                 i -> pad.setStickMode(i == 1));
         choiceRow(list, "controls.pointer_speed", null, new String[] {"Slow", "Normal", "Fast"},
