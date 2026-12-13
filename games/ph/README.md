@@ -96,7 +96,7 @@ For anyone who wants to join.
   display (on by default when a second display exists; ≡ menu → Display or the start screen's Settings: *Dual screen*,
   *Second display shows*, *Touch screen* for the AYN Thor). Phones with one screen are unchanged. Not yet tried on such a device.
 - Android: a minimap of the other screen in the bottom-left corner (landscape), like a game's corner map: tap it to
-  swap the screens, hold it to move it, pinch it to resize it, or hide it with the MAP button. It moves above dialogue
+  swap the screens, drag it to move it, pinch it to resize it, or hide it with the MAP button. It moves above dialogue
   boxes and hides in cutscenes.
 - Temple of the Ocean King floor checkpoints: every floor Link reaches is remembered, and 1F's stairs down can take
   him straight to any of them (see below)

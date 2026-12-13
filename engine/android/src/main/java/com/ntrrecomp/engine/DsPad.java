@@ -932,16 +932,11 @@ public final class DsPad extends View {
     }
 
     // ---- the minimap's own gestures (not in the editor) -----------------------------------------------------------------
-    // A tap swaps the screens; held still for a moment it follows the finger (moved); a second finger then pinches its
-    // size. Kept like the editor's moves ("lay_land_map"). True when the event was the minimap's.
-    private static final int MAP_IDLE = 0, MAP_PRESS = 1, MAP_DRAG = 2, MAP_PINCH = 3;
-    private int mapState = MAP_IDLE, mapPointer = -1, pinchPointer = -1;
-    private float mapDownX, mapDownY, mapStartCx, mapStartCy, pinchStartDist, pinchStartScale;
-    private final Runnable mapLongPress = () -> {
-        if (mapState != MAP_PRESS) return;
-        mapState = MAP_DRAG;
-        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-        invalidate();
+    // A tap swaps the screens, a drag moves it, a second finger pinches its size (MapTouch). Kept like the editor's moves
+    // ("lay_land_map"). The other fingers go on holding the controls and the stylus meanwhile.
+    private final MapTouch map = new MapTouch();
+    private final Runnable mapLongPress = () -> {  // (held still: it is picked up, and the finger feels it)
+        if (map.pickUp()) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
     };
 
     private Control mapControl() {
@@ -950,120 +945,63 @@ public final class DsPad extends View {
         return null;
     }
 
-    private void placeMap(Control c, float centreX, float centreY) {
-        final float w = getWidth(), h = getHeight();
-        centreX = Math.max(0, Math.min(w, centreX));
-        centreY = Math.max(0, Math.min(h, centreY));
-        if (!c.moved) c.mScale = 1f;
-        c.moved = true;
-        c.mSide = centreX < w / 2f ? LEFT : RIGHT;
-        c.mx = (c.mSide == LEFT ? centreX : w - centreX) / h;
-        c.my = centreY / h;
-    }
-
-    private static float distance(MotionEvent e, int a, int b) {
-        final int ia = e.findPointerIndex(a), ib = e.findPointerIndex(b);
-        if (ia < 0 || ib < 0) return 0f;
-        return (float) Math.hypot(e.getX(ia) - e.getX(ib), e.getY(ia) - e.getY(ib));
-    }
-
+    // True: the finger that went down is the minimap's. (Its moves and lifts mean nothing to the controls, which hold
+    // other fingers: those go on to them.)
     private boolean mapTouch(MotionEvent e, int action) {
         final Control m = mapControl();
         if (m == null) return false;
-        final float slop = getHeight() * 0.02f;
+        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_CANCEL || !visible(m)) dropMap();
+        final int i = e.getActionIndex();
         switch (action) {
-            case MotionEvent.ACTION_DOWN: {
-                final Control c = controlAt(e.getX(0), e.getY(0));
+            case MotionEvent.ACTION_DOWN:
+            case MotionEvent.ACTION_POINTER_DOWN: {
+                final float x = e.getX(i), y = e.getY(i);
+                final Control c = controlAt(x, y);
+                if (map.held()) {
+                    if (c != null && c != m && !map.near(x, y)) return false;  // (a control: walking goes on)
+                    removeCallbacks(mapLongPress);
+                    map.pinch(e.getPointerId(i), x, y);
+                    return true;
+                }
                 if (c != m) return false;
-                mapState = MAP_PRESS;
-                mapPointer = e.getPointerId(0);
-                mapDownX = e.getX(0);
-                mapDownY = e.getY(0);
-                final RectF rr = mapRect(m);
-                mapStartCx = rr.centerX();
-                mapStartCy = rr.centerY();
+                final RectF rr = mapRect(m), d = defaultMapRect();
+                map.down(e.getPointerId(i), x, y, rr.centerX(), rr.centerY(), m.moved ? m.mScale : 1f,
+                        d.width(), d.height(), getWidth(), getHeight());
                 postDelayed(mapLongPress, 400);
                 return true;
             }
-            case MotionEvent.ACTION_POINTER_DOWN: {
-                if (mapState == MAP_IDLE) return false;
-                if (pinchPointer >= 0) return true;
-                removeCallbacks(mapLongPress);
-                pinchPointer = e.getPointerId(e.getActionIndex());
-                pinchStartDist = Math.max(1f, distance(e, mapPointer, pinchPointer));
-                final RectF rr = mapRect(m);
-                placeMap(m, rr.centerX(), rr.centerY());  // (from here its size is the editor's factor)
-                pinchStartScale = m.mScale;
-                mapState = MAP_PINCH;
-                return true;
-            }
             case MotionEvent.ACTION_MOVE: {
-                if (mapState == MAP_IDLE) return false;
-                final int i = e.findPointerIndex(mapPointer);
-                if (i < 0) return true;
-                final float dx = e.getX(i) - mapDownX, dy = e.getY(i) - mapDownY;
-                if (mapState == MAP_PRESS && Math.hypot(dx, dy) > slop) {
-                    removeCallbacks(mapLongPress);  // (moved before the long press: just a swipe, nothing happens)
-                    mapState = MAP_IDLE;
-                    mapPointer = -1;
-                    return true;
+                boolean moved = false;
+                for (int k = 0; k < e.getPointerCount(); k++) moved |= map.move(e.getPointerId(k), e.getX(k), e.getY(k));
+                if (moved) {
+                    moveTo(m, map.centreX(), map.centreY());
+                    m.mScale = map.scale();
                 }
-                if (mapState == MAP_DRAG) placeMap(m, mapStartCx + dx, mapStartCy + dy);
-                if (mapState == MAP_PINCH) {
-                    final float d = distance(e, mapPointer, pinchPointer);
-                    if (d > 0) m.mScale = Math.max(0.5f, Math.min(3f, pinchStartScale * d / pinchStartDist));
+                return false;
+            }
+            case MotionEvent.ACTION_POINTER_UP:
+            case MotionEvent.ACTION_UP: {
+                final MapTouch.Lift lift = map.up(e.getPointerId(i));
+                if (!map.held()) removeCallbacks(mapLongPress);
+                if (lift == MapTouch.Lift.SAVE) saveLayout();
+                if (lift == MapTouch.Lift.SWAP) {
+                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                    setScreen(otherScreen());
                 }
-                return true;
+                return false;
             }
-            case MotionEvent.ACTION_POINTER_UP: {
-                if (mapState == MAP_IDLE) return false;
-                final int id = e.getPointerId(e.getActionIndex());
-                if (id == pinchPointer) {
-                    pinchPointer = -1;
-                    saveLayout();
-                    mapState = MAP_DRAG;
-                    final int i = e.findPointerIndex(mapPointer);
-                    if (i >= 0) {  // (go on dragging from here)
-                        mapDownX = e.getX(i);
-                        mapDownY = e.getY(i);
-                        final RectF rr = mapRect(m);
-                        mapStartCx = rr.centerX();
-                        mapStartCy = rr.centerY();
-                    }
-                } else if (id == mapPointer) {
-                    finishMap(m, false);
-                }
-                return true;
-            }
-            case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_CANCEL: {
-                if (mapState == MAP_IDLE) return false;
-                finishMap(m, action == MotionEvent.ACTION_UP);
-                return true;
-            }
-            default:
-                return mapState != MAP_IDLE;
+            default: return false;
         }
     }
 
-    private void finishMap(Control m, boolean tapAllowed) {
+    // The minimap went away under the finger (a cutscene, the menu): let go, back where it was.
+    private void dropMap() {
         removeCallbacks(mapLongPress);
-        if (mapState == MAP_PRESS && tapAllowed) {  // a tap: swap the screens
-            performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-            setScreen(otherScreen());
-        } else if (mapState == MAP_DRAG || mapState == MAP_PINCH) {
-            saveLayout();
-        }
-        mapState = MAP_IDLE;
-        mapPointer = pinchPointer = -1;
+        if (map.cancel()) loadLayout();
     }
 
     private void press(int id, Control c, float x, float y) {
         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-        if (c.kind == KIND_MAP) {  // a tap on the minimap swaps the screens
-            setScreen(otherScreen());
-            return;
-        }
         if (c.kind == KIND_TOOL) {
             switch (c.tool) {
                 case TOOL_MENU: if (menu != null) menu.open(); return;
@@ -1254,6 +1192,7 @@ public final class DsPad extends View {
 
     /** Lets go of everything (the app lost focus). */
     public void releaseAll() {
+        dropMap();
         fingers.clear();
         dpadBits.clear();
         releaseStick();

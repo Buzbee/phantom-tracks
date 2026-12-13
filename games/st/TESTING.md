@@ -23,7 +23,7 @@ software renderer (1x, in the menu) is the safe fallback.
   the right edge with its button.
 - **HD text:** file select, dialogue pages, choices, place-name cards; the text comes back after Continue (saved beside
   the state).
-- **Minimap:** shows the map in the corner, moves above dialogue boxes, hides in cutscenes, drags with a long press,
+- **Minimap:** shows the map in the corner, moves above dialogue boxes, hides in cutscenes, drags at once,
   hides and shows with the MAP button. (Pinch to resize: not checked with two fingers yet.)
 - **Frame rate:** the game runs at 59.7-59.8 fps (its own counter). With the 120 Hz display mode Android no longer caps
   the app at 45 fps on the panel's 90 Hz mode, and with the performance hint the game thread's cores run at about
@@ -115,6 +115,8 @@ are by hand, in both games, on a CI build:
 - **Mouse:** a click on it swaps the screens; a drag moves it and stops at the window's edges; a drag from a corner and
   the wheel over it size it (0.5x to 2.5x); a click on it over the touch screen does not move Link or the train; a
   stylus drag that starts on the touch screen passes under it normally.
+- **Touch screen:** a finger does as on the phone: a tap swaps, a drag moves it, two fingers size it, and none of it
+  reaches the game as the stylus.
 - **Window:** resizing the window and toggling fullscreen keep it in its place and on screen.
 - **Controller:** Select + Start → Display → Move and resize minimap. The frame turns blue with corner grips and a hint
   line; the left stick, D-pad or arrows move it, L / R, the triggers, the right stick or `-` / `=` size it; B, Start or

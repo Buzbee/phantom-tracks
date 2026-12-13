@@ -240,7 +240,8 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
         out.push_back(std::move(r));
     }
     r = toggle(kRowMinimap, "display.minimap", "Minimap", s.minimap,
-               "The screen not shown, small in a corner. Not with both screens or Single shown. F6 turns it on and off.");
+               "The screen not shown, small in a corner: drag it to move it, click it to swap the screens. Not with both "
+               "screens or Single shown. F6 turns it on and off.");
     r.section = "MINIMAP";
     out.push_back(std::move(r));
     r = action(kRowMinimapEdit, "display.minimap_edit", "Move and resize minimap", "Open",

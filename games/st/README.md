@@ -115,7 +115,7 @@ For anyone who wants to join.
 
 **Phone**
 - A minimap of the other screen in the bottom-left corner (landscape), like a game's corner map: tap it to swap the
-  screens, hold it to move it, pinch it to resize it, or hide it with the MAP button. It moves above dialogue boxes and
+  screens, drag it to move it, pinch it to resize it, or hide it with the MAP button. It moves above dialogue boxes and
   hides in cutscenes.
 - Movable on-screen controls, portrait mode with both screens like a DS held open
 - Dual-screen handhelds (AYN Thor, Ayaneo Pocket DS, a dual-screen add-on) or a TV: one DS screen on each display
@@ -138,7 +138,7 @@ are tried on a phone first, so the PC column can lag behind; this table is kept 
 | Stylus | Mouse | Touch |
 | Screens | One screen (Tab / F2 swaps), or both side by side (menu: Screen) | One screen, the other as a **minimap** in the corner; both in portrait |
 | Second display (dual-screen handhelds, a TV) | No | One screen on each display (≡ → Display); untested on a device |
-| Minimap | No (yet) | Yes: tap to swap, hold to move, pinch to resize, MAP hides it |
+| Minimap | Yes: click to swap, drag to move, the wheel or a corner to resize (a touch screen as on Android), F6 hides it | Yes: tap to swap, drag to move, pinch to resize, MAP hides it |
 | Microphone (blow, shout), lid | Hold M, N / tap C | BLOW, MIC and LID buttons |
 | Movable on-screen controls | No (not needed) | Yes ("Move and resize controls") |
 | Fullscreen, screenshot, fast-forward | F11, F12, hold \` | No (always fullscreen) |
