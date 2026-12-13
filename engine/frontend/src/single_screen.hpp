@@ -23,12 +23,16 @@ enum class SingleScene {
     Panels,    // no game being played (title, file select) or menus: both screens side by side, the touch screen right
     Stitched,  // 3D on both screens (one tall view the game splits between them): the two joined, top above bottom
     Story,     // a picture story (Phantom Hourglass's opening): the picture, its narration under it (see compute_single_views)
+    Title,     // the title, its logo on the top screen: that screen alone over the whole window, the prompt lettered under
+               // the logo; a tap anywhere is a tap on the (unseen) touch screen
+    TitleJoined,  // the title over both screens (Spirit Tracks: the logo in the 3D): stitched, the prompt lettered
 };
 
 // What the frame is. `playing`: 1 the game is in play (not the title or file select), 0 not, -1 not known (a
 // release whose game-mode address is not known: the screens decide alone).
 struct SingleFrame {
     bool train = false;     // Spirit Tracks' train (its touch controls on the right edge: the minimap goes left)
+    int title = 0;          // the title is up: 1 its logo on the top screen, 2 over both screens (the frontend's test)
     bool story = false;     // the game shows a picture story (the frontend's story test)
     bool dual_3d = false;   // engine A alternates between the screens (3D on both)
     int playing = -1;
@@ -36,6 +40,8 @@ struct SingleFrame {
 };
 
 inline SingleScene single_scene(const SingleFrame& f) {
+    if (f.title == 1) return SingleScene::Title;
+    if (f.title == 2) return SingleScene::TitleJoined;
     if (f.dual_3d) return SingleScene::Stitched;
     if (f.story) return SingleScene::Story;
     if (f.train) return SingleScene::Field;
@@ -53,6 +59,8 @@ inline const char* single_scene_name(SingleScene s) {
         case SingleScene::Panels: return "panels";
         case SingleScene::Stitched: return "stitched";
         case SingleScene::Story: return "story";
+        case SingleScene::Title: return "title";
+        case SingleScene::TitleJoined: return "title (joined)";
     }
     return "?";
 }
@@ -71,6 +79,9 @@ struct SingleViews {
     Rect mini;            // Field: the minimap's place (the top screen's map), when mini_shown
     bool mini_shown = false;
     bool framed = false;  // the panes are framed (Map, Panels): the presenter draws a border round each
+    bool touch_unseen = false;  // views.bottom is where touches go but is not drawn (Title: under the top screen)
+    bool title_words = false;   // the title's prompt and copyright are lettered (Title, TitleJoined), at `words_y`
+    float words_y = 0, copyright_y = 0;  // (window pixels: the prompt's top, the copyright line's)
 };
 
 // `wide_extra`: the widescreen's extra DS pixels each side (0: 4:3), `wide_layer` as in Frame (2: both wide).
@@ -102,10 +113,37 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
             break;
         }
         case SingleScene::Stitched:
+        case SingleScene::TitleJoined:
             s.views = compute_views(win_w, win_h, Layout::Both, false, wide_extra, 2);
             s.picture = {s.views.top.x, s.views.top.y, std::max(s.views.top.w, s.views.bottom.w),
                          s.views.top.h + s.views.bottom.h};
+            if (scene == SingleScene::TitleJoined) {  // (over the lower screen, where the DS's own words were)
+                s.title_words = true;
+                s.words_y = s.picture.y + s.picture.h * 0.80f;
+                s.copyright_y = s.picture.y + s.picture.h * 0.93f;
+            }
             break;
+        case SingleScene::Title: {
+            // The top screen (the logo over its sky; with two-screen 3D its wide picture) covering the window, as
+            // LinkFarore's title view does; the touch screen, unseen, covering it the same way, for taps. The prompt
+            // under the logo, the copyright line at the bottom (his draw_title_words: 0.735 and 0.885 of the height).
+            // (Covering when the shapes are near: a wide picture in a 16:9 window. A 4:3 picture in a wide window would
+            // lose a quarter of its height, the logo with it: it is fitted to the height instead.)
+            const float w = 256.0f + 2.0f * float(wide_extra);
+            const float shape = win_h > 0 ? (win_w / win_h) / (w / 192.0f) : 1.0f;
+            const float sc = shape > 1.0f / 1.2f && shape < 1.2f ? std::max(win_w / w, win_h / 192.0f)
+                                                               : std::min(win_w / w, win_h / 192.0f);
+            Views& v = s.views;
+            v.top_shown = v.bottom_shown = true;
+            v.top = {(win_w - w * sc) / 2, (win_h - 192.0f * sc) / 2, w * sc, 192.0f * sc};
+            v.bottom = v.top;
+            s.picture = {0, 0, win_w, win_h};
+            s.touch_unseen = true;
+            s.title_words = true;
+            s.words_y = win_h * 0.735f;
+            s.copyright_y = win_h * 0.885f;
+            break;
+        }
         case SingleScene::Map: {
             // The map at full height on the left (at least a quarter of the width left for the column); the 3D framed
             // in the column to its right, centred.

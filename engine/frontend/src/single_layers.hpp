@@ -44,6 +44,43 @@ inline float master_fade(const Frame& f, int engine, bool* white = nullptr) {
     return (mode == 1 || mode == 2) ? 1.0f - float(k) / 16.0f : 1.0f;
 }
 
+// ---- what a picture shows (LayerJob::cpu pixels, 1x, `width` x 192) ----
+
+// The share (0..1) of the DS's 256 columns (the middle of a wide picture) that the picture's not see-through pixels
+// cover, every other pixel sampled. (LinkFarore's a_2d_coverage.)
+inline float opaque_share(const uint32_t* px, int width) {
+    if (!px || width < 256) return 0.0f;
+    const int x0 = (width - 256) / 2;
+    int n = 0;
+    for (int y = 0; y < 192; y += 2)
+        for (int x = 0; x < 256; x += 2) n += (px[size_t(y) * size_t(width) + size_t(x0 + x)] >> 24) != 0;
+    return float(n) / float(128 * 96);
+}
+
+// The title, its logo on the top screen over the sky (Phantom Hourglass): engine A's 2D there, without its 3D, covers
+// part of the screen (3-70 %); the opening at sea before the title, the same two-screen 3D, has none.
+inline bool title_logo_share(float share) { return share >= 0.03f && share <= 0.70f; }
+// The title's banner (Spirit Tracks: "Touch the screen" and the copyright line are about 46 sprites, the opening
+// flight before it has few), shown on an engine not faded out. (LinkFarore's single.c, place_one_camera: 20 or more.)
+inline bool title_banner(const Frame& f) {
+    for (int e = 0; e < 2; e++)
+        if (f.obj_count[e] >= 20 && master_fade(f, e) >= 0.75f) return true;
+    return false;
+}
+
+// Something seen in some frames (a picture drawn every other frame, a test only possible on alternate ones): on until
+// `hold` frames have passed without it.
+class Recently {
+public:
+    void frame(bool seen) { since_ = seen ? 0 : std::min(since_ + 1, 1 << 20); }
+    void skip() { since_ = std::min(since_ + 1, 1 << 20); }  // (a frame that could not tell)
+    bool on(int hold) const { return since_ < hold; }
+    void reset() { since_ = 1 << 20; }
+
+private:
+    int since_ = 1 << 20;
+};
+
 // The jobs wanted for the next frame, each once, at most kMaxLayerJobs (more are dropped).
 class LayerWants {
 public:

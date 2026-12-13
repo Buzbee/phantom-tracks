@@ -292,6 +292,11 @@ int game_mode_playing(const std::function<uint32_t(uint32_t)>& peek32) {
     return -1;
 }
 
+bool game_mode_title(const std::function<uint32_t(uint32_t)>& peek32) {
+    const uint32_t mode = peek32(M->game);
+    return mode >= 0x02000000u && mode < 0x02400000u && peek32(mode) == M->vt_title;
+}
+
 int ui_mode(const std::function<uint32_t(uint32_t)>& peek32) {
     const uint32_t ui = peek32(M->ui);
     if (ui < 0x02000000u || ui >= 0x02400000u) return -2;

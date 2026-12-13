@@ -510,6 +510,13 @@ void RuntimeImpl::end_frame() {
         frame.dispcnt[e] = u.DispCnt;
         for (int b = 0; b < 4; b++) frame.bgcnt[e][b] = u.BGCnt[b];
         frame.master_bright[e] = e ? n.GPU.MasterBrightnessB : n.GPU.MasterBrightnessA;
+        int shown = 0;
+        for (int i = 0; i < 128; i++) {
+            const u8* o = &n.GPU.OAM[(e ? 0x400 : 0) + i * 8];
+            if ((o[1] & 3) == 2 || (o[0] >= 192 && o[0] < 224)) continue;
+            shown++;
+        }
+        frame.obj_count[e] = shown;
     }
     if (perf_mark_ != std::chrono::steady_clock::time_point{})
         frame.emu_ms = std::chrono::duration<double, std::milli>(emulated_until - perf_mark_).count();

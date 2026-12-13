@@ -128,8 +128,50 @@ static void test_registers() {
     CHECK(master_fade(f, 1) == 1.0f);
 }
 
+static void test_title() {
+    // A 1x picture, 256 wide: a logo-sized block opaque.
+    std::vector<uint32_t> px(256 * 192, 0);
+    CHECK(opaque_share(px.data(), 256) == 0.0f);
+    for (int y = 20; y < 100; y++)
+        for (int x = 40; x < 216; x++) px[size_t(y) * 256 + size_t(x)] = 0xFF804020u;
+    const float s = opaque_share(px.data(), 256);
+    CHECK(s > 0.25f && s < 0.32f);  // (176 x 80 of 256 x 192: 28.6 %)
+    CHECK(title_logo_share(s));
+    CHECK(!title_logo_share(0.0f) && !title_logo_share(0.95f));  // (no 2D: the opening; a full panel: a menu)
+    // A wide picture: only its DS 256 columns count.
+    std::vector<uint32_t> wide(342 * 192, 0xFF000000u);
+    for (int y = 0; y < 192; y++)
+        for (int x = 43; x < 299; x++) wide[size_t(y) * 342 + size_t(x)] = 0;
+    CHECK(opaque_share(wide.data(), 342) == 0.0f);
+    CHECK(opaque_share(nullptr, 256) == 0.0f && opaque_share(px.data(), 100) == 0.0f);
+    // The banner: many sprites on an engine that is not faded out.
+    Frame f;
+    f.obj_count[1] = 46;
+    CHECK(title_banner(f));
+    f.master_bright[1] = uint16_t((2 << 14) | 12);  // (fading to black)
+    CHECK(!title_banner(f));
+    f.master_bright[1] = 0;
+    f.obj_count[1] = 6;
+    CHECK(!title_banner(f));
+    // Recently: on while seen within `hold` frames; frames that cannot tell keep counting.
+    Recently r;
+    CHECK(!r.on(4));
+    r.frame(true);
+    CHECK(r.on(4));
+    r.skip();
+    r.frame(false);
+    r.skip();
+    CHECK(r.on(4));
+    r.frame(false);
+    CHECK(!r.on(4));
+    r.frame(true);
+    r.reset();
+    CHECK(!r.on(4));
+}
+
 int main() {
     test_wants();
+    test_title();
     test_requester();
     test_find();
     test_registers();

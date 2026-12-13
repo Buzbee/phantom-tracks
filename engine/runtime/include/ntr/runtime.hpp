@@ -139,6 +139,9 @@ struct Frame {
     uint32_t dispcnt[2]{};
     uint16_t bgcnt[2][4]{};
     uint16_t master_bright[2]{};
+    // The sprites each engine shows (OAM entries not disabled and not parked below the screen, y 192-223): a title's
+    // banner is many sprites, a field's HUD a few.
+    int obj_count[2]{};
     // Measurements of the emulation up to this frame (testing, see docs/TESTING.md).
     double emu_ms = 0;               // host time spent emulating this frame (not the frontend's pacing or presenting)
     double render_ms = 0;            // of that, melonDS's renderers on the CPU (only with set_render_timing on)

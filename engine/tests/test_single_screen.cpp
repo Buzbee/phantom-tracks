@@ -159,7 +159,39 @@ static void test_layout_single_is_touch() {
     CHECK(inside(p.views.bottom, 2400, 1080) && close_to(p.views.bottom.x, (2400 - p.views.bottom.w) / 2));
 }
 
+static void test_title() {
+    // The title's scene comes first: the logo on the top screen, or over both.
+    SingleFrame f;
+    f.dual_3d = true, f.playing = 0, f.title = 1;
+    CHECK(single_scene(f) == SingleScene::Title);
+    f.title = 2;
+    CHECK(single_scene(f) == SingleScene::TitleJoined);
+    f.title = 0;
+    CHECK(single_scene(f) == SingleScene::Stitched);
+    // The top screen's wide picture covers a 16:9 window; the touch screen, unseen, the same place (taps anywhere).
+    const float W = 1920, H = 1080;
+    SingleViews s = compute_single_views(W, H, SingleScene::Title, k169, 2);
+    CHECK(s.views.top_shown && s.views.bottom_shown && s.touch_unseen && s.title_words);
+    CHECK(s.views.top.w >= W - 0.5f && s.views.top.h >= H - 0.5f);
+    CHECK(close_to(s.views.top.x + s.views.top.w / 2, W / 2) && close_to(s.views.top.y + s.views.top.h / 2, H / 2));
+    CHECK(s.views.bottom.x == s.views.top.x && s.views.bottom.w == s.views.top.w);
+    CHECK(s.words_y > H * 0.6f && s.copyright_y > s.words_y && s.copyright_y < H);
+    int x = 0, y = 0;
+    to_ds(s.views.bottom, k169, W / 2, H / 2, x, y);
+    CHECK(x >= 126 && x <= 130 && y >= 94 && y <= 98);  // (the middle of the window: the middle of the DS screen)
+    // A 4:3 picture in a wide window is fitted to the height (the logo kept whole), not cropped.
+    s = compute_single_views(W, H, SingleScene::Title, 0, 2);
+    CHECK(close_to(s.views.top.h, H) && close_to(s.views.top.w, H * 256 / 192) && inside(s.views.top, W, H));
+    // Joined: as stitched, the words over the lower screen.
+    s = compute_single_views(W, H, SingleScene::TitleJoined, k169, 2);
+    const SingleViews st = compute_single_views(W, H, SingleScene::Stitched, k169, 2);
+    CHECK(s.views.top.y == st.views.top.y && s.views.bottom.h == st.views.bottom.h && !s.touch_unseen);
+    CHECK(s.title_words && s.words_y > s.views.bottom.y && s.copyright_y < s.views.bottom.y + s.views.bottom.h);
+    CHECK(std::string_view(single_scene_name(SingleScene::Title)) == "title");
+}
+
 int main() {
+    test_title();
     test_scenes();
     test_field();
     test_map();

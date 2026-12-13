@@ -72,6 +72,7 @@
 #include "game_module.hpp"
 #include "layout.hpp"
 #include "single_layers.hpp"
+#include "title_words.hpp"
 #include "single_screen.hpp"
 #include "log_file.hpp"
 #include "minimap.hpp"
@@ -657,6 +658,8 @@ struct Shared {
     std::atomic<int> wide_extra{0}, wide_layer{1};
     // The Single screen layout: the scene the frame shown was laid out as (ntr::SingleScene), for input.
     std::atomic<int> single_scene{int(ntr::SingleScene::Field)};
+    std::mutex title_mutex;  // the Single title's prompt: the Start control's name ("" on touch: "Tap to start")
+    std::string title_key = "Start";
     std::atomic<bool> story_view{false};  // the game thread laid out the story view (layout.hpp): touches map to it
     std::mutex hud_mutex;  // the HUD clusters moved to the edges in the frame shown (ntr::to_ds)
     std::array<ntr::HudMove, 32> hud{};
@@ -1612,6 +1615,7 @@ private:
         const int extra = view.wide ? frame.wide_extra : 0;  // (0 until the renderer has made the change)
         // (Once per emulated frame: the pictures between frames at 120-240 Hz show the same screens.)
         const bool moved = count_game_frame && last_wide_layer_ >= 0 && frame.wide_layer != last_wide_layer_;
+        const int before_wide_layer = last_wide_layer_;  // (the screen engine A was on in the frame before this one)
         if (count_game_frame) {
             last_wide_layer_ = frame.wide_layer;
             dual_run_ = moved ? std::min(dual_run_ + 1, 1000) : 0;
@@ -1672,8 +1676,27 @@ private:
             ntr::SingleFrame sf;
             sf.dual_3d = dual_3d_;
             sf.story = !dual_3d_ && story_now();  // (the story view: SingleScene::Story, drawn as in the other layouts)
-            sf.playing = rt_->peek32(0x027E0618u) == 2 ? 1 : 0;
+            const uint32_t mode = rt_->peek32(0x027E0618u);
+            sf.playing = mode == 2 ? 1 : 0;
             sf.wide_layer = frame.wide_layer;
+            // The title (mode 1, StartupScreen, with two-screen 3D: the seagulls): the logo over its sky, covering the
+            // window (LinkFarore's title view). The logo is engine A's 2D layers on the top screen: asked for each frame
+            // (read back the next, so judged when engine A was on top the frame before), seen when it covers a part of
+            // the screen, not none of it nor all of it (a fade). Until then, and after it, the stitched view.
+            if (mode == 1 && dual_3d_ && frame.gl_texture) {
+                const ntr::LayerJob logo{0, ntr::LayerJob::BG1 | ntr::LayerJob::BG2 | ntr::LayerJob::BG3 | ntr::LayerJob::OBJ,
+                                         false, false, true};
+                layer_want_.add(logo);
+                if (count_game_frame) {
+                    int lw = 0;
+                    const uint32_t* px = ntr::find_layer_pixels(frame, logo, &lw);
+                    if (px && before_wide_layer == 0) title_logo_.frame(ntr::title_logo_share(ntr::opaque_share(px, lw)));
+                    else title_logo_.skip();
+                }
+                if (title_logo_.on(8)) sf.title = 1;
+            } else if (count_game_frame) {
+                title_logo_.reset();
+            }
             const ntr::SingleScene scene = ntr::single_scene(sf);
             if (scene != single_scene_ && ph::padhooks::debug())
                 std::fprintf(stderr, "single: %s (frame %llu)\n", ntr::single_scene_name(scene), (unsigned long long)frames_);
@@ -1734,7 +1757,7 @@ private:
             gl_->draw_hd_text(0, v.top, layer_wide(0) ? extra : 0, wide_top ? frame_hud.data() : nullptr,
                               wide_top ? frame_hud_count : 0);
         }
-        if (v.bottom_shown && !story) {
+        if (v.bottom_shown && !story && !(single && single_.touch_unseen)) {
             gl_->screen(frame, 1, v.bottom, view.smooth, extra > 0, layer_held(1));
             const bool wide_bot = extra > 0 && frame.wide_layer == 1;
             const int bot_extra = layer_wide(1) ? extra : 0;
@@ -1787,6 +1810,16 @@ private:
                 gl_->fill({x, y, bw, bh}, 0xC0000000u);
                 gl_->text(x + 6 * ui, y + 4 * ui, size, guide, 0xFFFFFFFFu);
             }
+        }
+        if (single && single_.title_words) {  // (the title: "Press <Start> to start" under the logo, the copyright)
+            ntr::TitlePrompt prompt;
+            {
+                std::lock_guard<std::mutex> lock(s_.title_mutex);
+                prompt.key = s_.title_key;
+            }
+            if (prompt.key.empty()) prompt = {"Tap to start", "", ""};
+            ntr::draw_title_words(*gl_, single_, prompt, ntr::kTitleColoursPH, "\xC2\xA9 2007 Nintendo",
+                                  double(SDL_GetTicks()) / 1000.0);
         }
         // The minimap: the screen not shown, small, where the phone's pad put it (ntr::pad::map_*), like a game's
         // corner map. The same picture as that screen would show, kept to its own shape inside the rectangle.
@@ -2091,6 +2124,7 @@ private:
     ntr::SingleViews single_;
     ntr::LayerWants layer_want_;     // the layer renders this frame's scene wants next (single_layers.hpp)
     ntr::LayerRequester layer_req_;
+    ntr::Recently title_logo_;       // the title's logo seen lately (the Single layout's title view)
     bool single_message_ = false;
     int last_wide_layer_ = -1;    // two-screen 3D: the screen engine A was on last frame,
     int dual_run_ = 0;            // frames in a row it changed screens,
@@ -2397,6 +2431,21 @@ const char* pad_text_name(SDL_Gamepad* pad, int button) {
             default: break;
         }
     return ntr::pad_short(button);
+}
+
+// The Start control's name, for the Single title's "Press <name> to start": the controller's button when one is in use
+// (Controls not Touch), else the keyboard's key; "" with touch alone (a phone without a controller, or Controls: Touch on
+// a phone): "Tap to start".
+std::string start_control_name(const ntr::ButtonMap& m, int pad_mode, SDL_Gamepad* pad) {
+    if (pad && pad_mode != 2) return pad_text_name(pad, m.pad[size_t(ntr::kDsStart)]);
+#ifdef __ANDROID__
+    (void)m;
+    return "";
+#else
+    const int sc = m.key[size_t(ntr::kDsStart)];
+    const char* n = sc > 0 && sc < SDL_SCANCODE_COUNT ? SDL_GetScancodeName(SDL_Scancode(sc)) : "";
+    return n && *n ? n : "Start";
+#endif
 }
 
 struct TextControls {
@@ -3376,6 +3425,7 @@ int main(int argc, char** argv) {
     // ---- main loop: events, input, the menu, saving (and on Android, drawing) ----
     std::vector<SDL_Gamepad*> pads;
     TextControls text_shown = {ntr::bmg::kPad, {{"", ""}}};  // (none yet: the first frame sets them)
+    std::string title_key_shown = "Start";
     auto open_pad = [&](SDL_JoystickID id) {
         for (SDL_Gamepad* p : pads)
             if (SDL_GetGamepadID(p) == id) return;
@@ -4060,6 +4110,14 @@ int main(int argc, char** argv) {
             TextControls tc = text_controls(settings.buttons, settings.pad_play && !rom_patched, settings.stick,
                                             settings.pad_mode, pads.empty() ? nullptr : pads.front());
             if (!(tc == text_shown)) text_shown = tc, ph::dialogue::set_controls(tc.scheme, tc.names);
+            // (the Single title's prompt: the Start control's name)
+            if (std::string k = start_control_name(settings.buttons, settings.pad_mode,
+                                                   pads.empty() ? nullptr : pads.front());
+                k != title_key_shown) {
+                title_key_shown = k;
+                std::lock_guard<std::mutex> lock(shared.title_mutex);
+                shared.title_key = std::move(k);
+            }
         }
         shared.boat = settings.boat;
         shared.sea_cam_invert = settings.sea_cam_invert;
