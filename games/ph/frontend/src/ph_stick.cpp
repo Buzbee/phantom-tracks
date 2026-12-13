@@ -6,6 +6,7 @@
 #include <cstdlib>
 
 #include "ntr/runtime.hpp"
+#include "ph_freecam.hpp"
 
 namespace ph {
 namespace {
@@ -41,7 +42,8 @@ bool Stick::touch_for(const ntr::Runtime& rt, float x, float y, int& tx, int& ty
         const bool sane = gx >= 0 && gx < 256 && gy >= 0 && gy < 192 && dist > 0.5f && dist < 400.0f &&
                           std::abs(gx - last_tx_) <= 2 && std::abs(gy - last_ty_) <= 2;
         if (sane) {
-            const float a = float(angle) * (6.2831853f / 65536.0f);
+            // (the free camera's turn is in the game's angle, not on the screen)
+            const float a = float(angle) * (6.2831853f / 65536.0f) - ph::freecam::applied_yaw();
             const float dx = std::sin(a) * dist, dy = std::cos(a) * dist;
             const float ax = float(gx) - dx, ay = float(gy) - dy;  // the angle points from Link to the touch
             const float bx = float(gx) + dx, by = float(gy) + dy;  // from the touch to Link
