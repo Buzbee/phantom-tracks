@@ -1758,18 +1758,10 @@ private:
             }
             // The action prompt (ph_prompt.hpp): a label above its target, pointing down at it; "A" in front of it
             // with Button actions (A acts in front of Link), else a touch on it does.
-            const float px = v.bottom.w / (256.0f + 2.0f * float(bot_extra)), py = v.bottom.h / 192.0f;
-            if (prompt_.on && !s_.pointer_shown.load()) {
-                const float X = v.bottom.x + (prompt_.x + float(bot_extra)) * px, Y = v.bottom.y + prompt_.y * py;
-                const std::string label =
-                    std::string(s_.pad_play.load() ? "A " : "") + ph::prompt::verb_name(prompt_.verb);
-                const float size = 10 * ui, bw = size * float(label.size()) + 10 * ui, bh = size + 8 * ui;
-                const float x = std::clamp(X - bw / 2, v.bottom.x, std::max(v.bottom.x, v.bottom.x + v.bottom.w - bw));
-                const float y = std::clamp(Y - bh - 5 * ui, v.bottom.y, std::max(v.bottom.y, v.bottom.y + v.bottom.h - bh));
-                gl_->fill({x, y, bw, bh}, 0xE01B1D24u);
-                gl_->fill({std::clamp(X, x + 3 * ui, x + bw - 3 * ui) - 3 * ui, y + bh, 6 * ui, 4 * ui}, 0xE01B1D24u);
-                gl_->text(x + 5 * ui, y + 4 * ui, size, label, 0xFFF6F1E4u);
-            }
+            // (the label and its look: the same in both games, action_prompt.hpp)
+            if (prompt_.on && !s_.pointer_shown.load())
+                ntr::prompt::draw_label(*gl_, v.bottom, bot_extra, ui, prompt_.x, prompt_.y,
+                                        ntr::prompt::label(prompt_.verb, s_.pad_play.load()));
             // The drawing panel (the Mercay number sign's; touch-screen mode 54) with the controller's pointer up:
             // what its buttons do, along the top of the touch screen.
             if (draw_panel_ && s_.pointer_shown.load()) {
