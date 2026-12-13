@@ -190,8 +190,21 @@ static void test_title() {
     CHECK(std::string_view(single_scene_name(SingleScene::Title)) == "title");
 }
 
+static void test_message_place() {
+    // The message box over the field: at the top, 0.8 of the picture's DS scale, centred; at most 62% of the width.
+    const Rect p{0, 0, 1920, 1080};
+    Rect r = place_message_box(p, 224, 77);
+    const float s = 1080.0f / 192.0f * 0.8f;
+    CHECK(close_to(r.w, 224 * s) && close_to(r.h, 77 * s) && close_to(r.y, 108) && close_to(r.x + r.w / 2, 960));
+    r = place_message_box({0, 0, 800, 1080}, 224, 77);  // (a narrow picture: kept to 62% of its width)
+    CHECK(close_to(r.w, 800 * 0.62f) && close_to(r.x, 400 - 800 * 0.31f));
+    r = place_message_box(p, 0, 10);
+    CHECK(r.w == 0 && r.h == 0);
+}
+
 int main() {
     test_title();
+    test_message_place();
     test_scenes();
     test_field();
     test_map();

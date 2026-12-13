@@ -178,4 +178,13 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
     return s;
 }
 
+// The message box over the field (his single.c): `w` x `h` DS pixels (its mirrored rows included), at the top of the
+// picture, a little under reading size (0.8 of the picture's DS scale), at most 62% of its width, centred.
+inline Rect place_message_box(const Rect& picture, int w, int h) {
+    if (w <= 0 || h <= 0 || picture.h <= 0) return {};
+    float s = picture.h / 192.0f * 0.8f;
+    if (float(w) * s > picture.w * 0.62f) s = picture.w * 0.62f / float(w);
+    return {picture.x + (picture.w - float(w) * s) / 2, picture.y + picture.h * 0.10f, float(w) * s, float(h) * s};
+}
+
 }  // namespace ntr

@@ -72,6 +72,7 @@
 #include "game_module.hpp"
 #include "layout.hpp"
 #include "single_layers.hpp"
+#include "single_draw.hpp"
 #include "title_words.hpp"
 #include "single_screen.hpp"
 #include "log_file.hpp"
@@ -1716,7 +1717,10 @@ private:
             // Only in play itself: the touch-screen UI (data_027e077c, DTCM 0x027E077C, both releases) is the field's,
             // 1, not a panel over it (the Collection, the pause screen) - PH-PC-Recomp single.c's "play".
             const bool field_ui = rt_->peek32(0x027E077Cu) == 1;
-            const bool map_ok = !(single_message_ && ph::hd_text_enabled()) && frame.hud_absent < 30 && field_ui;
+            // A message on the other screen (single_draw.hpp, his message_box): its box over the field, the minimap away.
+            message_.update(layer_want_, frame, scene == ntr::SingleScene::Field, count_game_frame);
+            const bool map_ok = !(single_message_ && ph::hd_text_enabled()) && frame.hud_absent < 30 && field_ui &&
+                                !message_.shown;
             single_ = ntr::compute_single_views(float(w), float(h), scene, extra, dual_3d_ ? 2 : frame.wide_layer, map_ok,
                                                 at_sea);
             v = single_.views;
@@ -1764,7 +1768,7 @@ private:
             gl_->draw_hd_text(1, v.bottom, bot_extra, wide_bot ? frame_hud.data() : nullptr,
                               wide_bot ? frame_hud_count : 0);
             // (Single: the top screen's words while the minimap is away for a message; HD text, GPU renderers.)
-            if (!v.top_shown && (view.subtitles || (single && single_message_))) {
+            if (!v.top_shown && !(single && message_.shown) && (view.subtitles || (single && single_message_))) {
                 gl_->draw_top_subtitles_on_bottom(v.bottom, bot_extra, ui);
             }
             draw_vehicle_zones();
@@ -1811,6 +1815,9 @@ private:
                 gl_->text(x + 6 * ui, y + 4 * ui, size, guide, 0xFFFFFFFFu);
             }
         }
+        if (single && message_.shown && single_.scene == ntr::SingleScene::Field)  // (the other screen's message box)
+            ntr::draw_message_box(*gl_, frame, message_.job, message_.cut, message_.place(single_.picture), view.smooth,
+                                  layer_wide(0) ? extra : 0);
         if (single && single_.title_words) {  // (the title: "Press <Start> to start" under the logo, the copyright)
             ntr::TitlePrompt prompt;
             {
@@ -2125,6 +2132,7 @@ private:
     ntr::LayerWants layer_want_;     // the layer renders this frame's scene wants next (single_layers.hpp)
     ntr::LayerRequester layer_req_;
     ntr::Recently title_logo_;       // the title's logo seen lately (the Single layout's title view)
+    ntr::SingleMessage message_;     // the other screen's message box, over the field (single_draw.hpp)
     bool single_message_ = false;
     int last_wide_layer_ = -1;    // two-screen 3D: the screen engine A was on last frame,
     int dual_run_ = 0;            // frames in a row it changed screens,

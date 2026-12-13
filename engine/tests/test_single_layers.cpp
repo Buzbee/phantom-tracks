@@ -169,9 +169,62 @@ static void test_title() {
     CHECK(!r.on(4));
 }
 
+// A message screen: transparent, one light box from (16, y0) to the bottom, dark letters on rows [a, b) and [c, d).
+static std::vector<uint32_t> message_screen(int width, int y0, int a, int b, int c, int d, uint32_t around = 0) {
+    const int off = (width - 256) / 2;
+    std::vector<uint32_t> px(size_t(width) * 192, around);
+    for (int y = y0; y < 192; y++)
+        for (int x = 16; x < 240; x++) {
+            const bool letter = x >= 40 && x < 100 && ((y >= a && y < b) || (y >= c && y < d));
+            px[size_t(y * width + off + x)] = letter ? 0xFF202020u : 0xFFF0E8D0u;
+        }
+    return px;
+}
+
+static void test_message_box() {
+    // Classifying the other screen: a picture (the map), nothing, a message.
+    std::vector<uint32_t> map(256 * 192, 0xFF6A8A4Au);
+    CHECK(classify_top(map.data(), 256) == TopKind::Picture);
+    std::vector<uint32_t> none(256 * 192, 0);
+    CHECK(classify_top(none.data(), 256) == TopKind::Empty);
+    std::vector<uint32_t> msg = message_screen(256, 120, 132, 140, 176, 184);
+    CHECK(classify_top(msg.data(), 256) == TopKind::Text);
+    CHECK(classify_top(nullptr, 256) == TopKind::Picture);
+    // (a box high on the screen is not a message: a picture)
+    std::vector<uint32_t> high = message_screen(256, 40, 52, 60, 70, 78);
+    for (int y = 120; y < 192; y++)
+        for (int x = 16; x < 240; x++) high[size_t(y * 256 + x)] = 0;
+    CHECK(classify_top(high.data(), 256) == TopKind::Picture);
+
+    // The box: its place, and its lower border made from its top rows (12 rows above the first line, 8 under the last).
+    MessageBoxFinder f;
+    MessageBoxCut c = f.find(msg.data(), 256);
+    CHECK(c.ok && c.x0 == 16 && c.y0 == 120 && c.w == 224 && c.h == 72);
+    CHECK(c.extra == 12 - 8);  // (the last line's last row is 183: 8 rows under it)
+    // A box whose lines are not in the picture (HD text): the rows given.
+    std::vector<uint32_t> blank = message_screen(256, 120, 0, 0, 0, 0);
+    c = f.find(blank.data(), 256);
+    CHECK(c.ok && c.extra == 0);
+    c = f.find(blank.data(), 256, 130, 186);
+    CHECK(c.ok && c.extra == (130 - 120) - (191 - 186));
+    // Something else on the screen (an opaque black layer): the box alone, grown by its rim.
+    std::vector<uint32_t> backed = message_screen(256, 120, 132, 140, 176, 184, 0xFF000000u);
+    CHECK(classify_top(backed.data(), 256) == TopKind::Text);
+    c = f.find(backed.data(), 256);
+    CHECK(c.ok && c.x0 == 14 && c.y0 == 118 && c.w == 228 && c.h == 74);
+    // A wide picture (engine A's in widescreen): the DS 256 pixels in the middle.
+    std::vector<uint32_t> wide = message_screen(256 + 86, 120, 132, 140, 176, 184);
+    CHECK(classify_top(wide.data(), 256 + 86) == TopKind::Text);
+    c = f.find(wide.data(), 256 + 86);
+    CHECK(c.ok && c.x0 == 16 && c.w == 224 && c.extra == 4);
+    // Nothing there.
+    CHECK(!f.find(none.data(), 256).ok && !f.find(nullptr, 256).ok);
+}
+
 int main() {
     test_wants();
     test_title();
+    test_message_box();
     test_requester();
     test_find();
     test_registers();

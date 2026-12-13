@@ -10,6 +10,8 @@
 #pragma once
 
 #include <algorithm>
+#include <cstdint>
+#include <vector>
 
 #include "ntr/runtime.hpp"
 
@@ -123,6 +125,123 @@ inline const uint32_t* find_layer_pixels(const Frame& f, const LayerJob& job, in
         }
     return nullptr;
 }
+
+// ---- The message box (LinkFarore's single.c: classify_top, message_box; PH-PC-Recomp 4797c2a, GPL-2.0-or-later;
+// rewritten). The field's other screen (the map) shows a message instead: the screen goes dark but for one light box low
+// on it. The layout cuts the box out and puts it over the field. `px`: a layer picture of that screen's engine without
+// its backdrop (transparent counts as dark), `width` its width (a wide one's DS 256 pixels are in the middle).
+
+enum class TopKind { Picture, Empty, Text };
+
+inline int luma3(uint32_t c) { return int((c >> 16) & 0xFF) + int((c >> 8) & 0xFF) + int(c & 0xFF); }
+
+inline TopKind classify_top(const uint32_t* px, int width) {
+    if (!px || width < 256) return TopKind::Picture;
+    const int off = (width - 256) / 2;
+    int dark = 0, x0 = 256, y0 = 192, x1 = 0;
+    for (int y = 0; y < 192; y += 2)
+        for (int x = 0; x < 256; x += 2) {
+            const uint32_t c = px[y * width + off + x];
+            if (!(c >> 24) || luma3(c) < 60) {
+                dark++;
+                continue;
+            }
+            x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y);
+        }
+    const int total = 128 * 96;
+    if (dark > total * 97 / 100) return TopKind::Empty;
+    if (dark > total * 55 / 100 && y0 > 60 && x1 - x0 > 120) return TopKind::Text;  // (mostly dark, one wide box low)
+    return TopKind::Picture;
+}
+
+// Where the box is in the DS screen (x0, y0, w, h) and how many rows complete it below: the game puts the box at the
+// bottom of the screen with its lower edge in the gap between the screens; over the field it needs that edge, so its
+// own top rows (the border and the padding above the first line) are mirrored below the last line (`extra` rows).
+struct MessageBoxCut {
+    bool ok = false;
+    int x0 = 0, y0 = 0, w = 0, h = 0, extra = 0;
+};
+
+class MessageBoxFinder {
+public:
+    // `text_first`, `text_last`: the rows of the box's first and last line when known otherwise (HD text drawn where
+    // the game's own letters are not), -1: found in the picture (pixels much darker than the box).
+    MessageBoxCut find(const uint32_t* px, int width, int text_first = -1, int text_last = -1) {
+        MessageBoxCut cut;
+        if (!px || width < 256) return cut;
+        const int off = (width - 256) / 2;
+        const auto at = [&](int x, int y) { return px[y * width + off + x]; };
+        int x0 = 256, y0 = 192, x1 = -1, y1 = -1;
+        for (int y = 0; y < 192; y++)
+            for (int x = 0; x < 256; x++)
+                if (at(x, y) >> 24) x0 = std::min(x0, x), x1 = std::max(x1, x), y0 = std::min(y0, y), y1 = std::max(y1, y);
+        if (x1 < 0) return cut;
+        // The box is the biggest lit, connected patch: anything else still on the screen (a black backdrop layer, a
+        // chart's markers) stays out.
+        const auto lit = [&](int i) {
+            const uint32_t c = px[(i >> 8) * width + off + (i & 255)];
+            return (c >> 24) && luma3(c) >= 120;
+        };
+        lab_.assign(256 * 192, 0);
+        stack_.resize(256 * 192);
+        int bn = 0, bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
+        uint16_t nl = 0;
+        for (int i = 0; i < 256 * 192; i++) {
+            if (lab_[size_t(i)] || !lit(i)) continue;
+            int sp = 0, n = 0, cx0 = 256, cy0 = 192, cx1 = -1, cy1 = -1;
+            nl = uint16_t(nl + 1);
+            lab_[size_t(i)] = nl;
+            stack_[size_t(sp++)] = i;
+            while (sp) {
+                const int k = stack_[size_t(--sp)], x = k & 255, y = k >> 8;
+                n++;
+                cx0 = std::min(cx0, x), cx1 = std::max(cx1, x), cy0 = std::min(cy0, y), cy1 = std::max(cy1, y);
+                static constexpr int dx[4] = {1, -1, 0, 0}, dy[4] = {0, 0, 1, -1};
+                for (int d = 0; d < 4; d++) {
+                    const int xx = x + dx[d], yy = y + dy[d];
+                    if (xx < 0 || xx >= 256 || yy < 0 || yy >= 192) continue;
+                    const int j = yy * 256 + xx;
+                    if (lab_[size_t(j)] || !lit(j)) continue;
+                    lab_[size_t(j)] = nl;
+                    stack_[size_t(sp++)] = j;
+                }
+            }
+            if (n > bn) bn = n, bx0 = cx0, by0 = cy0, bx1 = cx1, by1 = cy1;
+        }
+        if (bn >= 2000 && (bx0 - x0 > 6 || x1 - bx1 > 6 || by0 - y0 > 6 || y1 - by1 > 6)) {
+            // (only when something else was there; grown by the box's dark rim, a pixel or two)
+            x0 = std::max(0, bx0 - 2), y0 = std::max(0, by0 - 2), x1 = std::min(255, bx1 + 2), y1 = std::min(191, by1 + 2);
+        }
+        x1++, y1++;
+        const int w = x1 - x0, h = y1 - y0;
+        int first = -1, last = -1;
+        {
+            const int lref = luma3(at(std::min(255, x0 + 3), (y0 + y1) / 2));
+            for (int y = y0; y < y1; y++)
+                for (int x = x0 + 4; x < x1 - 4; x++) {
+                    const uint32_t c = at(x, y);
+                    if ((c >> 24) && luma3(c) < lref - 200) {
+                        if (first < 0) first = y;
+                        last = y;
+                        break;
+                    }
+                }
+        }
+        if (first < 0 && text_first >= y0 && text_last >= text_first && text_last < y1) first = text_first, last = text_last;
+        int extra = 0;
+        if (y1 >= 190 && first >= 0) {
+            extra = std::max(0, (first - y0) - (y1 - 1 - last));
+            extra = std::min(extra, std::max(0, 256 - h));
+        }
+        cut.ok = w > 0 && h > 0;
+        cut.x0 = x0, cut.y0 = y0, cut.w = w, cut.h = h, cut.extra = std::min(extra, h);
+        return cut;
+    }
+
+private:
+    std::vector<uint16_t> lab_;
+    std::vector<int> stack_;
+};
 
 // Sends the wants to the runtime when they change (asking is cheap, but the runtime resets its reads on a change).
 class LayerRequester {
