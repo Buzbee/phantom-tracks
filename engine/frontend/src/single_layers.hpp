@@ -353,6 +353,37 @@ inline void copy_ds256(const uint32_t* px, int width, std::vector<uint32_t>& out
         std::copy(px + y * width + off, px + y * width + off + 256, out.begin() + y * 256);
 }
 
+// The one-camera scene's 2D (SingleScene::OneCamera): with 3D on both screens each 2D engine is on one screen one frame
+// and on the other the next, so each screen's 2D is kept from the last frame each engine was there (read back a frame
+// late: `wide_layer_then`, where engine A was in the frame the pixels are from). `dirty` says a picture changed since
+// it was last drawn (uploaded).
+class HeldScreens2D {
+public:
+    struct Picture {
+        std::vector<uint32_t> px;
+        int width = 0;
+        bool dirty = false;
+    };
+    void clear() {
+        for (auto& screen : held_)
+            for (Picture& p : screen) p.px.clear(), p.width = 0, p.dirty = false;
+    }
+    // Engine `engine`'s 2D (`width` x 192 pixels) from the frame in which engine A was on screen `wide_layer_then`.
+    void keep(int engine, int wide_layer_then, const uint32_t* px, int width) {
+        if (!px || width <= 0 || wide_layer_then < 0 || wide_layer_then > 1) return;
+        const int screen = engine == 0 ? wide_layer_then : 1 - wide_layer_then;
+        Picture& p = held_[screen][engine & 1];
+        p.px.assign(px, px + size_t(width) * 192u);
+        p.width = width;
+        p.dirty = true;
+    }
+    Picture& at(int screen, int engine) { return held_[screen & 1][engine & 1]; }
+    const Picture& at(int screen, int engine) const { return held_[screen & 1][engine & 1]; }
+
+private:
+    Picture held_[2][2];  // [screen][engine]
+};
+
 // The wares' names (zeldaret-ph's ShopItem enum, in words).
 inline const char* shop_item_name(int item) {
     static const char* const kNames[] = {"?", "Sold out", "Bombs", "Arrows", "Bombchus", "Heart Container", "Bomb Bag",

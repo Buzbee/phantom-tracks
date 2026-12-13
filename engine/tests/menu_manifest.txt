@@ -11,6 +11,7 @@ ph GAME main ship.controls toggle Ship controller controls
 ph GAME main ship.sail_speed choice Sailing speed
 ph GAME main ship.sea_camera choice Sea camera
 ph DISPLAY main display.screen choice Screen
+ph DISPLAY main display.two_screen choice Two-screen scenes
 ph DISPLAY main display.fullscreen toggle Fullscreen
 ph DISPLAY main display.picture choice Picture
 ph DISPLAY main display.hd_text toggle HD text
@@ -103,6 +104,7 @@ st GAME main flute.duet toggle Auto Duet
 st GAME main flute.song stepper Play a song
 st GAME main zelda.move choice Phantom Zelda
 st DISPLAY main display.screen choice Screen
+st DISPLAY main display.two_screen choice Two-screen scenes
 st DISPLAY main display.fullscreen toggle Fullscreen
 st DISPLAY main display.picture choice Picture
 st DISPLAY main display.hd_text toggle HD text

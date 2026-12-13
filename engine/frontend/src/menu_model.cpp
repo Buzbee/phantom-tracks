@@ -212,6 +212,11 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
                        "minimap. L3 swaps them while you play.");
     r.section = "SCREENS";
     out.push_back(std::move(r));
+    // (Single: a scene the DS splits over both screens, a boss fight, as its two halves one above the other or as one
+    // picture from one camera taking in both: single_screen.hpp, ntr/seam_camera.h. One camera needs a GPU renderer.)
+    out.push_back(choice(kRowTwoScreen, "display.two_screen", "Two-screen scenes", {"Two halves", "One camera"},
+                         s.one_camera ? 1 : 0,
+                         "With Single: a boss fight on both screens as two halves, one above the other, or as one picture from one camera (needs OpenGL or Compute)."));
 #ifndef __SWITCH__
     r = toggle(kRowFullscreen, "display.fullscreen", "Fullscreen", s.fullscreen,
                "The game fills the whole display. F11 or Alt+Enter does it too.");
@@ -807,6 +812,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             s.action_prompt = c == 1;
             break;
         case kRowButtonText: s.button_text = c == 1; break;
+        case kRowTwoScreen: s.one_camera = c == 1; break;
         case kRowZeldaMove:
             if (!s.zelda_ok) return MenuResult::None;
             s.zelda_move = c == 1 ? 1 : 0;

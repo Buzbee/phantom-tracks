@@ -1,0 +1,220 @@
+// The seam camera (runtime/include/ntr/seam_camera.h; frontend/src/single_screen.hpp, single_layers.hpp): the clip
+// matrix's move to the one wide view, which 3D renders are made, and that a touch on the one picture lands on the DS
+// point drawn under it (the screens' places in the view, to_ds through views.bottom).
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <utility>
+#include <vector>
+
+#include "ntr/seam_camera.h"
+#include "single_layers.hpp"
+#include "single_screen.hpp"
+
+// (melonDS defines these, GPU3D.cpp; the test has no melonDS)
+extern "C" {
+int ffcc_seam_k = -1;
+int32_t ffcc_seam_s = 0x1000, ffcc_seam_cy = 0;
+}
+
+static int failures = 0;
+#define CHECK(cond)                                                                       \
+    do {                                                                                  \
+        if (!(cond)) {                                                                    \
+            std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+            failures++;                                                                   \
+        }                                                                                 \
+    } while (0)
+
+using namespace ntr;
+
+static bool near(float a, float b, float eps) { return std::fabs(a - b) <= eps; }
+
+// A vertex (20.12) through a clip matrix in melonDS's layout (GPU3D.cpp: out[c] = sum v[r] * m[r * 4 + c] >> 12).
+static void transform(const int32_t m[16], const int64_t v[4], int64_t out[4]) {
+    for (int c = 0; c < 4; c++) out[c] = (v[0] * m[c] + v[1] * m[4 + c] + v[2] * m[8 + c] + v[3] * m[12 + c]) >> 12;
+}
+
+static void identity(int32_t m[16]) {
+    std::memset(m, 0, 16 * sizeof(int32_t));
+    m[0] = m[5] = m[10] = m[15] = 0x1000;
+}
+
+static void test_clip() {
+    // The identity (clip = vertex, w 1): x' = x / s, y' = (y -/+ cy) / s, z and w as they were.
+    for (int k = 0; k < 2; k++) {
+        int32_t m[16];
+        identity(m);
+        ffcc_seam_clip(m, 0x2000, 0x1000, k);  // (s 2, cy 1)
+        const int64_t v[4] = {0x800, -0x1000, 0x300, 0x1000};  // (0.5, -1, 0.1875, 1)
+        int64_t o[4];
+        transform(m, v, o);
+        CHECK(o[0] == 0x400);                             // 0.5 / 2
+        CHECK(o[1] == (k ? -0x1000 : 0));                 // (-1 - 1) / 2 drawn from the touch screen, (-1 + 1) / 2 from the top
+        CHECK(o[2] == 0x300 && o[3] == 0x1000);
+    }
+    // A perspective matrix: the move is in units of w, so a point keeps its place on the screen at any depth.
+    {
+        int32_t m[16] = {};
+        m[0] = 0x1800, m[5] = 0x2000, m[10] = -0x1100, m[11] = -0x1000, m[14] = -0x200;  // (w = -z)
+        ffcc_seam_clip(m, 0x1800, 0x1000, 1);  // (s 1.5, cy 1, the touch screen's view moved up)
+        for (int64_t z : {-0x1000, -0x4000, -0x10000}) {
+            const int64_t v[4] = {-z / 4, -z / 4, z, 0x1000};  // (on a line through the eye: one screen point)
+            int64_t o[4];
+            transform(m, v, o);
+            const float x = float(o[0]) / float(o[3]), y = float(o[1]) / float(o[3]);
+            // Unmoved: x = 1.5 * 0.25 = 0.375, y = 2 * 0.25 = 0.5. Moved: x / 1.5, (y - 1) / 1.5.
+            CHECK(near(x, 0.375f / 1.5f, 0.002f));
+            CHECK(near(y, (0.5f - 1.0f) / 1.5f, 0.002f));
+        }
+    }
+    // A scale under a quarter is held at a quarter (never a division by zero).
+    {
+        int32_t m[16];
+        identity(m);
+        ffcc_seam_clip(m, 0, 0, 0);
+        CHECK(m[0] == 0x4000);
+    }
+}
+
+// Which renders are made: the screen engine A shows a render on is the one it is on in the next frame.
+static void test_render_choice() {
+    // Off: every render.
+    {
+        FfccSeamSkip st = {0, -1, 0};
+        for (int n = 0; n < 10; n++) CHECK(ffcc_seam_render(&st, -1, n & 1, n & 1) == 1);
+    }
+    // Engine A on the top screen (swap 1) in even frames. `late`: at the render the game has not yet set the next
+    // frame's swap (POWCNT1 still this frame's), so the first guesses are wrong and are turned round.
+    for (int late = 0; late < 2; late++)
+        for (int k = 0; k < 2; k++) {
+            FfccSeamSkip st = {0, -1, 0};
+            const auto a_screen = [](int frame) { return frame & 1; };  // (0 top in even frames)
+            int wrong = 0;
+            for (int n = 0; n < 40; n++) {
+                const int next = a_screen(n + 1), now = a_screen(n);
+                const int swap_now = (late ? now : next) == 0 ? 1 : 0;
+                const int swap_drawn = now == 0 ? 1 : 0;
+                const int made = ffcc_seam_render(&st, k, swap_now, swap_drawn);
+                if (n >= 10) {
+                    CHECK(made == (next == k));  // (only the renders that will be on screen k)
+                    wrong += made != (next == k);
+                }
+            }
+            CHECK(wrong == 0);
+            CHECK(st.flip == late);
+        }
+}
+
+// The picture's pixel (DS pixels of the wide picture, `width` x 192) a point of DS screen `screen` at (X, Y) is drawn
+// at, through the real clip transform: screen k's own clip space, the other screen continuing it 2 units further on.
+static void project(const SeamView& v, float width, int screen, float X, float Y, float& px, float& py) {
+    const float e = (width - 256.0f) / 2;
+    float x = (X + e) / (width / 2) - 1, y = 1 - Y / 96;
+    if (screen != v.k) y += screen == 0 ? 2.0f : -2.0f;
+    int32_t m[16];
+    identity(m);
+    ffcc_seam_clip(m, v.fixed_s(), v.fixed_cy(), v.k);
+    const int64_t in[4] = {int64_t(std::lround(x * 4096)), int64_t(std::lround(y * 4096)), 0, 0x1000};
+    int64_t o[4];
+    transform(m, in, o);
+    px = (float(o[0]) / 4096 + 1) * width / 2;
+    py = (1 - float(o[1]) / 4096) * 96;
+}
+
+static void test_touch() {
+    constexpr int kExtra = 43;  // (16:9)
+    const float width = 256.0f + 2 * kExtra;
+    const SeamView saved = seam_view();
+    for (const SeamView v : {SeamView{2.0f, 1.0f, 0}, SeamView{2.0f, 1.0f, 1}, SeamView{1.75f, 1.25f, 0}}) {
+        seam_view() = v;
+        for (const auto& win : {std::pair<float, float>{1920, 1080}, {1280, 800}, {2400, 1080}}) {
+            const SingleViews s = compute_single_views(win.first, win.second, SingleScene::OneCamera, kExtra, 2);
+            CHECK(s.custom && s.views.top_shown && s.views.bottom_shown && !s.touch_unseen);
+            CHECK(s.picture.w > 0 && near(s.picture.w / s.picture.h, width / 192.0f, 0.01f));
+            const float scale = s.picture.h / 192.0f;
+            for (int screen = 0; screen < 2; screen++)
+                for (const auto& p : {std::pair<float, float>{10, 12}, {128, 96}, {250, 180}, {-20, 40}}) {
+                    float px = 0, py = 0;
+                    project(v, width, screen, p.first, p.second, px, py);
+                    const float wx = s.picture.x + px * scale, wy = s.picture.y + py * scale;
+                    const Rect& r = screen == 0 ? s.views.top : s.views.bottom;
+                    // (where the screen is drawn: the point is in its place there)
+                    const float tx = (wx - r.x) / r.w * width - kExtra, ty = (wy - r.y) / r.h * 192.0f;
+                    CHECK(near(tx, p.first, 0.6f) && near(ty, p.second, 0.6f));
+                    if (screen == 1 && wy < s.picture.y + s.picture.h && p.first >= 0) {
+                        // (a touch there, as the window's thread maps it)
+                        int dx = 0, dy = 0;
+                        to_ds(s.views.bottom, kExtra, wx, wy, dx, dy);
+                        CHECK(std::abs(dx - int(p.first)) <= 1 && std::abs(dy - int(p.second)) <= 1);
+                    }
+                }
+        }
+    }
+    // Both screens whole (s 2, cy 1): the top screen the upper half of the picture, the touch screen the lower.
+    seam_view() = SeamView{};
+    const SingleViews s = compute_single_views(1920, 1080, SingleScene::OneCamera, kExtra, 2);
+    CHECK(near(s.views.top.y, s.picture.y, 0.5f) && near(s.views.top.h, s.picture.h / 2, 0.5f));
+    CHECK(near(s.views.bottom.y, s.picture.y + s.picture.h / 2, 0.5f));
+    CHECK(near(s.views.bottom.y + s.views.bottom.h, s.picture.y + s.picture.h, 0.5f));
+    CHECK(near(s.views.bottom.w, s.picture.w / 2, 0.5f));
+    CHECK(near(s.views.bottom.x + s.views.bottom.w / 2, 960, 0.5f));
+    // His seam framing (1.5, 1): the line between the screens in the middle, a quarter of each screen out of view.
+    seam_view() = SeamView{1.5f, 1.0f, 0};
+    const SingleViews h = compute_single_views(1920, 1080, SingleScene::OneCamera, kExtra, 2);
+    CHECK(near(h.views.bottom.y, h.picture.y + h.picture.h / 2, 0.5f));
+    CHECK(near(h.views.bottom.h, h.picture.h / 1.5f, 0.5f));
+    seam_view() = saved;
+}
+
+static void test_scene_and_text() {
+    SingleFrame f;
+    f.playing = 1, f.dual_3d = true;
+    CHECK(single_scene(f) == SingleScene::Stitched);
+    f.one_camera = true;
+    CHECK(single_scene(f) == SingleScene::OneCamera);
+    f.shop = true;
+    CHECK(single_scene(f) == SingleScene::Shop);  // (the shop's counter keeps its own scene)
+    f.shop = false, f.title = 2;
+    CHECK(single_scene(f) == SingleScene::TitleJoined);
+    f.title = 0, f.dual_3d = false;
+    CHECK(single_scene(f) == SingleScene::Field);  // (the setting alone: no two-screen 3D, no one camera)
+    CHECK(std::strcmp(single_scene_name(SingleScene::OneCamera), "one camera") == 0);
+
+    SeamView v;
+    CHECK(parse_seam_view("1.5,1,1", v) && v.s == 1.5f && v.cy == 1.0f && v.k == 1);
+    CHECK(!parse_seam_view("0.5,1,0", v) && v.s == 1.5f);  // (too close: left as it was)
+    CHECK(!parse_seam_view("2,1,3", v) && !parse_seam_view("2,1", v) && !parse_seam_view(nullptr, v));
+    CHECK(SeamView{}.fixed_s() == 0x2000 && SeamView{}.fixed_cy() == 0x1000 && SeamView{}.k == 0);
+}
+
+static void test_held_2d() {
+    HeldScreens2D held;
+    std::vector<uint32_t> a(342 * 192, 0xFF112233u), b(256 * 192, 0x80445566u);
+    held.keep(0, 1, a.data(), 342);  // (engine A on the touch screen then)
+    held.keep(1, 1, b.data(), 256);  // (so engine B on the top one)
+    CHECK(held.at(1, 0).width == 342 && held.at(1, 0).dirty && held.at(1, 0).px[5] == 0xFF112233u);
+    CHECK(held.at(0, 1).width == 256 && held.at(0, 1).px.size() == 256u * 192u);
+    CHECK(held.at(0, 0).width == 0 && held.at(1, 1).width == 0);
+    held.keep(0, 0, b.data(), 256);  // (the next frame: engine A on top)
+    CHECK(held.at(0, 0).width == 256 && held.at(1, 0).width == 342);  // (the touch screen's kept)
+    held.keep(0, -1, a.data(), 342);  // (not known where: nothing)
+    held.keep(0, 0, nullptr, 256);
+    CHECK(held.at(0, 0).width == 256);
+    held.clear();
+    CHECK(held.at(1, 0).width == 0 && held.at(1, 0).px.empty());
+}
+
+int main() {
+    test_clip();
+    test_render_choice();
+    test_touch();
+    test_scene_and_text();
+    test_held_2d();
+    if (failures) {
+        std::fprintf(stderr, "%d check(s) failed\n", failures);
+        return 1;
+    }
+    std::puts("seam_camera: ok");
+    return 0;
+}

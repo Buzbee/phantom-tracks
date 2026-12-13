@@ -381,7 +381,7 @@ void carried_rows() {
         CHECK(has_key(m, "ph", k));
         CHECK(!has_key(m, "st", k));
     }
-    for (const char* k : {"controls.button_text", "display.action_prompt"})
+    for (const char* k : {"controls.button_text", "display.action_prompt", "display.two_screen"})
         CHECK(has_key(m, "ph", k) && has_key(m, "st", k));
     for (const char* k : {"zelda.move", "bind.zelda"}) CHECK(has_key(m, "st", k) && !has_key(m, "ph", k));
 
@@ -391,13 +391,13 @@ void carried_rows() {
         d.game = game;
         d.gpu = true;
         for (int id : {int(kRowTextures), int(kRowFrameRate), int(kRowSailSpeed), int(kRowSeaCam), int(kRowFreeCam),
-                       int(kRowRumble), int(kRowActionPrompt), int(kRowButtonText), int(kRowZeldaMove)}) {
+                       int(kRowRumble), int(kRowActionPrompt), int(kRowButtonText), int(kRowZeldaMove), int(kRowTwoScreen)}) {
             const MenuRow* r = find(d, id);
             if (!r) continue;  // (a row the other game has)
             CHECK(r->chosen == 0);
         }
         CHECK(d.textures == 0 && d.frame_rate == 0 && !d.interp && d.sail_speed == 0 && !d.sea_cam_invert &&
-              !d.free_cam && !d.rumble && !d.action_prompt && !d.button_text && d.zelda_move == 0);
+              !d.free_cam && !d.rumble && !d.action_prompt && !d.button_text && d.zelda_move == 0 && !d.one_camera);
     }
 
     MenuState s;
@@ -496,6 +496,18 @@ void carried_rows() {
     s.button_text_rules = true;
     CHECK(find(s, kRowButtonText) && find(s, kRowButtonText)->label == "Button names in text");
     for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFreeCam), int(kRowRumble)}) CHECK(!find(s, id));
+
+    // Two-screen scenes (Single's boss fights): in Display after Screen, both games.
+    for (MenuGame game : {MenuGame::PhantomHourglass, MenuGame::SpiritTracks}) {
+        MenuState d;
+        d.game = game;
+        const std::vector<MenuRow> rows = build_rows(d, MenuTab::Display, MenuPage::Main);
+        CHECK(rows.size() > 1 && rows[0].id == kRowScreen && rows[1].id == kRowTwoScreen);
+        CHECK(rows[1].label == "Two-screen scenes" && rows[1].choices.size() == 2 && rows[1].choices[1] == "One camera");
+        CHECK(choose_row(kRowTwoScreen, 1, d) == MenuResult::Changed && d.one_camera);
+        CHECK(find(d, kRowTwoScreen)->chosen == 1);
+        CHECK(choose_row(kRowTwoScreen, 0, d) == MenuResult::Changed && !d.one_camera);
+    }
 
     // Spirit Tracks' action prompt (st_prompt.hpp): on both of its releases.
     {

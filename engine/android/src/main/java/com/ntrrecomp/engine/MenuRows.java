@@ -137,6 +137,9 @@ final class MenuRows {
         add("display.screen", DISPLAY, "SCREENS", "Screen", CHOICE,
                 "Which DS screen fills the display: the touch screen, the top screen, both, one over the other, or "
                         + "Single: both made into one picture, scene by scene. L3 swaps them while you play.");
+        add("display.two_screen", DISPLAY, "", "Two-screen scenes", CHOICE,
+                "With Single: a boss fight on both screens as two halves, one above the other, or as one picture from "
+                        + "one camera (needs OpenGL or Compute).");
         add("display.portrait", DISPLAY, MAIN, "", "Portrait", TOGGLE,
                 "Hold the phone upright: both screens stacked, like a DS held open, the controls under them (also the "
                         + "⟳ button).", true, BOTH_GAMES, "PHONE");

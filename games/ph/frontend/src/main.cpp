@@ -358,6 +358,7 @@ uint8_t resolve_language(int lang, bool europe) {
 
 // melonDS (engine/third_party/CMakeLists.txt): two-screen 3D shown joined (a projection offset clamp; Spirit Tracks')
 extern "C" int ffcc_join_screens;
+#include "ntr/seam_camera.h"  // (the seam camera: ffcc_seam_k, _s, _cy, read by melonDS)
 
 // ---- settings.ini: a few key=value lines --------------------------------------------------------------------------
 struct Settings {
@@ -403,6 +404,7 @@ struct Settings {
     bool dev = false;       // developer only, by hand (dev=1): the test state library on the menu (--dev for one run)
     bool join_screens = false;  // a test, off by default: two-screen 3D joined as in Spirit Tracks (join_screens=1)
     bool minimap = true;      // PC: the screen not shown, small in a corner (minimap.hpp; the phone has its own)
+    bool one_camera = false;  // Single: two-screen scenes as one picture ("Two-screen scenes", single_screen.hpp)
     ntr::MapPlace map_place;  // ...where, and how big (minimap_place=side,mx,my,scale; absent: the default place)
 };
 
@@ -461,6 +463,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "join_screens") s.join_screens = v == "1";
 #ifndef __ANDROID__
         else if (k == "minimap") s.minimap = v == "1";
+        else if (k == "one_camera") s.one_camera = v == "1";
         else if (k == "minimap_place") ntr::minimap::parse(v, s.map_place);
 #endif
         else if (k == "subtitles") s.subtitles = v == "1";
@@ -539,6 +542,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "lid_key=" << s.buttons.lid_key << "\n";
 #ifndef __ANDROID__
     f << "minimap=" << (s.minimap ? 1 : 0) << "\n";
+    f << "one_camera=" << (s.one_camera ? 1 : 0) << "\n";
     if (s.map_place.custom) f << "minimap_place=" << ntr::minimap::format(s.map_place) << "\n";
 #endif
     if (s.dev) f << "dev=1\n";  // (developer only: written back only when set by hand)
@@ -1873,6 +1877,18 @@ private:
             } else if (count_game_frame) {
                 title_logo_.reset();
             }
+            // Two-screen 3D as one picture (the "Two-screen scenes" setting: One camera; LinkFarore's seam camera,
+            // ntr/seam_camera.h): in play, with a GPU renderer (layer renders), not in Crayk's lair (course boss_pluck,
+            // ph_warp.cpp: the top screen is Crayk's own eyes, another camera; his single.c leaves it out too). The shop's
+            // counter is the Shop scene, before this one.
+            {
+                const char* course = ph::warp::course_name(ph::warp::current_course());
+                const bool one_cam = view.one_camera && dual_3d_ && frame.gl_texture && mode == 2 &&
+                                     !(course && std::strcmp(course, "boss_pluck") == 0);
+                one_cam_.want(layer_want_, one_cam);
+                one_cam_.judge(frame, before_wide_layer, count_game_frame);
+                sf.one_camera = one_cam;
+            }
             sf.peek = s_.single_peek.load();
             if (ntr::single_scene_of(sf) != ntr::SingleScene::Field) s_.single_peek = false;  // (the peek is the field's)
             const ntr::SingleScene scene = ntr::single_scene(sf);
@@ -1912,6 +1928,10 @@ private:
         }
         s_.story_view = story;
         const bool single = view.layout == Layout::Single && !two_displays;
+        // The seam camera's view for the geometry engine (melonDS; from the next 3D on): only in the one-camera scene.
+        const bool seam = single && single_.scene == ntr::SingleScene::OneCamera;
+        if (seam) ffcc_seam_s = ntr::seam_view().fixed_s(), ffcc_seam_cy = ntr::seam_view().fixed_cy();
+        ffcc_seam_k = seam ? ntr::seam_view().k : -1;
         // The layer renders the scene draws from (single_layers.hpp), asked for the next frame, once a game frame; none
         // outside Single or with the software renderer.
         if (count_game_frame) {
@@ -1928,6 +1948,13 @@ private:
         ntr::MovedPieces board_moved;  // (the menu board's corner buttons)
         if (single && single_.custom)  // (the menu board, the file select: drawn from layer renders)
             boards_.draw(*gl_, frame, single_, view.smooth, board_moved);
+        if (seam) {  // (two-screen 3D as one picture; its first frame, before the 3D's layer render: the view's screen)
+            if (!one_cam_.draw(*gl_, frame, single_, view.smooth))
+                gl_->screen(frame, ntr::seam_view().k, single_.picture, view.smooth, extra > 0,
+                            layer_held(ntr::seam_view().k));
+        } else {
+            one_cam_.not_drawn();
+        }
         if (single && single_.scene == ntr::SingleScene::Shop) {  // (the shop monitor)
             const bool box = shop_box_seen_.on(6) && shop_box_w_ > 0;
             ntr::draw_shop(*gl_, frame, single_, shop_state_, hint_keys, box ? shop_box_.data() : nullptr, shop_box_w_,
@@ -2251,6 +2278,7 @@ private:
             ms.unpaced = ntr::pad::unpaced.load();
             ms.subtitles = view.subtitles;
             ms.minimap = view.minimap;
+            ms.one_camera = view.one_camera;
             ms.buttons = view.buttons;
             ms.pad_face = menu.pad_face;
             ms.trophy_key = g_trophy_key.load(), ms.trophy_icons_ok = ntr::http_available();
@@ -2408,6 +2436,7 @@ private:
     ntr::SingleMessage message_;     // the other screen's message box, over the field (single_draw.hpp)
     bool single_hints_ = false;      // the field's key hints are shown (with the HUD, no message)
     ntr::SingleBoards boards_;       // the menu board and the file select (single_draw.hpp)
+    ntr::SingleOneCamera one_cam_;   // two-screen 3D as one picture (single_draw.hpp, ntr/seam_camera.h)
     // The shop monitor (single_draw.hpp): what the shop shows, its message box cut out of the top screen.
     ntr::ShopState shop_state_;
     ntr::Recently shop_seen_, shop_box_seen_;
@@ -3576,6 +3605,9 @@ int main(int argc, char** argv) {
     if (!script_path.empty() && !load_script(script_path, script, error)) return error_box(error), 1;
 
     Settings settings = testing ? Settings{} : load_settings(settings_path);
+    // (the Single layout's seam camera, another framing to try in game: PT_SEAM="s,cy,k", single_screen.hpp)
+    if (const char* seam = std::getenv("PT_SEAM"); seam && !ntr::parse_seam_view(seam, ntr::seam_view()))
+        std::fprintf(stderr, "PT_SEAM=%s: not s,cy,k (s 1-4, cy 0-2, k 0 or 1); left as it was\n", seam);
     if (testing) settings.language = kLangEn;  // scripted tests stay deterministic unless --language overrides it
     if (fullscreen_arg) settings.fullscreen = true;
     if (wide_arg) settings.wide = true;
@@ -3883,6 +3915,7 @@ int main(int argc, char** argv) {
         ms.unpaced = ntr::pad::unpaced.load();
         ms.subtitles = settings.subtitles;
         ms.minimap = settings.minimap;
+        ms.one_camera = settings.one_camera;
         ms.buttons = settings.buttons;
         ms.pad_face = menu.pad_face;
         ms.trophy_key = g_trophy_key.load(), ms.trophy_icons_ok = ntr::http_available();
@@ -3981,6 +4014,7 @@ int main(int argc, char** argv) {
         }
         ntr::pad::unpaced = ms.unpaced;  // (not saved: every start is paced again)
         settings.minimap = ms.minimap;
+        settings.one_camera = ms.one_camera;
         if (r == ntr::MenuResult::PulseLid) {  // "Close and open": back to the game, the DS shut for a moment
             menu.open = false;
             ntr::pulse_lid_close();
@@ -4717,6 +4751,7 @@ int main(int argc, char** argv) {
             ph::set_hd_text_enabled(settings.hd_text || settings.subtitles);
             changed = true;
         }
+        if (const int want = ntr::pad::one_camera.exchange(-1); want >= 0) settings.one_camera = want != 0, changed = true;
         if (const int want = ntr::pad::subtitles.exchange(-1); want >= 0) {
             settings.subtitles = want != 0;
             ph::set_hd_text_enabled(settings.hd_text || settings.subtitles);
