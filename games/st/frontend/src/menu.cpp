@@ -28,7 +28,7 @@ std::vector<const AchievementView*> filtered_achievements(const AchievementsSnap
 
 // The Settings page shows one category at a time (kCategory, the line of chips at its top); the buttons at the end
 // (Continue, Report a bug, Quit) are on every one.
-enum RowId { kCategory, kScreen, kTwoScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kWide, kFps, kFullscreen, kMinimap, kMinimapEdit, kStick, kLanguage, kLid, kTrain, kTrainDetent, kTrainQueue, kAutoDuet, kFluteSong, kButtonText,
+enum RowId { kCategory, kScreen, kTwoScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kWide, kFps, kFullscreen, kMinimap, kMinimapEdit, kStick, kLanguage, kLid, kTrain, kTrainDetent, kTrainQueue, kAutoDuet, kFluteSong, kButtonText, kActionPrompt,
              kPadPlay, kPadMode, kPointerSpeed, kChoiceSelect, kAimMode, kAimSpeed, kItemHold, kPadLayout, kBindFace, kBindMove, kBindReset,
              kKeyLayout, kKeyFace, kKeyMove, kKeyExtra, kKeyReset,
              kDev, kDevFirst, kDevLast = kDevFirst + ntr::dev::kRowCount - 1,  // (the shared rows, dev_menu.hpp)
@@ -49,7 +49,7 @@ int row_category(int row) {
     switch (row) {
         case kScreen: case kTwoScreen: case kPicture: case kHdText: case kSubtitles: case kFps: case kFullscreen: case kMinimap: case kMinimapEdit: return 0;
         case kRenderer: case kResolution: case kTextures: case kFixes: case kFrameRate: case kWide: return 1;
-        case kStick: case kLanguage: case kLid: case kTrain: case kTrainDetent: case kTrainQueue: case kAutoDuet: case kFluteSong: case kButtonText: return 2;
+        case kStick: case kLanguage: case kLid: case kTrain: case kTrainDetent: case kTrainQueue: case kAutoDuet: case kFluteSong: case kButtonText: case kActionPrompt: return 2;
         case kPadPlay: case kPadMode: case kPointerSpeed: case kChoiceSelect: case kAimMode: case kAimSpeed: case kItemHold: case kPadLayout: case kBindFace: case kBindMove: case kBindReset: return kButtonsCategory;
         case kKeyLayout: case kKeyFace: case kKeyMove: case kKeyExtra: case kKeyReset: return kKeyboardCategory;
         case kDev: return kDevCategory;
@@ -139,6 +139,8 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     r[kSubtitles] = {"Top text on touch", {"Off", "On"}, s.subtitles ? 1 : 0, {true, true}, {}, {}};
     // The game's stylus instructions name the keys or buttons that do it with Button actions (st_dialogue.hpp).
     r[kButtonText] = {"Button names in text", {"Off", "On"}, s.button_text ? 1 : 0, {true, true}, {}, {}};
+    // What A acts on, named above it (st_prompt.hpp; the same row as Phantom Hourglass's).
+    r[kActionPrompt] = {"Action prompt", {"Off", "On"}, s.action_prompt ? 1 : 0, {true, true}, {}, {}};
     {
         int chosen = 0;
         for (int i = 1; i < 4; i++)
@@ -385,6 +387,7 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
         case kSubtitles: s.subtitles = choice == 1; break;
         case kTwoScreen: s.one_camera = choice == 1; break;
         case kButtonText: s.button_text = choice == 1; break;
+        case kActionPrompt: s.action_prompt = choice == 1; break;
         case kWide:
             if (choice != 0 && !s.gpu) return MenuResult::None;
             s.wide = choice != 0;

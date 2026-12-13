@@ -93,6 +93,7 @@
 #include "st_train.hpp"
 #include "st_warp.hpp"
 #include "st_dialogue.hpp"
+#include "st_prompt.hpp"
 #include "png.hpp"
 #include "gl_present.hpp"
 #include "button_map.hpp"
@@ -322,6 +323,7 @@ struct Settings {
     bool hd_text = false; // render OBJ dialogue text with an embedded vector TrueType font
     bool subtitles = false; // replicate top-screen dialogue as subtitles on touch screen
     bool button_text = false;  // the game's text names the bound keys or buttons (st_dialogue.hpp; shown once it has rules)
+    bool action_prompt = false;  // "Speak", "Read", ... above what Link would act on (st_prompt.hpp)
     int pad_mode = 0;      // the Controls: 0 Auto, 1 Controller, 2 Touch (menu.hpp)
     int pointer_speed = 1;  // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
     bool choice_select = true;  // a conversation's choices with the D-pad / stick and A (choice_select.hpp)
@@ -388,6 +390,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "dev") s.dev = v == "1";
         else if (k == "subtitles") s.subtitles = v == "1";
         else if (k == "button_text") s.button_text = v == "1";
+        else if (k == "action_prompt") s.action_prompt = v == "1";
         else if (k == "pad_play") s.pad_play = v == "1";
         else if (k == "train_controls") s.train = (s.train & ~1) | (v == "1" ? 1 : 0);
         else if (k == "auto_duet") s.auto_duet = v == "1";
@@ -453,6 +456,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "perf_log=" << (s.perf_log ? 1 : 0) << "\n";
     f << "subtitles=" << (s.subtitles ? 1 : 0) << "\n";
     f << "button_text=" << (s.button_text ? 1 : 0) << "\n";
+    f << "action_prompt=" << (s.action_prompt ? 1 : 0) << "\n";
     f << "pad_play=" << (s.pad_play ? 1 : 0) << "\n";
     f << "train_controls=" << (s.train & 1) << "\n";
     f << "auto_duet=" << (s.auto_duet ? 1 : 0) << "\n";
@@ -626,6 +630,7 @@ struct Shared {
     // Button actions' pointer is up (st_actions.hpp): with the top screen alone shown, the touch screen is shown
     // instead meanwhile (the pointer is there), and the top one again after - one screen, a controller, the whole game.
     std::atomic<bool> pointer_shown{false};
+    std::atomic<bool> action_prompt{false};  // Settings::action_prompt (st_prompt.hpp)
     // The item-aware aiming (item_aim.hpp) is on: the mouse aims and its buttons are the item's (not the stylus; a
     // finger still is). Where it is over the touch screen (DS pixels x16, widescreen margins included) and its buttons.
     std::atomic<bool> aim_active{false};
@@ -781,7 +786,8 @@ public:
         save_slot_ = load_slot_ = 0;
         resume_pending_ = false;
         have_last_ = false;
-        st::hd_text_reset(), st::dialogue::reset();
+        st::hd_text_reset(), st::dialogue::reset(), st::prompt::camera().reset();
+        prompt_chooser_.reset(), prompt_ = {};
         shop_sel_.reset(), menu_sel_.reset(), menu_yield_.reset();
     }
 
@@ -1021,6 +1027,25 @@ public:
                              shop_sel_.count(), (unsigned long long)f);
             last_shop_ = shop_.active;
             if (choice_.active || shop_.active) stick_x = stick_y = 0.0f, vraw_.lx = vraw_.ly = 0.0f;
+        }
+        // The action prompt (st_prompt.hpp): with the setting on, where Link is the player's - not in a conversation,
+        // a cutscene, on the train, aiming an item, or with a selector up - the label above what he would act on.
+        st::prompt::camera().tick();
+        {
+            st::prompt::Shown shown;
+            if (s_.action_prompt.load() && link_free && !cutscene && !train && !dialogue && !talking && !aiming &&
+                !choice_.active && !shop_.active) {
+                const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
+                if (st::prompt::Matrices cam; st::prompt::camera().get(peek, cam))
+                    shown = prompt_chooser_.frame(peek, st::prompt::release(), cam,
+                                                  float(s_.pointer_stick_x.load()) / 1000.0f,
+                                                  float(s_.pointer_stick_y.load()) / 1000.0f);
+                else
+                    prompt_chooser_.reset();
+            } else {
+                prompt_chooser_.reset();
+            }
+            prompt_ = shown;
         }
         // The selector for the touch screen's menu bars (menu_select.hpp, st_menus.hpp): with a controller and Choices
         // with D-pad on, while a measured bar is open on land, the D-pad moves a highlight between its buttons, A taps
@@ -1356,7 +1381,8 @@ public:
             s_.save_backup_pending = true;
         }
         if (ok) {
-            st::hd_text_reset(), st::dialogue::reset();
+            st::hd_text_reset(), st::dialogue::reset(), st::prompt::camera().reset();
+            prompt_chooser_.reset(), prompt_ = {};
             shop_sel_.reset(), menu_sel_.reset(), menu_yield_.reset();
             if (!load_hd_text_.empty()) st::hd_text_restore(load_hd_text_);
         }
@@ -1395,7 +1421,13 @@ private:
             return;
         }
         if (aim_active_) return ntr::draw_aim_hud(*gl_, bottom, extra, aim_hud_);  // (the item-aware aiming's marks)
-        if (!s_.pointer_shown.load()) return;
+        if (!s_.pointer_shown.load()) {
+            // The action prompt (st_prompt.hpp): its label and look are Phantom Hourglass's (action_prompt.hpp).
+            if (const st::prompt::Shown p = prompt_; p.on)
+                ntr::prompt::draw_label(*gl_, bottom, extra, std::max(1.0f, SDL_GetWindowDisplayScale(window_)), p.x,
+                                        p.y, ntr::prompt::label(p.verb, s_.pad_play.load()));
+            return;
+        }
         ntr::draw_reticle(*gl_, bottom, extra, pointer_.x(), pointer_.y());
     }
 
@@ -1963,6 +1995,7 @@ private:
             ms.hd_text = view.hd_text;
             ms.subtitles = view.subtitles;
             ms.button_text = view.button_text;
+            ms.action_prompt = view.action_prompt;
             ms.minimap = view.minimap;
             ms.one_camera = view.one_camera;
             ms.buttons = view.buttons;
@@ -2123,6 +2156,8 @@ private:
     ntr::ChoiceSelect::Out choice_;  // ... this frame
     ntr::ShopSelect shop_sel_;       // the selector for a shop's wares (shop_select.hpp)
     ntr::ShopSelect::Out shop_;      // ... this frame
+    st::prompt::Chooser prompt_chooser_;  // the Action prompt's target (st_prompt.hpp)
+    st::prompt::Shown prompt_;            // ... shown this frame
     bool last_shop_ = false;
     size_t last_choice_boxes_ = 0, last_choice_lines_ = 0, last_choice_answers_ = 0;  // (the debug log's: log_choices)
     ntr::MenuSelect menu_sel_;   // the selector for the touch screen's menu bars (menu_select.hpp, st_menus.hpp)
@@ -3171,6 +3206,7 @@ int main(int argc, char** argv) {
                          "Europe: Rev 0 or Rev 1).\nSHA-1 " +
                          rom_sha1), 1;
     st::train::set_release(known->game_code, known->revision);
+    st::prompt::set_release(known->game_code, known->revision);
     st::set_ptbr_glyph_remap(known->region && std::strstr(known->region, "PT-BR") != nullptr);
     ntr::GameCode code;
     std::string error, module_rom;
@@ -3494,6 +3530,7 @@ int main(int argc, char** argv) {
         ms.hd_text = settings.hd_text;
         ms.subtitles = settings.subtitles;
         ms.button_text = settings.button_text;
+        ms.action_prompt = settings.action_prompt;
         ms.minimap = settings.minimap;
         ms.one_camera = settings.one_camera;
         ms.buttons = settings.buttons;
@@ -3584,6 +3621,7 @@ int main(int argc, char** argv) {
         settings.minimap = ms.minimap;
         settings.one_camera = ms.one_camera;
         settings.button_text = ms.button_text;
+        settings.action_prompt = ms.action_prompt;
         if (r == ntr::MenuResult::PulseLid) {  // "Close and open": back to the game, the DS shut for a moment
             menu.open = false;
             ntr::pulse_lid_close();
@@ -4085,6 +4123,7 @@ int main(int argc, char** argv) {
         shared.stick_on = settings.stick && !menu_open;
         shared.pad_play = settings.pad_play && !rom_patched && !menu_open;
         shared.train = settings.train;
+        shared.action_prompt = settings.action_prompt;
         {  // "Button names in text": the controls the game's text names (st_dialogue.hpp)
             st::dialogue::set_enabled(settings.button_text && !rom_patched);
             TextControls tc = text_controls(settings.buttons, settings.pad_play && !rom_patched, settings.stick,
@@ -4218,6 +4257,8 @@ int main(int argc, char** argv) {
         if (const int want = ntr::pad::pad_play.exchange(-1); want >= 0) settings.pad_play = want != 0, changed = true;
         if (const int want = ntr::pad::button_text.exchange(-1); want >= 0 && (want != 0) != settings.button_text)
             settings.button_text = want != 0, changed = true;
+        if (const int want = ntr::pad::action_prompt.exchange(-1); want >= 0 && (want != 0) != settings.action_prompt)
+            settings.action_prompt = want != 0, changed = true;
         if (const int want = ntr::pad::train_opts.exchange(-1); want >= 0) settings.train = want & 7, changed = true;
         if (const int want = ntr::pad::pad_mode.exchange(-1); want >= 0) settings.pad_mode = want, changed = true;
         if (const int want = ntr::pad::aim_mode.exchange(-1); want >= 0 && want <= 1) settings.aim_mode = want, changed = true;

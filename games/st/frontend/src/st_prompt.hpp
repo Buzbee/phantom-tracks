@@ -1,0 +1,116 @@
+// Spirit Tracks's action prompt (the "Action prompt" setting, off by default; the same label and look as Phantom
+// Hourglass's, engine action_prompt.hpp): "Speak", "Read", "Lift", "Open", "Check", "Stamp", "Grab" above the person
+// or thing in front of Link that a tap on it acts on; "Throw" above Link while he carries something. It only shows:
+// A acts as before (st_pad.cpp).
+//
+// One list of things to act on: actors (people by their talk part's vtable, and a few by their ID) and map objects (by
+// their profile's ID). The target is the best one in the direction the player steers (the stick, else the way Link
+// faces) as the screen shows it, held while it stays reasonable so the prompt does not flicker between neighbours.
+// Its place on the touch screen comes from the game's camera: NitroSystem's 3D state (NNS_G3dGlb), read when it holds
+// the real camera, else the copy Link's own control saw a frame or two ago (st_pad_move notes it).
+//
+// Ported from LinkFarore's ST-PC-Recomp (commit 3c9ab82): runtime/src/assist_st.c st_choose_target, st_actor_verb,
+// st_obj_verb, sverb_reach, st_carried, link_world, locate_link, st_project, st_camera, st_cam_read and st_cam_note.
+// Not ported: st_cam_chain (the room's draw matrix after a state load; its base address is not certain on any
+// release - the decomp's USA code loads 0x02049970 where ST-PC-Recomp reads 0x02049990 - so after a state load the
+// prompt waits until Link's control has seen the camera), and the Phantom Zelda, train and rabbit-net prompts
+// (other items).
+//
+// Addresses (zeldaret/st symbols and relocs.txt; the same in all three releases unless said):
+// - NNS_G3dGlb data_027e0208 (DTCM): +0x08 the projection (4x4 Q12), +0x4C the camera (4x3 Q12).
+// - data_027e0ce0 (DTCM): +0x3C a cutscene's position records; +0x40 -> +0x32C the player (PlayerActorBase: +0 the
+//   position, +0x30 the facing, u16).
+// - gpActorManager 0x027E0CE4, gpMapObjManager 0x027E0CE8 (DTCM): +0 the table, +4 its end.
+// - Actor: +4 the position, +0x58 the flags (1 alive, 2 shown, 0x100 grabbed), +0x90 the profile (+0x20 the ID);
+//   +0x12C a person's talk part, whose vtable is ov031's data_ov031_021131e4 - USA 0x021131E4, Europe 0x02113204,
+//   Europe rev 1 0x02113344 (one load each, by func_ov031_020e7454).
+// - MapObject: +4 the position, +0x16 the state (s16), +0x1C the flags (u16, 1 alive), +0x3C the profile (+0x10 the
+//   ID, +0x14 the base ID). A Crested Door (DOPA) is closed while its word at +0x50 is 0.
+// The +0x12C talk part and DOPA's +0x50 are ST-PC-Recomp's measurements on the USA release (not in the decomp's
+// headers); being class layouts of the same code they are taken for Europe too - check them in play there.
+//
+// Pure: the game's memory through `peek` (tests/test_st_prompt.cpp).
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <mutex>
+#include <string>
+
+#include "action_prompt.hpp"
+
+namespace st::prompt {
+
+using Peek = std::function<uint32_t(uint32_t)>;
+using Verb = ntr::prompt::Verb;
+
+constexpr uint32_t kG3dGlb = 0x027E0208;       // NNS_G3dGlb
+constexpr uint32_t kPlayers = 0x027E0CE0;      // data_027e0ce0 (UnkStruct_027e0ce0 *)
+constexpr uint32_t kActorManager = 0x027E0CE4;   // gpActorManager
+constexpr uint32_t kMapObjManager = 0x027E0CE8;  // gpMapObjManager
+
+// What differs between the releases: the person's talk-part vtable (0: not known, so no "Speak" by it).
+struct Release {
+    uint32_t person_vtable = 0;
+};
+constexpr uint32_t kPersonUsa = 0x021131E4, kPersonEur = 0x02113204, kPersonEur1 = 0x02113344;
+Release release_for(const std::string& game_code, int revision);
+void set_release(const std::string& game_code, int revision);  // the ROM's (main.cpp, at start)
+Release release();
+
+// The camera, as a 4x3 (rows: x, y, z axes and the translation) and a 4x4 projection, both as floats.
+struct Matrices {
+    float c[12] = {}, p[16] = {};
+};
+// NNS_G3dGlb's camera and projection; false when the camera is the identity (a pass drawn in screen space left it).
+bool read_glb(const Peek& peek, Matrices& m);
+
+// The camera to place things with: NNS_G3dGlb's when it is real, else the one Link's control saw (note) at most
+// kNoteFrames frames ago. A save state loaded starts it over.
+class Camera {
+public:
+    static constexpr int kNoteFrames = 2;
+    void note(const Peek& peek);  // Link's control ran (the game thread, st_pad_move)
+    void tick();                  // a frame went by (the frontend, once a frame)
+    bool get(const Peek& peek, Matrices& m);
+    void reset();
+
+private:
+    std::mutex mutex_;
+    Matrices kept_;
+    bool have_ = false;
+    int age_ = 0;
+};
+Camera& camera();
+
+// A world point on the touch screen (DS pixels; with a wide picture x runs past 0 and 256). False behind the camera
+// or far off the screen.
+bool project(const Matrices& m, float wx, float wy, float wz, float& sx, float& sy);
+
+// The verbs of an actor or a map object (None: nothing to act on), with where the label goes (head: above its
+// position) and where a tap would land (tap_h).
+Verb actor_verb(const Peek& peek, uint32_t a, const Release& rel, float& head, float& tap_h);
+Verb obj_verb(const Peek& peek, uint32_t o, float& head, float& tap_h);
+float reach(Verb v);  // how far from Link (world units, flat) it is offered
+
+struct Shown {
+    bool on = false;
+    float x = 0, y = 0;  // where it points (DS pixels of the touch screen)
+    Verb verb = Verb::None;
+    uint32_t ref = 0;    // the target (actor or map object)
+};
+
+class Chooser {
+public:
+    // One frame where Link is the player's (no conversation, cutscene, train, aiming): the target and the prompt.
+    // `stick_x/y`: where the player steers (screen right / down, -1..1).
+    Shown frame(const Peek& peek, const Release& rel, const Matrices& cam, float stick_x, float stick_y);
+    void reset() { verb_ = Verb::None, ref_ = 0, frames_ = 0; }
+
+private:
+    Verb verb_ = Verb::None;
+    uint32_t ref_ = 0;
+    int frames_ = 0;
+};
+
+}  // namespace st::prompt
