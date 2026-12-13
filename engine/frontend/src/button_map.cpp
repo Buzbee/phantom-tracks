@@ -42,6 +42,7 @@ const PadName kPadNames[kPadCount] = {
 };
 
 // SDL scancodes (USB HID usage ids) of the default keys.
+constexpr int kKeyR = 21;  // (the Phantom Zelda key, free in both layouts)
 constexpr int kKeyA = 4, kKeyC = 6, kKeyD = 7, kKeyE = 8, kKeyI = 12, kKeyJ = 13, kKeyK = 14, kKeyM = 16,
               kKeyQ = 20, kKeyS = 22, kKeyU = 24, kKeyW = 26, kKeyX = 27, kKeyZ = 29, kKeyReturn = 40,
               kKeyBackspace = 42, kKeyRight = 79, kKeyLeft = 80, kKeyDown = 81, kKeyUp = 82, kKeyRShift = 229;
@@ -81,6 +82,7 @@ ButtonMap default_button_map() {  // (the Xbox layout: most controllers on PC an
     m.select_key2 = kKeyBackspace;
     m.blow_key = kKeyM;
     m.lid_key = kKeyC;
+    m.zelda_key = kKeyR;
     return m;
 }
 
@@ -112,6 +114,7 @@ void apply_default_keys(ButtonMap& m) {
     m.select_key2 = kKeyBackspace;
     m.blow_key = kKeyM;
     m.lid_key = kKeyC;
+    m.zelda_key = kKeyR;
 }
 
 void apply_wasd_keys(ButtonMap& m) {
@@ -119,6 +122,7 @@ void apply_wasd_keys(ButtonMap& m) {
     m.select_key2 = 0;
     m.blow_key = kKeyM;
     m.lid_key = kKeyC;
+    m.zelda_key = kKeyR;
 }
 
 bool bind_pad(ButtonMap& m, int ds, int pad) {
@@ -138,6 +142,7 @@ bool bind_key(ButtonMap& m, int ds, int scancode) {
             if (i != ds && m.key[size_t(i)] == scancode) m.key[size_t(i)] = prev;
         if (m.blow_key == scancode) m.blow_key = prev;
         if (m.lid_key == scancode) m.lid_key = prev;
+        if (m.zelda_key == scancode) m.zelda_key = prev;
         if (m.select_key2 == scancode) m.select_key2 = 0;
     }
     m.key[size_t(ds)] = scancode;
@@ -153,6 +158,7 @@ bool bind_extra_key(int& slot, ButtonMap& m, int scancode) {
             if (m.key[size_t(i)] == scancode) m.key[size_t(i)] = prev;
         if (&slot != &m.blow_key && m.blow_key == scancode) m.blow_key = prev;
         if (&slot != &m.lid_key && m.lid_key == scancode) m.lid_key = prev;
+        if (&slot != &m.zelda_key && m.zelda_key == scancode) m.zelda_key = prev;
         if (m.select_key2 == scancode) m.select_key2 = 0;
     }
     slot = scancode;

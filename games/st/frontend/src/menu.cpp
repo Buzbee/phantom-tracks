@@ -28,7 +28,7 @@ std::vector<const AchievementView*> filtered_achievements(const AchievementsSnap
 
 // The Settings page shows one category at a time (kCategory, the line of chips at its top); the buttons at the end
 // (Continue, Report a bug, Quit) are on every one.
-enum RowId { kCategory, kScreen, kTwoScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kWide, kFps, kFullscreen, kMinimap, kMinimapEdit, kStick, kLanguage, kLid, kTrain, kTrainDetent, kTrainQueue, kAutoDuet, kFluteSong, kButtonText, kActionPrompt,
+enum RowId { kCategory, kScreen, kTwoScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kWide, kFps, kFullscreen, kMinimap, kMinimapEdit, kStick, kLanguage, kLid, kTrain, kTrainDetent, kTrainQueue, kAutoDuet, kFluteSong, kButtonText, kActionPrompt, kZeldaMove,
              kPadPlay, kPadMode, kPointerSpeed, kChoiceSelect, kAimMode, kAimSpeed, kItemHold, kPadLayout, kBindFace, kBindMove, kBindReset,
              kKeyLayout, kKeyFace, kKeyMove, kKeyExtra, kKeyReset,
              kDev, kDevFirst, kDevLast = kDevFirst + ntr::dev::kRowCount - 1,  // (the shared rows, dev_menu.hpp)
@@ -42,14 +42,15 @@ constexpr int kCategories = 6;
 const char* const kCategoryNames[kCategories] = {"Display", "Graphics", "Game", "Buttons", "Keyboard", "Dev"};
 constexpr int kButtonsCategory = 3, kKeyboardCategory = 4, kDevCategory = 5;
 constexpr int kBindHelpLines = ntr::kDsButtons / 2;  // (the Buttons category's list of bindings: two DS buttons a line)
-constexpr int kCaptureBlow = ntr::kDsButtons, kCaptureLid = ntr::kDsButtons + 1, kKeyHelpLines = (ntr::kDsButtons + 2) / 2;
+constexpr int kCaptureBlow = ntr::kDsButtons, kCaptureLid = ntr::kDsButtons + 1, kCaptureZelda = ntr::kDsButtons + 2,
+              kKeyHelpLines = (ntr::kDsButtons + 3 + 1) / 2;
 
 // The category a Settings row is in (-1: on every one).
 int row_category(int row) {
     switch (row) {
         case kScreen: case kTwoScreen: case kPicture: case kHdText: case kSubtitles: case kFps: case kFullscreen: case kMinimap: case kMinimapEdit: return 0;
         case kRenderer: case kResolution: case kTextures: case kFixes: case kFrameRate: case kWide: return 1;
-        case kStick: case kLanguage: case kLid: case kTrain: case kTrainDetent: case kTrainQueue: case kAutoDuet: case kFluteSong: case kButtonText: case kActionPrompt: return 2;
+        case kStick: case kLanguage: case kLid: case kTrain: case kTrainDetent: case kTrainQueue: case kAutoDuet: case kFluteSong: case kButtonText: case kActionPrompt: case kZeldaMove: return 2;
         case kPadPlay: case kPadMode: case kPointerSpeed: case kChoiceSelect: case kAimMode: case kAimSpeed: case kItemHold: case kPadLayout: case kBindFace: case kBindMove: case kBindReset: return kButtonsCategory;
         case kKeyLayout: case kKeyFace: case kKeyMove: case kKeyExtra: case kKeyReset: return kKeyboardCategory;
         case kDev: return kDevCategory;
@@ -141,6 +142,9 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     r[kButtonText] = {"Button names in text", {"Off", "On"}, s.button_text ? 1 : 0, {true, true}, {}, {}};
     // What A acts on, named above it (st_prompt.hpp; the same row as Phantom Hourglass's).
     r[kActionPrompt] = {"Action prompt", {"Off", "On"}, s.action_prompt ? 1 : 0, {true, true}, {}, {}};
+    // Phantom Zelda's controls (st_zelda.hpp; the Zelda key, the Keyboard page's): the USA release's only.
+    r[kZeldaMove] = {"Phantom Zelda", {"Drawn path (DS)", "Free move"}, s.zelda_ok ? s.zelda_move : 0,
+                     {true, s.zelda_ok}, {}, {}};
     {
         int chosen = 0;
         for (int i = 1; i < 4; i++)
@@ -215,7 +219,7 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
                        lit >= 0 && lit < 6 ? lit : -1, std::vector<bool>(6, true), {}, {}};
         r[kKeyMove] = {"", {"Start", "Select", "Up", "Down", "Left", "Right"},
                        lit >= 6 && lit < 12 ? lit - 6 : -1, std::vector<bool>(6, true), {}, {}};
-        r[kKeyExtra] = {"", {"Blow", "Lid"}, lit >= 12 ? lit - 12 : -1, {true, true}, {}, {}};
+        r[kKeyExtra] = {"", {"Blow", "Lid", "Zelda"}, lit >= 12 ? lit - 12 : -1, {true, true, true}, {}, {}};
     }
     r[kKeyReset] = {"", {"Reset keyboard keys"}, -1, {true}, {}, {}};
     // Developer options, for testing only (the hint line below says so): no 60 fps limit, as --unpaced.
@@ -388,6 +392,10 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
         case kTwoScreen: s.one_camera = choice == 1; break;
         case kButtonText: s.button_text = choice == 1; break;
         case kActionPrompt: s.action_prompt = choice == 1; break;
+        case kZeldaMove:
+            if (!s.zelda_ok) return MenuResult::None;
+            s.zelda_move = choice == 1 ? 1 : 0;
+            break;
         case kWide:
             if (choice != 0 && !s.gpu) return MenuResult::None;
             s.wide = choice != 0;
@@ -506,7 +514,7 @@ MenuResult Menu::key(SDL_Scancode key, MenuState& s) {
     if (selected == kBindFace || selected == kBindMove || selected == kKeyFace || selected == kKeyMove || selected == kKeyExtra) {
         const int first = (selected == kBindFace || selected == kKeyFace) ? 0
                         : (selected == kBindMove || selected == kKeyMove) ? 6 : 12;
-        const int count = selected == kKeyExtra ? 2 : 6;
+        const int count = selected == kKeyExtra ? 3 : 6;
         if (bind_focus < first || bind_focus >= first + count) bind_focus = first;
         if (key == SDL_SCANCODE_LEFT) bind_focus = first + (bind_focus - first + count - 1) % count;
         if (key == SDL_SCANCODE_RIGHT) bind_focus = first + (bind_focus - first + 1) % count;
@@ -544,6 +552,8 @@ MenuResult Menu::bind_input(int pad, int scancode, MenuState& s) {
         if (pad >= 0 || !bind_extra_key(s.buttons.blow_key, s.buttons, scancode)) return MenuResult::None;
     } else if (capture == kCaptureLid) {
         if (pad >= 0 || !bind_extra_key(s.buttons.lid_key, s.buttons, scancode)) return MenuResult::None;
+    } else if (capture == kCaptureZelda) {
+        if (pad >= 0 || !bind_extra_key(s.buttons.zelda_key, s.buttons, scancode)) return MenuResult::None;
     } else if (pad >= 0 ? !bind_pad(s.buttons, capture, pad) : !bind_key(s.buttons, capture, scancode)) {
         return MenuResult::None;
     }
@@ -847,9 +857,12 @@ void Menu::draw_panel(ntr::GlPresenter& gl, const MenuState& s, float win_w, flo
         std::vector<std::string> lines;
         size_t longest = 1;
         auto key_entry = [&](int idx) -> std::string {
-            const char* label = idx == kCaptureBlow ? "Blow" : idx == kCaptureLid ? "Lid" : ntr::kDsButtonNames[idx];
+            if (idx > kCaptureZelda) return std::string(21, ' ');
+            const char* label = idx == kCaptureBlow ? "Blow" : idx == kCaptureLid ? "Lid"
+                              : idx == kCaptureZelda ? "Zelda" : ntr::kDsButtonNames[idx];
             const int sc = idx == kCaptureBlow ? s.buttons.blow_key
                          : idx == kCaptureLid ? s.buttons.lid_key
+                         : idx == kCaptureZelda ? s.buttons.zelda_key
                          : s.buttons.key[size_t(idx)];
             std::string item = std::string(label) + "  " + (sc ? SDL_GetScancodeName(SDL_Scancode(sc)) : "-");
             if (idx == ntr::kDsSelect && s.buttons.select_key2)
@@ -873,12 +886,15 @@ void Menu::draw_panel(ntr::GlPresenter& gl, const MenuState& s, float win_w, flo
     std::string waiting;
     if (capture >= 0) {
         const char* target = capture == kCaptureBlow ? "Blow"
-                           : capture == kCaptureLid ? "Lid" : ntr::kDsButtonNames[capture];
+                           : capture == kCaptureLid ? "Lid"
+                           : capture == kCaptureZelda ? "Zelda" : ntr::kDsButtonNames[capture];
         const char* what = category == kKeyboardCategory ? "key" : "button or key";
         waiting = std::string("Press the new ") + what + " for " + target + " (Esc: cancel)";
     }
     const char* hint = capture >= 0 ? waiting.c_str()
                      : s.unpaced ? "Unpaced (testing only): no frame limit, no sound; gameplay bugs may happen."
+                     : selected == kZeldaMove && !s.zelda_ok ? "Phantom Zelda: USA release only (Europe: the DS's stylus)."
+                     : selected == kZeldaMove ? "Zelda key (Keyboard page; D-Up): steer her path, or walk her."
                      : category == kDevCategory && s.dev.on ? ntr::dev::hint()
                      : category == kDevCategory ? "Developer options are for testing only: gameplay bugs may happen."
                      : category == kButtonsCategory && s.rom_patched ? "Your patched ROM has its own controls. Right stick: pointer."

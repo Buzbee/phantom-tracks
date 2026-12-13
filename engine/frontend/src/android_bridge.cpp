@@ -206,6 +206,18 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetActionPrompt
     ntr::pad::action_prompt.store(on != JNI_FALSE ? 1 : 0);
 }
 
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetZeldaMove)(JNIEnv*, jclass, jint mode) {
+    ntr::pad::zelda_move.store(mode != 0 ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetZeldaKey)(JNIEnv*, jclass, jboolean held) {
+    ntr::pad::zelda_key.store(held != JNI_FALSE);
+}
+
+extern "C" JNIEXPORT jint JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeZeldaHud)(JNIEnv*, jclass) {
+    return ntr::pad::zelda_hud.load();
+}
+
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetButtonText)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::button_text.store(on != JNI_FALSE ? 1 : 0);
 }

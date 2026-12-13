@@ -74,6 +74,9 @@ struct MenuState {
     bool rumble = false;
     bool action_prompt = false;
     bool button_text = false;  // the game's stylus instructions name the player's keys and buttons (ph_dialogue.hpp, st_dialogue.hpp)
+    // Spirit Tracks: Phantom Zelda's controls (st_zelda.hpp): 0 Drawn path (the DS's), 1 Free move; the USA release's.
+    int zelda_move = 0;
+    bool zelda_ok = false;
 };
 
 enum class MenuResult { None, Changed, Quit, SaveState, LoadState, Continue, ResetAchievements, ReportBug, Dev,

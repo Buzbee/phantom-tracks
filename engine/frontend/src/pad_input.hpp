@@ -56,6 +56,12 @@ extern std::atomic<int> free_cam;        // 0 off, 1 on
 extern std::atomic<int> rumble;          // 0 off, 1 on
 extern std::atomic<int> button_text;     // both games: button names in text (0 off, 1 on); -1: no change
 extern std::atomic<int> action_prompt;   // 0 off, 1 on
+// Spirit Tracks: Phantom Zelda (st_zelda.hpp). The setting (0 Drawn path, 1 Free move; -1: no change), the phone's
+// ZELDA button held, and what the game says the key does now, for the button (0 she is not there, else 1 + the
+// steering: 1 Link has the stick, 2 Zelda, 3 Drawn path, 4 drawing, 5 aboard her shield).
+extern std::atomic<int> zelda_move;
+extern std::atomic<bool> zelda_key;
+extern std::atomic<int> zelda_hud;
 // The phone's pad editor: its gamepad map ("pad_map" as in settings.ini), new when pad_map_new is set.
 extern std::mutex pad_map_mutex;
 extern std::string pad_map_text;

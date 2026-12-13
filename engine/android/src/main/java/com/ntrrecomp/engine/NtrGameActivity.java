@@ -213,6 +213,7 @@ public class NtrGameActivity extends SDLActivity {
         NativeInput.nativeSetOneCamera(prefs.getBoolean("one_camera", false));
         NativeInput.nativeSetPadPlay(prefs.getBoolean("pad_play", true));
         if (c.trainControls) GameMenu.sendTrainOptions(prefs);
+        if (c.trainControls) NativeInput.nativeSetZeldaMove(prefs.getInt("zelda_move", 0));  // (Phantom Zelda)
         else if (c.boatControls) GameMenu.sendShipOptions(prefs);
         pad.sendVehicleOverlay();
         // The Controls setting, and the touch controls back when the last controller goes away (Auto).

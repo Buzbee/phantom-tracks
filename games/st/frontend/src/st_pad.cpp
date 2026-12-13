@@ -36,6 +36,7 @@
 #include "st_actions.hpp"
 #include "st_hooks.hpp"
 #include "st_stick.hpp"
+#include "st_zelda.hpp"
 
 namespace {
 
@@ -242,6 +243,10 @@ bool link_facing(float& x, float& y) {
 // r5 = Link's position), `at`: A pressed, with no direction held, touches the screen 30 pixels in front of Link, as
 // the patch's 0x02044BFC does. The function then goes on as for a stylus.
 namespace {
+st::zelda::Mem guest_mem(NtrCpu* c) {
+    return {[c](uint32_t a) { return ntr_rd32(c, a); }, [c](uint32_t a, uint32_t v) { ntr_wr32(c, a, v); }};
+}
+
 int a_tap(NtrCpu* c) {
     if (!g_play) return 0;
     const uint32_t p = kA;  // (the pressed buttons, as the patch passes them on)
@@ -425,3 +430,23 @@ extern "C" int st_pad_keys_select(NtrCpu* c) { return keys_test(c, 0x04, false, 
 // Overlay 93 (func_ov093_02175f20): A or Left pressed (the patch: Select held + Left pressed, from the whole word).
 extern "C" int st_pad_keys_load93(NtrCpu* c) { return keys_load(c, 2); }  // ldrh r0, [r0, #2] (the patch: ldr r0, [r0])
 extern "C" int st_pad_keys_left(NtrCpu* c) { return keys_test(c, 0x21, false, 0x02176014u); }   // tst r0, #0x21; beq
+
+// Phantom Zelda (st_zelda.hpp). Overlay 93 func_ov093_0216b060 (her walk's step; r1 her path record, r2 her position,
+// r3 her speed), `before` and `after` at its entry: her point kept ahead the way the stick points, or her wait while a
+// path is drawn (and her facing put back after).
+namespace {
+st::zelda::StepHold g_zelda_hold;
+}
+extern "C" void st_zelda_step_pre(NtrCpu* c) {
+    uint32_t r3 = c->r[3];
+    g_zelda_hold = st::zelda::step_pre(guest_mem(c), st::zelda::steer(), c->r[1], c->r[2], r3);
+    c->r[3] = r3;
+}
+extern "C" void st_zelda_step_post(NtrCpu* c, const uint32_t*) {
+    st::zelda::step_post(guest_mem(c), g_zelda_hold);
+    g_zelda_hold = {};
+}
+// func_ov093_0216b60c (the DS's path line on the floor) and func_ov093_021691e0 (its end marker), `instead`: not
+// drawn while the stick has her (the port fills her path itself).
+extern "C" int st_zelda_pathdraw(NtrCpu*) { return st::zelda::skip_path_line(st::zelda::steer()) ? 1 : 0; }
+extern "C" int st_zelda_pathmark(NtrCpu*) { return st::zelda::skip_path_line(st::zelda::steer()) ? 1 : 0; }
