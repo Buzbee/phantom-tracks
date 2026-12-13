@@ -99,6 +99,11 @@ final class MenuRows {
                 "At sea the buttons under Ship buttons (Controls, Gamepad buttons) go and stop, jump, fire the cannon "
                         + "and open the sea chart; the triggers go and stop too, the right stick looks around. On the "
                         + "touch screen the ship is the game's own. On foot nothing changes.", false, PH, "");
+        add("ship.sail_speed", GAME, MAIN, "", "Sailing speed", CHOICE,
+                "How fast the ship sails: 1.5 or 2 times its own speed (USA release; normal speed on a Europe ROM).",
+                false, PH, "");
+        add("ship.sea_camera", GAME, MAIN, "", "Sea camera", CHOICE, "Which way the camera turns at sea.", false, PH,
+                "");
         add("train.controls", GAME, MAIN, "TRAIN", "Train button controls", TOGGLE,
                 "On the train the buttons under Train buttons (Controls, Gamepad buttons) move the lever, slide the "
                         + "rail switch and pull the whistle; the triggers change gear too, the right stick looks around.",
@@ -127,8 +132,8 @@ final class MenuRows {
 
         // ---- DISPLAY
         add("display.screen", DISPLAY, "SCREENS", "Screen", CHOICE,
-                "Which DS screen fills the display: the touch screen, the top screen, or both, one over the other. "
-                        + "L3 swaps them while you play.");
+                "Which DS screen fills the display: the touch screen, the top screen, both, one over the other, or "
+                        + "Single: both made into one picture, scene by scene. L3 swaps them while you play.");
         add("display.portrait", DISPLAY, MAIN, "", "Portrait", TOGGLE,
                 "Hold the phone upright: both screens stacked, like a DS held open, the controls under them (also the "
                         + "⟳ button).", true, BOTH_GAMES, "PHONE");
@@ -144,6 +149,9 @@ final class MenuRows {
                 "The game's dialogue drawn as sharp, smooth text at your screen's resolution.");
         add("display.subtitles", DISPLAY, "", "Top text on touch", TOGGLE,
                 "While the top screen is hidden, its dialogue is shown on the touch screen as subtitles.");
+        add("display.action_prompt", DISPLAY, MAIN, "", "Action prompt", TOGGLE,
+                "Speak, Read, Lift or Open over what is in front of Link, as A would do it (USA release).", false, PH,
+                "");
         add("display.minimap", DISPLAY, "MINIMAP", "Minimap", TOGGLE,
                 "The screen not shown, small in a corner; tap it to swap the screens. Move it with Move and resize "
                         + "controls (Controls, Touch controls).");
@@ -157,16 +165,16 @@ final class MenuRows {
         add("graphics.resolution", GRAPHICS, "", "Resolution", CHOICE,
                 "How sharp the 3D is drawn inside, before it is fitted to the screen: up to 4x on a phone. 1x is the "
                         + "DS's own size (the Software renderer).");
-        add("graphics.textures", GRAPHICS, "", "3D textures", CHOICE,
-                "How the 3D's textures are filtered when they are drawn larger (the OpenGL renderer). Pixels keeps "
-                        + "the DS's texels; xBR redraws their edges as smooth lines and is more work.");
+        add("graphics.textures", GRAPHICS, "", "Texture filter", CHOICE,
+                "How the 3D's textures are drawn larger (the OpenGL renderer): Smooth blends their texels; xBR and HQ "
+                        + "redraw the pixel art 2 to 4 times larger, and are more work.");
         add("graphics.fixes", GRAPHICS, "3D", "3D fixes", CHOICE,
                 "Seams: fewer gaps between the 3D's polygons (GPU renderers). Warp: steadier textures on surfaces the "
                         + "camera looks along.");
         add("graphics.frame_rate", GRAPHICS, MAIN, "", "3D frame rate", CHOICE,
-                "60 fps blends each new 3D scene with the one before, so the game's 30 fps 3D moves at 60. One frame "
-                        + "more lag, and more work: on phones already below 60 fps it can slow the game.", false,
-                BOTH_GAMES, "TEST");
+                "Smoother 3D motion: each new 3D scene is blended with the one before, so the game's 30 fps 3D moves "
+                        + "faster. Off: as the game draws it. One frame more lag, and more work: on phones already "
+                        + "below 60 fps it can slow the game.", false, BOTH_GAMES, "");
         add("graphics.wide", GRAPHICS, "", "Widescreen", CHOICE,
                 "Shows more of the world at the sides (OpenGL or Compute). A change starts the game again where you "
                         + "are.");
@@ -176,6 +184,8 @@ final class MenuRows {
                 "Auto: a controller in use brings the pointer for menus and hides the on-screen buttons; a touch "
                         + "brings them back. Controller and Touch keep one way.");
         add("controls.pad_play", CONTROLS, "", "Button actions", TOGGLE, "");
+        add("controls.button_text", CONTROLS, "", "Button names in text", TOGGLE,
+                "With Button actions, the game's instructions for the stylus name the buttons that do it instead.");
         add("controls.stick", CONTROLS, "", "Left stick", CHOICE,
                 "Analog: Link walks the way you push it, running at the rim (the on-screen pad too, like the 3DS's "
                         + "circle pad). D-pad: the stick is the D-pad.");
@@ -183,6 +193,10 @@ final class MenuRows {
                 "How fast the right stick and the D-pad move the controller's pointer.");
         add("controls.choice_select", CONTROLS, "", "Choices with D-pad", TOGGLE,
                 "In a conversation, pick the answer with the D-pad or the stick and A, instead of tapping it.");
+        add("controls.free_camera", CONTROLS, MAIN, "", "Free camera", TOGGLE,
+                "On land, the right stick turns the camera around Link (USA release).", false, PH, "");
+        add("controls.rumble", CONTROLS, MAIN, "", "Rumble", TOGGLE, "The controller rumbles when Link is hurt.",
+                false, PH, "");
         add("controls.aim_mode", CONTROLS, "ITEMS", "Item aiming", CHOICE,
                 "Item-aware: an item held ready (L or R) is aimed its own way: the right stick aims, RT or A uses it, "
                         + "LT is its quick action, B cancels. Classic pointer: the pointer, as on the game's screens.");

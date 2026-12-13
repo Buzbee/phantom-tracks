@@ -8,25 +8,31 @@ ph GAME main game.language choice Language
 ph GAME main game.lid action Close and open the DS lid
 ph GAME main game.menu_pause toggle Pause in this menu
 ph GAME main ship.controls toggle Ship controller controls
+ph GAME main ship.sail_speed choice Sailing speed
+ph GAME main ship.sea_camera choice Sea camera
 ph DISPLAY main display.screen choice Screen
 ph DISPLAY main display.fullscreen toggle Fullscreen
 ph DISPLAY main display.picture choice Picture
 ph DISPLAY main display.hd_text toggle HD text
 ph DISPLAY main display.subtitles toggle Top text on touch
+ph DISPLAY main display.action_prompt toggle Action prompt
 ph DISPLAY main display.minimap toggle Minimap
 ph DISPLAY main display.minimap_edit action Move and resize minimap
 ph DISPLAY main display.fps choice FPS counter
 ph GRAPHICS main graphics.renderer choice Renderer
 ph GRAPHICS main graphics.resolution choice Resolution
-ph GRAPHICS main graphics.textures choice 3D textures
+ph GRAPHICS main graphics.textures choice Texture filter
 ph GRAPHICS main graphics.fixes choice 3D fixes
 ph GRAPHICS main graphics.frame_rate choice 3D frame rate
 ph GRAPHICS main graphics.wide choice Widescreen
 ph CONTROLS main controls.mode choice Controls
 ph CONTROLS main controls.pad_play toggle Button actions
+ph CONTROLS main controls.button_text toggle Button names in text
 ph CONTROLS main controls.stick choice Left stick
 ph CONTROLS main controls.pointer_speed choice Pointer speed
 ph CONTROLS main controls.choice_select toggle Choices with D-pad
+ph CONTROLS main controls.free_camera toggle Free camera
+ph CONTROLS main controls.rumble toggle Rumble
 ph CONTROLS main controls.aim_mode choice Item aiming
 ph CONTROLS main controls.aim_speed choice Aim speed
 ph CONTROLS main controls.item_hold choice Item hold
@@ -105,12 +111,13 @@ st DISPLAY main display.minimap_edit action Move and resize minimap
 st DISPLAY main display.fps choice FPS counter
 st GRAPHICS main graphics.renderer choice Renderer
 st GRAPHICS main graphics.resolution choice Resolution
-st GRAPHICS main graphics.textures choice 3D textures
+st GRAPHICS main graphics.textures choice Texture filter
 st GRAPHICS main graphics.fixes choice 3D fixes
 st GRAPHICS main graphics.frame_rate choice 3D frame rate
 st GRAPHICS main graphics.wide choice Widescreen
 st CONTROLS main controls.mode choice Controls
 st CONTROLS main controls.pad_play toggle Button actions
+st CONTROLS main controls.button_text toggle Button names in text
 st CONTROLS main controls.stick choice Left stick
 st CONTROLS main controls.pointer_speed choice Pointer speed
 st CONTROLS main controls.choice_select toggle Choices with D-pad
@@ -161,6 +168,8 @@ st DEV main dev.overlay toggle Debug overlay
 st DEV main dev.speed choice Game speed
 st DEV main dev.actions buttons Debug
 st DEV main dev.flag_diff buttons Flag diff (snapshot, play, compare; see the log)
+st DEV main dev.warp stepper Warp to (at the next exit)
+st DEV main dev.warp_place buttons Warp: map and entrance
 st INFO main info.build info Version
 st INFO main info.rom info Game
 st INFO main info.fps info Frames a second

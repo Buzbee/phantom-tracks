@@ -39,9 +39,10 @@ struct MenuState {
     bool stick = false;        // a gamepad's left stick moves Link as an analog stick (else it is the D-pad)
     bool wide = false;         // widescreen (GPU and Compute renderers)
     int wide_mode = 1;         // with wide: 1 16:9, 2 21:9, 3 16:10
-    int textures = 0;          // the 3D's textures (GPU renderer): 0 the DS's pixels, 1 smooth, 2 sharp, 3 xBR
+    int textures = 0;          // 3D texture filter (OpenGL renderer): 0 Off, 1 Smooth, 2..4 xBR 2x..4x, 5..7 HQ2x..4x
     int fixes = 0;             // 3D fixes, bits: 1 fewer seams (GPU renderer), 2 stable textures
-    bool interp = false;       // 3D at 60 fps by blending the game's 30 fps 3D (a test)
+    bool interp = false;       // 3D at 60 fps by blending the game's 30 fps 3D (synced with frame_rate > 0)
+    int frame_rate = 0;        // 3D frame rate: 0 Off, 1 60, 2 120, 3 144, 4 165, 5 240
     bool compute = false;      // with gpu: the compute-shader renderer (texture filtering is unavailable)
     int language = -1;         // DS firmware language: -1 auto (system locale), 1 EN, 2 FR, 3 DE, 4 IT, 5 ES
     bool europe = false;       // a Europe ROM (AZEP, BKIP): also carries German and Italian
@@ -67,6 +68,17 @@ struct MenuState {
     bool auto_duet = false;    // Spirit Tracks: the Spirit Flute plays the player's part of a Lokomo duet (st_hooks.hpp)
     int flute_song = 0;        // Spirit Tracks: the song the "Play a song" row plays (FluteSong: while the flute is out)
     int boat = 1;              // Phantom Hourglass: the ship's controls (ph_boat.hpp), bits: 1 on
+    // Phantom Hourglass's options (all Off / Normal at first; the USA release's addresses for sailing speed, the free
+    // camera and the action prompt: ph_assist.hpp, ph_freecam.hpp, ph_prompt.hpp):
+    int sail_speed = 0;        // Sailing speed: 0 Normal, 1 1.5x, 2 2x
+    bool sea_cam_invert = false;  // the sea camera turns the other way (ph_boat.hpp)
+    bool free_cam = false;     // the right stick orbits the camera on land
+    bool rumble = false;       // the controller rumbles when Link is hurt
+    bool action_prompt = false;  // Speak / Read / Lift / Open over what is in front of Link
+    // Both games: the game's stylus instructions name the player's keys and buttons (ph_dialogue.hpp, st_dialogue.hpp).
+    // button_text_rules: the game has rules for it (Spirit Tracks: st::dialogue::has_rules()); without, no row.
+    bool button_text = false;
+    bool button_text_rules = true;
     int aim_mode = 0;  // Item aiming: 0 Item-aware (item_aim.hpp), 1 the Classic pointer for items too
     int aim_speed = 2;  // Aim speed: 0..4 (the stick drawing a path or moving the reticle; item_aim.hpp)
     int item_hold = 0;  // Item hold: 0 Hold (L / R held), 1 Toggle (a press holds the item ready until the next)
@@ -147,6 +159,7 @@ enum MenuRowId {
     kRowKeyBind0, kRowKeyBindLast = kRowKeyBind0 + kDsButtons - 1, kRowKeyBlow, kRowKeyLid, kRowKeyReset,
     kRowDev0, kRowDevLast = kRowDev0 + ntr::dev::kRowCount - 1,
     kRowInfoBuild, kRowInfoRom, kRowInfoFps, kRowInfoButtons, kRowInfoMenu, kRowUnpaced, kRowDevTab,
+    kRowSailSpeed, kRowSeaCam, kRowFreeCam, kRowRumble, kRowActionPrompt, kRowButtonText,
     kMenuRowCount
 };
 

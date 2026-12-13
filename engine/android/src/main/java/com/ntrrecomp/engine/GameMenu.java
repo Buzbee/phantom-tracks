@@ -1010,6 +1010,19 @@ final class GameMenu {
                 prefs.edit().putBoolean("ship_controls", on).apply();
                 sendShipOptions(prefs);
             });
+            // (faster sailing: the USA release's addresses only, games/ph/frontend/src/ph_assist.hpp)
+            final int sail = eur ? 0 : Math.max(0, Math.min(2, prefs.getInt("sail_speed", 0)));
+            final Item sailRow = choiceRow(list, "ship.sail_speed", null, new String[] {"Normal", "1.5x", "2x"}, sail,
+                    new boolean[] {true, !eur, !eur}, i -> {
+                        prefs.edit().putInt("sail_speed", i).apply();
+                        NativeInput.nativeSetSailSpeed(i);
+                    });
+            if (eur) sailRow.help("How fast the ship sails. USA release only: normal speed on this Europe ROM.");
+            choiceRow(list, "ship.sea_camera", null, new String[] {"Normal", "Inverted"},
+                    prefs.getBoolean("sea_cam_invert", false) ? 1 : 0, null, i -> {
+                        prefs.edit().putBoolean("sea_cam_invert", i == 1).apply();
+                        NativeInput.nativeSetSeaCamInvert(i == 1);
+                    });
         }
         if (st) {
             toggleRow(list, "train.controls", null, prefs.getBoolean("train_controls", true), on -> {
@@ -1053,8 +1066,12 @@ final class GameMenu {
     // ---- DISPLAY ----------------------------------------------------------------------------------------------------
 
     private void displayTab(LinearLayout list) {
-        choiceRow(list, "display.screen", null, new String[] {"Touch screen", "Top screen", "Both"}, pad.screen(), null,
-                pad::setScreen);
+        // (Single: both screens made into one picture, scene by scene; LinkFarore's single-screen design)
+        choiceRow(list, "display.screen", null, new String[] {"Touch screen", "Top screen", "Both", "Single"},
+                pad.screen(), null, i -> {
+                    pad.setScreen(i);
+                    prefs.edit().putInt("screen", i).apply();
+                });
         toggleRow(list, "display.portrait", null, activity.portrait(), on -> {
             close();
             activity.setPortrait(on);
@@ -1089,6 +1106,16 @@ final class GameMenu {
             prefs.edit().putBoolean("subtitles", on).apply();
             NativeInput.nativeSetSubtitles(on);
         });
+        if (ph) {
+            // (the USA release's addresses only, games/ph/frontend/src/ph_prompt.hpp)
+            final boolean eur = LauncherLook.isEuropeRom(gameFilesDir(), cfg.romRelPath, cfg.europeGameCode);
+            final Item prompt = toggleRow(list, "display.action_prompt", null,
+                    !eur && prefs.getBoolean("action_prompt", false), on -> {
+                        prefs.edit().putBoolean("action_prompt", on).apply();
+                        NativeInput.nativeSetActionPrompt(on);
+                    });
+            if (eur) prompt.disable("USA release only: off on this Europe ROM.");
+        }
         toggleRow(list, "display.minimap", null, pad.groupOn("map"), on -> pad.setGroup("map", on));
         toggleRow(list, "display.fps", null, prefs.getBoolean("fps", false), on -> {
             prefs.edit().putBoolean("fps", on).apply();
@@ -1147,13 +1174,15 @@ final class GameMenu {
         if (software) resolution.disable("Software runs at the DS's own resolution (1x). OpenGL and Compute draw "
                 + "larger, up to 4x on a phone.");
 
-        final int textures = Math.max(0, Math.min(3, prefs.getInt("textures", 0)));
-        final Item tex = choiceRow(list, "graphics.textures", null, new String[] {"Pixels", "Smooth", "Sharp", "xBR"},
-                textures, null, i -> {
-                    prefs.edit().putInt("textures", i).apply();
+        // (the OpenGL renderer's: with Compute or Software it is greyed, and the setting is kept for OpenGL)
+        final int texFilter = ScopedPrefs.getTexFilter(prefs);
+        final Item tex = choiceRow(list, "graphics.textures", null, ScopedPrefs.TEX_FILTER_NAMES,
+                opengl ? texFilter : 0, null, i -> {
+                    prefs.edit().putInt("tex_filter", i).remove("textures").apply();
                     NativeInput.nativeSetTextures(i);
                 });
-        if (!opengl) tex.disable("The OpenGL renderer's: " + MenuRows.get("graphics.textures").help);
+        if (!opengl) tex.disable("Needs the OpenGL renderer. " + MenuRows.get("graphics.textures").help
+                + (texFilter > 0 ? " Saved: " + ScopedPrefs.TEX_FILTER_NAMES[texFilter] + "." : ""));
 
         final int fixes = Math.max(0, Math.min(3, prefs.getInt("fixes", 0)));
         choiceRow(list, "graphics.fixes", null, new String[] {"Off", "Seams", "Warp", "Both"},
@@ -1161,12 +1190,13 @@ final class GameMenu {
                     prefs.edit().putInt("fixes", i).apply();
                     NativeInput.nativeSetFixes(i);
                 });
-        // The 3D at 60 fps (a test, off by default): the game draws its 3D at 30 fps; each new scene is first shown
-        // blended with the one before. Each blended scene is built a second time, which weak phones feel.
-        choiceRow(list, "graphics.frame_rate", null, new String[] {"30 fps", "60 fps"},
-                prefs.getBoolean("interpolate", false) ? 1 : 0, null, i -> {
-                    prefs.edit().putBoolean("interpolate", i == 1).apply();
-                    NativeInput.nativeSetInterpolate(i == 1);
+        // The 3D frame rate (Off at first): the game draws its 3D at 30 fps; each new scene is first shown blended with
+        // the one before. Each blended scene is built a second time, which weak phones feel.
+        choiceRow(list, "graphics.frame_rate", null, ScopedPrefs.FRAME_RATE_NAMES, ScopedPrefs.getFrameRate(prefs), null,
+                i -> {
+                    prefs.edit().putInt("frame_rate", i).remove("interpolate").apply();
+                    NativeInput.nativeSetFrameRate(i);
+                    activity.preferDisplayRate(i);  // (120-240: the display's mode of that rate)
                 });
 
         final boolean wideAvailable = prefs.getBoolean("gpu", cfg.gpuDefault) && !NativeInput.nativeGpuFailed();
@@ -1204,6 +1234,11 @@ final class GameMenu {
             prefs.edit().putBoolean("pad_play", on).apply();
             NativeInput.nativeSetPadPlay(on);
         }).help(cfg.buttonActionsHelp);
+        if (NativeInput.nativeButtonTextRules())  // (Spirit Tracks: once it has rules, st_dialogue_rules.cpp)
+            toggleRow(list, "controls.button_text", null, prefs.getBoolean("button_text", false), on -> {
+                prefs.edit().putBoolean("button_text", on).apply();
+                NativeInput.nativeSetButtonText(on);
+            });
         choiceRow(list, "controls.stick", null, new String[] {"D-pad", "Analog"}, pad.stickMode() ? 1 : 0, null,
                 i -> pad.setStickMode(i == 1));
         choiceRow(list, "controls.pointer_speed", null, new String[] {"Slow", "Normal", "Fast"},
@@ -1215,6 +1250,20 @@ final class GameMenu {
             prefs.edit().putBoolean("choice_select", on).apply();
             NativeInput.nativeSetChoiceSelect(on);
         });
+        if (ph) {
+            // (the free camera: the USA release's addresses only, games/ph/frontend/src/ph_freecam.hpp)
+            final boolean eur = LauncherLook.isEuropeRom(gameFilesDir(), cfg.romRelPath, cfg.europeGameCode);
+            final Item cam = toggleRow(list, "controls.free_camera", null, !eur && prefs.getBoolean("free_cam", false),
+                    on -> {
+                        prefs.edit().putBoolean("free_cam", on).apply();
+                        NativeInput.nativeSetFreeCam(on);
+                    });
+            if (eur) cam.disable("USA release only: off on this Europe ROM.");
+            toggleRow(list, "controls.rumble", null, prefs.getBoolean("rumble", false), on -> {
+                prefs.edit().putBoolean("rumble", on).apply();
+                NativeInput.nativeSetRumble(on);
+            });
+        }
         choiceRow(list, "controls.aim_mode", null, new String[] {"Item-aware", "Classic pointer"},
                 prefs.getInt("aim_mode", 0), null, i -> {
                     prefs.edit().putInt("aim_mode", i).apply();
@@ -1590,19 +1639,29 @@ final class GameMenu {
             final String where = NativeInput.nativeWarpWhere();
             final String armed = NativeInput.nativeWarpArmed();
             final boolean isArmed = armed != null && !armed.isEmpty();
+            // A game that can warp at once (Spirit Tracks): "Go now" starts the game's own warp there.
+            final boolean canGo = NativeInput.nativeWarpNowSupported();
             stepperRow(list, "dev.warp", "Warp to (at the next exit)" + (isArmed ? ": " + armed : ""),
                     devWarpCourse + ": " + courses[devWarpCourse], courses.length > 1,
                     d -> devWarpCourse = (devWarpCourse + d + courses.length) % courses.length, () -> {
                         if (isArmed) {
                             NativeInput.nativeWarpCancel();
                             refresh();
+                        } else if (canGo) {  // (a game that can warp at once: Arm, or Go now)
+                            chooseDialog("Warp to " + courses[devWarpCourse],
+                                    new String[] {"Arm (at the next exit)", "Go now"}, -1, null, i -> {
+                                        if (i == 1) NativeInput.nativeWarpGo(devWarpCourse, devWarpMap << 8);
+                                        else NativeInput.nativeWarpArm(devWarpCourse, devWarpMap << 8);
+                                        close();
+                                    });
                         } else {
                             NativeInput.nativeWarpArm(devWarpCourse, devWarpMap << 8);
                             close();
                         }
                     }).help((where != null && !where.isEmpty() ? "Now: " + where + ". " : "")
-                            + (isArmed ? "A cancels the armed warp." : "Left and Right pick a place; A arms the warp, "
-                            + "taken at the next exit."));
+                            + (isArmed ? "A cancels the armed warp." : canGo ? "Left and Right pick a place; A arms "
+                            + "the warp (taken at the next exit) or goes there now." : "Left and Right pick a place; A "
+                            + "arms the warp, taken at the next exit."));
             buttonsRow(list, "dev.warp_place", "Warp: map " + devWarpMap, new String[] {"Map -", "Map +"},
                     new boolean[] {devWarpMap > 0, devWarpMap < 255}, i -> {
                         devWarpMap = Math.max(0, Math.min(255, devWarpMap + (i == 0 ? -1 : 1)));

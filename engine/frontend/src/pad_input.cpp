@@ -48,6 +48,7 @@ std::atomic<int> free_cam{-1};
 std::atomic<int> rumble{-1};
 std::atomic<int> action_prompt{-1};
 std::atomic<int> button_text{-1};
+std::atomic<bool> button_text_rules{true};
 std::mutex pad_map_mutex;
 std::string pad_map_text;
 std::atomic<bool> pad_map_new{false};

@@ -107,7 +107,9 @@ MenuState full_state(MenuGame game) {
     s.dev.test_states = {"Mercay: start", "Temple: B1"};
     s.dev.dev_states = 2;
     s.dev.dev_state_labels = {"12-10 08:59 quick", "12-10 09:30 boss"};
-    if (game == MenuGame::PhantomHourglass) s.dev.warps = {"0 Sea", "11 Mercay Island"};
+    s.dev.warps = game == MenuGame::PhantomHourglass ? std::vector<std::string>{"0 Sea", "11 Mercay Island"}
+                                                     : std::vector<std::string>{"Outset Village", "Castle Town"};
+    s.dev.warp_now = game == MenuGame::SpiritTracks;  // (Spirit Tracks can warp at once: "Go now")
     s.dev.flag_diff = true;
     return s;
 }
@@ -367,6 +369,143 @@ void choices() {
     MenuState d = full_state(MenuGame::PhantomHourglass);
     CHECK(choose_row(int(kRowDev0) + int(ntr::dev::kSandbox), 0, d) == MenuResult::Dev && d.dev.action == ntr::dev::Action::SandboxOn);
     CHECK(choose_row(kMenuRowCount + 5, 0, d) == MenuResult::None);
+}
+
+// The rows main gained in the old per-game menus while the shared menu was being made, carried into it with the same
+// labels, defaults (Off), choices and rules: the texture filter (OpenGL only), the 3D frame rate, Single, Phantom
+// Hourglass's options (sailing speed and the sea camera, the free camera, rumble, the action prompt), Button names in
+// text (both games, Spirit Tracks once it has rules) and Spirit Tracks' warp "Go now".
+void carried_rows() {
+    const std::vector<std::string> m = all_manifest();
+    for (const char* k : {"ship.sail_speed", "ship.sea_camera", "controls.free_camera", "controls.rumble",
+                          "display.action_prompt"}) {
+        CHECK(has_key(m, "ph", k));
+        CHECK(!has_key(m, "st", k));
+    }
+    CHECK(has_key(m, "ph", "controls.button_text") && has_key(m, "st", "controls.button_text"));
+
+    // Every new option starts Off (a player who never opens the menu sees no change).
+    for (MenuGame game : {MenuGame::PhantomHourglass, MenuGame::SpiritTracks}) {
+        MenuState d;
+        d.game = game;
+        d.gpu = true;
+        for (int id : {int(kRowTextures), int(kRowFrameRate), int(kRowSailSpeed), int(kRowSeaCam), int(kRowFreeCam),
+                       int(kRowRumble), int(kRowActionPrompt), int(kRowButtonText)}) {
+            const MenuRow* r = find(d, id);
+            if (!r) continue;  // (a row the other game has)
+            CHECK(r->chosen == 0);
+        }
+        CHECK(d.textures == 0 && d.frame_rate == 0 && !d.interp && d.sail_speed == 0 && !d.sea_cam_invert &&
+              !d.free_cam && !d.rumble && !d.action_prompt && !d.button_text);
+    }
+
+    MenuState s;
+    // The texture filter: eight choices with the OpenGL renderer; greyed (and kept) with Compute or Software.
+    s.gpu = true, s.compute = false;
+    {
+        const MenuRow* r = find(s, kRowTextures);
+        CHECK(r && r->label == "Texture filter" && r->choices.size() == 8 && r->usable());
+        CHECK(r && r->choices[1] == "Smooth" && r->choices[4] == "xBR 4x" && r->choices[7] == "HQ4x");
+    }
+    CHECK(choose_row(kRowTextures, 7, s) == MenuResult::Changed && s.textures == 7);
+    CHECK(choose_row(kRowTextures, 9, s) == MenuResult::Changed && s.textures == 7);  // (clamped)
+    s.compute = true;
+    {
+        const MenuRow* r = find(s, kRowTextures);
+        CHECK(r && !r->usable() && r->chosen == 0 && r->enabled[0] && !r->enabled[1]);
+        CHECK(r && r->help.find("HQ4x") != std::string::npos);  // (what is kept for OpenGL)
+    }
+    CHECK(choose_row(kRowTextures, 2, s) == MenuResult::None && s.textures == 7);
+    CHECK(choose_row(kRowTextures, 0, s) == MenuResult::Changed && s.textures == 0);
+    s.gpu = false, s.compute = false;
+    CHECK(choose_row(kRowTextures, 1, s) == MenuResult::None);
+
+    // The 3D frame rate: Off, 60, 120, 144, 165, 240; on is the blended 3D (interp).
+    {
+        const MenuRow* r = find(s, kRowFrameRate);
+        CHECK(r && r->choices.size() == 6 && r->choices[0] == "Off" && r->choices[5] == "240" && r->badge.empty());
+    }
+    CHECK(choose_row(kRowFrameRate, 3, s) == MenuResult::Changed && s.frame_rate == 3 && s.interp);
+    CHECK(find(s, kRowFrameRate)->chosen == 3);
+    CHECK(choose_row(kRowFrameRate, 0, s) == MenuResult::Changed && s.frame_rate == 0 && !s.interp);
+    s.interp = true;  // (an old settings file: interpolate=1 and no frame_rate reads as 60)
+    CHECK(find(s, kRowFrameRate)->chosen == 1);
+    s.interp = false;
+
+    // Screen: Single; no minimap to place then.
+    {
+        const MenuRow* r = find(s, kRowScreen);
+        CHECK(r && r->choices.size() == 4 && r->choices[3] == "Single");
+    }
+    s.minimap = true;
+    CHECK(choose_row(kRowScreen, 3, s) == MenuResult::Changed && s.layout == Layout::Single);
+    CHECK(choose_row(kRowScreen, 4, s) == MenuResult::None && s.layout == Layout::Single);
+    CHECK(choose_row(kRowMinimapEdit, 0, s) == MenuResult::None);
+    CHECK(find(s, kRowMinimapEdit) && !find(s, kRowMinimapEdit)->usable());
+    CHECK(find(s, kRowScreen)->chosen == 3);
+    s.layout = Layout::Bottom;
+
+    // Phantom Hourglass's options, on the USA release.
+    s.game = MenuGame::PhantomHourglass;
+    s.europe = false;
+    CHECK(choose_row(kRowSailSpeed, 2, s) == MenuResult::Changed && s.sail_speed == 2);
+    CHECK(find(s, kRowSailSpeed)->chosen == 2);
+    CHECK(choose_row(kRowSeaCam, 1, s) == MenuResult::Changed && s.sea_cam_invert);
+    CHECK(choose_row(kRowFreeCam, 1, s) == MenuResult::Changed && s.free_cam);
+    CHECK(choose_row(kRowRumble, 1, s) == MenuResult::Changed && s.rumble);
+    CHECK(choose_row(kRowActionPrompt, 1, s) == MenuResult::Changed && s.action_prompt);
+    CHECK(choose_row(kRowButtonText, 1, s) == MenuResult::Changed && s.button_text);
+    for (int id : {int(kRowFreeCam), int(kRowActionPrompt)}) CHECK(find(s, id)->usable() && find(s, id)->chosen == 1);
+    // ...and on the Europe release: normal sailing, no free camera, no action prompt (the USA addresses); the settings
+    // are kept for a USA ROM. The sea camera, rumble and button names work on both.
+    s.europe = true;
+    {
+        const MenuRow* r = find(s, kRowSailSpeed);
+        CHECK(r && r->chosen == 0 && r->enabled[0] && !r->enabled[1] && !r->enabled[2]);
+        for (int id : {int(kRowFreeCam), int(kRowActionPrompt)}) {
+            const MenuRow* t = find(s, id);
+            CHECK(t && !t->usable() && t->chosen == 0);
+        }
+        for (int id : {int(kRowSeaCam), int(kRowRumble), int(kRowButtonText)}) CHECK(find(s, id)->usable());
+    }
+    CHECK(choose_row(kRowSailSpeed, 1, s) == MenuResult::None && s.sail_speed == 2);
+    CHECK(choose_row(kRowFreeCam, 1, s) == MenuResult::None);
+    CHECK(choose_row(kRowSailSpeed, 0, s) == MenuResult::Changed && s.sail_speed == 0);
+    CHECK(choose_row(kRowFreeCam, 0, s) == MenuResult::Changed && !s.free_cam);
+    s.europe = false;
+
+    // Where they are: the ship's beside the ship, the camera, rumble and button names in Controls, the prompt in Display.
+    {
+        auto tab_of = [&](int id) {
+            for (int t = 0; t < kMenuTabs; t++)
+                if (row_of(build_rows(s, MenuTab(t), MenuPage::Main), id)) return MenuTab(t);
+            return MenuTab::Count;
+        };
+        CHECK(tab_of(kRowSailSpeed) == MenuTab::Game && tab_of(kRowSeaCam) == MenuTab::Game);
+        CHECK(tab_of(kRowFreeCam) == MenuTab::Controls && tab_of(kRowRumble) == MenuTab::Controls);
+        CHECK(tab_of(kRowButtonText) == MenuTab::Controls && tab_of(kRowActionPrompt) == MenuTab::Display);
+    }
+
+    // Spirit Tracks: Button names in text only once it has rules; no ship, camera, rumble or prompt rows.
+    s.game = MenuGame::SpiritTracks;
+    s.button_text_rules = false;
+    CHECK(!find(s, kRowButtonText));
+    s.button_text_rules = true;
+    CHECK(find(s, kRowButtonText) && find(s, kRowButtonText)->label == "Button names in text");
+    for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFreeCam), int(kRowRumble), int(kRowActionPrompt)})
+        CHECK(!find(s, id));
+
+    // Spirit Tracks' warp: "Go now" beside Arm, the game's own warp at once.
+    {
+        MenuState d = full_state(MenuGame::SpiritTracks);
+        const MenuRow* r = find(d, int(kRowDev0) + int(ntr::dev::kWarp));
+        CHECK(r && r->kind == RowKind::Stepper && r->choices.size() == 5 && r->choices[4] == "Go now" && r->enabled[4]);
+        CHECK(choose_row(int(kRowDev0) + int(ntr::dev::kWarp), 4, d) == MenuResult::Dev &&
+              d.dev.action == ntr::dev::Action::WarpNow);
+        MenuState p = full_state(MenuGame::PhantomHourglass);  // (Phantom Hourglass: armed warps only)
+        r = find(p, int(kRowDev0) + int(ntr::dev::kWarp));
+        CHECK(r && r->choices.size() == 4);
+    }
 }
 
 // A few keys at once (as the main loop gives them).
@@ -794,6 +933,7 @@ int main(int argc, char** argv) {
     rows_complete();
     old_rows_kept();
     choices();
+    carried_rows();
     input();
     repeat();
     mouse();

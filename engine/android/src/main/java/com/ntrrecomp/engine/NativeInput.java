@@ -120,8 +120,10 @@ public final class NativeInput {
     public static native void nativeSetFreeCam(boolean on);
     public static native void nativeSetRumble(boolean on);
     public static native void nativeSetActionPrompt(boolean on);
-    /** Phantom Hourglass: the game's stylus instructions name the player's buttons (Button actions). */
+    /** The game's stylus instructions name the player's buttons (Button actions). */
     public static native void nativeSetButtonText(boolean on);
+    /** The game has rules for Button names in text (Spirit Tracks: once st_dialogue_rules.cpp has some). */
+    public static native boolean nativeButtonTextRules();
 
     /** Widescreen mode: 0 off, 1 16:9, 2 21:9, 3 16:10. */
     public static native void nativeSetWide(int mode);

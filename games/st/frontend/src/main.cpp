@@ -1890,6 +1890,7 @@ private:
             ms.hd_text = view.hd_text;
             ms.subtitles = view.subtitles;
             ms.button_text = view.button_text;
+            ms.button_text_rules = st::dialogue::has_rules();  // (no rules yet: no row; st_dialogue_rules.cpp)
             ms.minimap = view.minimap;
             ms.buttons = view.buttons;
             ms.pad_face = menu.pad_face;
@@ -3149,6 +3150,7 @@ int main(int argc, char** argv) {
 #ifndef __ANDROID__
 #ifndef __ANDROID__
     ntr::pad::flute_auto_duet.store(settings.auto_duet);  // (the menu's Auto Duet; the phone has its own switch)
+    ntr::pad::button_text_rules.store(st::dialogue::has_rules());  // (the phone's Button names in text: none without)
 #endif  // (the phone sends its own, kept as "auto_duet", before the game starts: DsPad.setAutoDuet)
 #endif
     if (testing) settings.language = kLangEn;  // scripted tests stay deterministic unless --language overrides it
@@ -3436,6 +3438,7 @@ int main(int argc, char** argv) {
         ms.hd_text = settings.hd_text;
         ms.subtitles = settings.subtitles;
         ms.button_text = settings.button_text;
+        ms.button_text_rules = st::dialogue::has_rules();  // (no rules yet: no row; st_dialogue_rules.cpp)
         ms.minimap = settings.minimap;
         ms.buttons = settings.buttons;
         ms.pad_face = menu.pad_face;
