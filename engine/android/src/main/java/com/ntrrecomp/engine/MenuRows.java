@@ -261,6 +261,9 @@ final class MenuRows {
         add("touch.swap", CONTROLS, TOUCH, "", "Swap sides", TOGGLE,
                 "For left-handed play: the D-pad or joystick on the right and A B X Y on the left. Controls you moved "
                         + "yourself stay where they are.", true, BOTH_GAMES, "PHONE");
+        add("touch.hide_menus", CONTROLS, TOUCH, "", "Hide in menus", TOGGLE,
+                "The D-pad or joystick, A B X Y and L R go away in menus, maps and conversations, where the stylus does "
+                        + "everything, and come back after.", true, BOTH_GAMES, "PHONE");
         add("touch.vibrate", CONTROLS, TOUCH, "", "Vibration", TOGGLE, "A short buzz when you touch a control.", true,
                 BOTH_GAMES, "PHONE");
         add("touch.stick_push", CONTROLS, TOUCH, "ADVANCED JOYSTICK", "Push distance", CHOICE,

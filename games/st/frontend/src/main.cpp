@@ -1033,6 +1033,10 @@ public:
         const bool walking = link_free && !cutscene && !item && !train && !flute_active && !map_open();
         if (walking != ntr::pad::walking.exchange(walking) && st::pad_debug())
             std::fprintf(stderr, "pad: walking %s (frame %llu)\n", walking ? "on" : "off", (unsigned long long)f);
+        // (...and a menu, a map or a conversation, where its buttons may hide: DsPad waits until it has lasted a moment)
+        const bool stylus_only = (dialogue || map_open() || !link_free) && !item && !train && !flute_active;
+        if (stylus_only != ntr::pad::stylus_screen.exchange(stylus_only) && st::pad_debug())
+            std::fprintf(stderr, "pad: stylus screen %s (frame %llu)\n", stylus_only ? "on" : "off", (unsigned long long)f);
         st::prompt::camera().tick();  // (a frame went by: the camera the action prompt and Phantom Zelda place with)
         // Phantom Zelda (st_zelda.hpp): the Zelda key, her icons, her path. While she has the stick (Free move), or
         // the stick draws her path, Link's stick and A are at rest; a controller's D-pad Up is the key while she is

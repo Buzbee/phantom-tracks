@@ -46,6 +46,10 @@ extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeMapHidden)(
     return ntr::pad::map_hidden.load() ? JNI_TRUE : JNI_FALSE;
 }
 
+extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeStylusScreen)(JNIEnv*, jclass) {
+    return ntr::pad::stylus_screen.load() ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeWalking)(JNIEnv*, jclass) {
     return ntr::pad::walking.load() ? JNI_TRUE : JNI_FALSE;
 }

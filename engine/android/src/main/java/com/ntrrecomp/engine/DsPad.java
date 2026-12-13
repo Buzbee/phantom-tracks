@@ -553,6 +553,7 @@ public final class DsPad extends View {
     private final Runnable mapPoll = new Runnable() {
         @Override
         public void run() {
+            pollScreen();
             final boolean h = NativeInput.nativeMapHidden();
             final int dy = NativeInput.nativeMapOffset();
             final boolean f = NativeInput.nativeFluteActive();
@@ -651,6 +652,30 @@ public final class DsPad extends View {
         return groupOn(c.group) && !c.hidden && (!hiddenForController || c.tool == TOOL_MENU);
     }
 
+    // Hide in menus: the D-pad or joystick, A B X Y and L R are away in a menu, a map or a conversation, so the picture
+    // is all the stylus's. Only once it has lasted half a second (Link is stopped for a moment by a hit, too), never
+    // while a control is held; back at once. Start, Select and the small buttons stay: they skip scenes and open menus.
+    private static final int AWAY_POLLS = 5;  // (of mapPoll, 100 ms each)
+    private int screenPolls;
+    private boolean away;
+
+    private boolean away(Control c) {
+        return away && (c.kind == KIND_DPAD || "face".equals(c.group) || "shoulders".equals(c.group));
+    }
+
+    private void pollScreen() {
+        final boolean on = hideInMenus() && NativeInput.nativeStylusScreen();
+        screenPolls = on ? Math.min(AWAY_POLLS, screenPolls + 1) : 0;
+        final boolean now = on && (away || (screenPolls >= AWAY_POLLS && fingers.size() == 0 && !stick.held()));
+        if (now == away) return;
+        away = now;
+        invalidate();
+    }
+
+    boolean hideInMenus() { return prefs.getBoolean("touch_hide_menus", false); }
+
+    void setHideInMenus(boolean on) { prefs.edit().putBoolean("touch_hide_menus", on).apply(); }
+
     // In the editor every control switched on in the menu shows, hidden ones faintly (to show them again).
     private boolean shownInEditor(Control c) { return groupOn(c.group); }
 
@@ -658,7 +683,7 @@ public final class DsPad extends View {
         Control best = null;
         float bestD = Float.MAX_VALUE;
         for (Control c : controls) {
-            if (editing ? !shownInEditor(c) : !visible(c)) continue;
+            if (editing ? !shownInEditor(c) : !visible(c) || away(c)) continue;
             if (c.kind == KIND_MAP) {
                 if (!portrait() && !bothShown && !singleShown && (editing ? mapRect(c) : mapShownRect(c)).contains(x, y) && best == null) {
                     best = c;
@@ -685,7 +710,7 @@ public final class DsPad extends View {
             if (c.kind != KIND_DPAD) continue;
             suitArea(c);
             final float w = getWidth(), bar = (w - pictureWidth()) / 2f;
-            if (!visible(c) || !area.contains(x / w) || y < stickAreaTop()) return null;
+            if (!visible(c) || away(c) || !area.contains(x / w) || y < stickAreaTop()) return null;
             final boolean beside = !singleShown && (portrait() || x < bar || x > w - bar);
             return beside || NativeInput.nativeWalking() ? c : null;
         }
@@ -728,7 +753,7 @@ public final class DsPad extends View {
         if (editing || areaEditing) canvas.drawColor(0x66000000);
         final int full = Math.round(255 * opacity());
         for (Control c : controls) {
-            if (editing ? !shownInEditor(c) : !visible(c)) continue;
+            if (editing ? !shownInEditor(c) : !visible(c) || away(c)) continue;
             final int alpha = editing ? (c.hidden ? 70 : 230) : hiddenForController ? full / 2 : full;
             final boolean pressed = !editing && isHeld(c);
             switch (c.kind) {

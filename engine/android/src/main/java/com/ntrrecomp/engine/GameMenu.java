@@ -1363,6 +1363,7 @@ final class GameMenu {
         choiceRow(list, "touch.size", null, new String[] {"Small", "Normal", "Large"}, pad.sizeIndex(), null,
                 pad::setSizeIndex);
         toggleRow(list, "touch.swap", null, pad.swapSides(), pad::setSwapSides);
+        toggleRow(list, "touch.hide_menus", null, pad.hideInMenus(), pad::setHideInMenus);
         toggleRow(list, "touch.vibrate", null, pad.vibrate(), pad::setVibrate);
         if (!pad.stickMode()) return;
         stickRow(list, "touch.stick_push", DsPad.STICK_PUSHES);

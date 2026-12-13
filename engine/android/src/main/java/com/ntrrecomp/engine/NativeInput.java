@@ -38,6 +38,9 @@ public final class NativeInput {
      *  the picture (DsPad). */
     public static native boolean nativeWalking();
 
+    /** A menu, a map or a conversation is on, where the stylus does everything. */
+    public static native boolean nativeStylusScreen();
+
     /** How far up (pixels, negative) the minimap is drawn this frame: a text box is under its place. */
     public static native int nativeMapOffset();
 
