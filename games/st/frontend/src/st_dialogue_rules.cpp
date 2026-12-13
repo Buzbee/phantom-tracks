@@ -4,7 +4,7 @@
 // (st_actions.hpp, st_pad.cpp): {A} talks, lifts, throws and attacks in front of Link, {A} with a way rolls, {B}
 // slashes, {X} spins. Each token is the key or controller button the player bound to that DS button; {MOVE} is how
 // Link walks. The first block is the keyboard's (the mouse is still the stylus), the --pad block a controller's (and
-// the phone's on-screen buttons).
+// the phone's on-screen buttons, when there is no --phone block).
 //
 // The pages (file, message, page, CRC), the codes kept in them and the line layout follow LinkFarore's ST-PC-Recomp
 // (runtime/data/dialogue.txt, its Spirit Tracks section, commit 3c9ab82); the wording is this program's own, written
@@ -34,6 +34,10 @@ go. It's as easy as that!
 Use {c2}{MOVE}{c0} to walk
 where you want to go.
 It's as easy as that!
+--phone
+Use {c2}{MOVE}{c0} to walk,
+or {c2}touch{c0} where you want
+to go. It's easy as that!
 
 @ village 138 3 c694f86c
 To talk to someone or use

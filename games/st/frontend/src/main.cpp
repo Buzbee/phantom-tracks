@@ -2692,16 +2692,17 @@ TextControls text_controls(const ntr::ButtonMap& m, bool pad_play, bool stick, i
     const bool use_pad = pad && pad_mode != 2;
 #endif
     if (use_pad) {
-        t.scheme = ntr::bmg::kPad;
+        t.scheme = pad ? ntr::bmg::kPad : ntr::bmg::kPhone;
         for (const auto& [tok, ds] : kTokens) {
             std::string& n = t.names[tok];
             n = pad ? pad_text_name(pad, m.pad[size_t(ds)], icons) : icons ? ntr::icons::ds_button_icon(ds) : "";
             if (n.empty()) n = ntr::kDsButtonNames[ds];
         }
-        t.names["MOVE"] = pad && stick ? "the left stick" : pad ? "the D-pad" : "the stick";
-        if (pad && icons)
+        t.names["MOVE"] = !stick ? "the D-pad" : pad ? "the left stick" : "the joystick";
+        if (icons && (pad || !stick))  // (the phone's joystick: a ring, in words)
             t.names["MOVE"] =
-                ntr::icons::pad_icon(ntr::icons::pad_family(pad), stick ? ntr::icons::kStick : ntr::icons::kDpad);
+                ntr::icons::pad_icon(pad ? ntr::icons::pad_family(pad) : ntr::icons::Family::Nintendo,
+                                     stick ? ntr::icons::kStick : ntr::icons::kDpad);
         return t;
     }
     t.scheme = ntr::bmg::kKeyboard;

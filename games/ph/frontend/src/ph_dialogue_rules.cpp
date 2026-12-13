@@ -4,7 +4,7 @@
 // (ph_actions.hpp): {A} talks, lifts, opens and attacks in front of Link, {B} slashes, {X} spins, {A} with a way rolls.
 // Each token is the key or controller button the player bound to that DS button; {MOVE} is how Link walks (the keys
 // bound to the D-pad, the left stick). The first block is the keyboard's (the mouse is still the stylus), the --pad
-// block a controller's (and the phone's on-screen buttons).
+// block a controller's (and the phone's on-screen buttons, when there is no --phone block).
 //
 // The pages (file, message, page, CRC) and the line layout follow LinkFarore's PH-PC-Recomp (runtime/data/dialogue.txt,
 // commit 4797c2a); its wording is kept where it suits this program's controls and changed where they differ. No game
@@ -25,6 +25,12 @@ to go with the {c1}mouse{c0}.
 Oh...can you walk?
 
 Walk with {c2}{MOVE}{c0}.
+--phone
+Oh...can you walk?
+
+Walk with {c2}{MOVE}{c0},
+or {c2}touch{c0} where you want
+to go.
 
 @ main_isl 4 0 b5c76928
 Ho, there, friend!
