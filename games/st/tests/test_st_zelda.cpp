@@ -1,0 +1,348 @@
+// Phantom Zelda's controls (frontend/src/st_zelda.cpp) on a made-up memory: the release gate, her path record and its
+// search, the stick's way through the camera, the walk step's hooks, the icons, and the controls (Free move's hand
+// over and walk, the call, Drawn path's pen, the line to a Warp eye, hopping off her shield).
+#include <cmath>
+#include <cstdio>
+#include <map>
+
+#include "st_zelda.hpp"
+
+static int failures = 0;
+#define CHECK(cond)                                                                       \
+    do {                                                                                  \
+        if (!(cond)) {                                                                    \
+            std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+            failures++;                                                                   \
+        }                                                                                 \
+    } while (0)
+
+namespace z = st::zelda;
+using z::fcc;
+
+namespace {
+uint32_t q(float v) { return uint32_t(int32_t(std::lround(v * 4096.0f))); }
+float fq(uint32_t v) { return float(int32_t(v)) / 4096.0f; }
+
+struct Ram {
+    std::map<uint32_t, uint32_t> w;
+    uint32_t get(uint32_t a) const {
+        auto it = w.find(a & ~3u);
+        return it == w.end() ? 0 : it->second;
+    }
+    void set(uint32_t a, uint32_t v) { w[a & ~3u] = v; }
+    void pos(uint32_t a, float x, float y, float z) { set(a, q(x)), set(a + 4, q(y)), set(a + 8, q(z)); }
+    z::Mem mem() {
+        return {[this](uint32_t a) { return get(a); }, [this](uint32_t a, uint32_t v) { set(a, v); }};
+    }
+};
+
+constexpr uint32_t kHer = 0x02150000, kPath = kHer + 0x1000;
+constexpr uint32_t kM = 0x02100000, kL = 0x02100100, kLinkPos = 0x02100200;
+constexpr uint32_t kAM = 0x02110000, kAT = 0x02110100, kOM = 0x02111000, kOT = 0x02111100;
+
+void path_record(Ram& r, uint32_t p) {
+    r.set(p + 0x10, z::kLand);
+    r.set(p + 0x888, 100), r.set(p + 0xAF0, 100);
+    r.set(p + 0x880, p + 0x3D0), r.set(p + 0x884, p + 0x3D0);
+    r.set(p + 0xAE8, p + 0x890), r.set(p + 0xAEC, p + 0x890);
+}
+// Zelda at the origin with her path record; Link 4 units to the right; empty tables; a camera looking straight down.
+void world(Ram& r) {
+    r.set(z::kLand + 0x328, kHer);
+    r.pos(kHer, 0, 0, 0);
+    path_record(r, kPath);
+    r.set(z::kPlayers, kM), r.set(kM + 0x40, kL), r.set(kL + 0x32C, kLinkPos);
+    r.pos(kLinkPos, 4, 0, 0);
+    r.set(z::kActors, kAM), r.set(kAM, kAT), r.set(kAM + 4, kAT);
+    r.set(z::kMapObjs, kOM), r.set(kOM, kOT), r.set(kOM + 4, kOT);
+    const float c[12] = {1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 0, -10};
+    float pr[16] = {};
+    pr[0] = 1, pr[5] = 1, pr[10] = 1, pr[11] = -1;
+    for (int i = 0; i < 12; i++) r.set(z::kG3dGlb + 0x4C + 4 * uint32_t(i), q(c[i]));
+    for (int i = 0; i < 16; i++) r.set(z::kG3dGlb + 0x08 + 4 * uint32_t(i), q(pr[i]));
+}
+uint32_t actor(Ram& r, int n, uint32_t id, float x, float y, float zz, uint32_t flags) {
+    const uint32_t a = 0x02120000 + 0x400 * uint32_t(n), prof = a + 0x300;
+    r.pos(a + 4, x, y, zz), r.set(a + 0x58, flags), r.set(a + 0x90, prof), r.set(prof + 0x20, id);
+    const uint32_t end = r.get(kAM + 4);
+    r.set(end, a), r.set(kAM + 4, end + 4);
+    return a;
+}
+
+ntr::ObjRect obj(float x, float y, int w, int h, int shape, int size, int palette) {
+    ntr::ObjRect o;
+    o.x0 = x, o.y0 = y, o.x1 = x + float(w), o.y1 = y + float(h), o.palette = palette;
+    o.a0 = uint16_t(shape << 14), o.a1 = uint16_t(size << 14);
+    return o;
+}
+// The view icon (a face in a ring; the view on her when the face takes the ring's palette) and "Call" above it.
+z::Icons icons(bool on_her, bool call) {
+    std::vector<ntr::ObjRect> objs = {obj(12, 152, 32, 32, 0, 2, on_her ? 3 : 5), obj(8, 148, 16, 16, 0, 1, 3)};
+    if (call) objs.push_back(obj(10, 120, 32, 16, 1, 2, 6));
+    return z::find_icons(objs);
+}
+
+z::In field(Ram& r, bool on_her = false, bool call = false) {
+    z::In in;
+    in.on = true;
+    in.icons = icons(on_her, call);
+    z::read_camera(r.mem(), in.cam);
+    return in;
+}
+
+// The first touched frame of the queue (stepping it to there); false if none.
+bool first_touch(ntr::TouchSeq& seq, int& x, int& y) {
+    while (seq.busy())
+        if (seq.step(x, y)) return true;
+    return false;
+}
+}  // namespace
+
+int main() {
+    z::steer() = {};
+    CHECK(z::usable("BKIE", 0));
+    CHECK(!z::usable("BKIP", 0) && !z::usable("BKIP", 1) && !z::usable("BKIE", 1));
+
+    // The path record's shape, field by field; the search window around her actor.
+    {
+        Ram r;
+        world(r);
+        const z::Mem m = r.mem();
+        CHECK(z::path_ok(m, kPath));
+        const uint32_t fields[] = {0x10, 0x888, 0xAF0, 0x880, 0xAE8};
+        for (uint32_t f : fields) {
+            const uint32_t keep = r.get(kPath + f);
+            r.set(kPath + f, keep + 4);
+            CHECK(!z::path_ok(m, kPath));
+            r.set(kPath + f, keep);
+        }
+        CHECK(z::find_path(m, 0) == kPath);
+        Ram r2;
+        world(r2);
+        r2.w.erase(kPath + 0x10);
+        path_record(r2, kHer - 0x2000);
+        CHECK(z::find_path(r2.mem(), 0) == kHer - 0x2000);
+        Ram r3;
+        world(r3);
+        r3.w.erase(kPath + 0x10);
+        path_record(r3, kHer + 0x5FFC);
+        CHECK(z::find_path(r3.mem(), 0) == kHer + 0x5FFC);
+        Ram r4;
+        world(r4);
+        r4.w.erase(kPath + 0x10);
+        path_record(r4, kHer + 0x6000);
+        CHECK(z::find_path(r4.mem(), 0) == 0);
+    }
+
+    // The stick's way on the ground: with the top-down camera, right is +x and down the screen +z.
+    {
+        Ram r;
+        world(r);
+        z::Camera cam;
+        CHECK(z::read_camera(r.mem(), cam));
+        float dx, dz;
+        z::stick_dir(cam, 1, 0, dx, dz);
+        CHECK(std::fabs(dx - 1) < 1e-3f && std::fabs(dz) < 1e-3f);
+        z::stick_dir(cam, 0, 1, dx, dz);
+        CHECK(std::fabs(dx) < 1e-3f && std::fabs(dz - 1) < 1e-3f);
+        z::stick_dir(z::Camera{}, 0, -1, dx, dz);  // (no camera: the screen's own way)
+        CHECK(std::fabs(dx) < 1e-3f && std::fabs(dz + 1) < 1e-3f);
+        float sx, sy;
+        CHECK(z::project(cam, 0, 0, 0, sx, sy) && std::fabs(sx - 128) < 0.5f && std::fabs(sy - 96) < 0.5f);
+    }
+
+    // The walk step: Free move pushed keeps her point ahead (index n-2 at most), a light tilt halves her pace, a
+    // Wrecker leads further; let go, her own spot is the last point; another's step, or the controls off: nothing.
+    {
+        Ram r;
+        world(r);
+        const z::Mem m = r.mem();
+        z::set_points(m, kPath, 3);
+        r.set(kPath + 0xAF8, 2);
+        z::Steer s;
+        s.on = true, s.mode = true, s.push = true, s.dx = 1, s.dz = 0, s.tilt = 1.0f;
+        uint32_t r3 = 0x1000;
+        z::step_pre(m, s, kPath, kHer, r3);
+        CHECK((r.get(kPath + 0xAF8) & 0xFFFF) == 1 && r3 == 0x1000);
+        const uint32_t p1 = kPath + 0x3D0 + 12;
+        CHECK(std::fabs(fq(r.get(p1)) - 2.0f) < 1e-3f && std::fabs(fq(r.get(p1 + 8))) < 1e-3f);
+        s.tilt = 0.4f, s.kind = fcc('P', 'M', 'T', 'D');
+        z::step_pre(m, s, kPath, kHer, r3);
+        CHECK(r3 == 0x800 && std::fabs(fq(r.get(p1)) - 6.0f) < 1e-3f);
+        s.push = false;
+        r3 = 0x1000;
+        r.pos(kHer, 1.5f, 0, 0.5f);
+        z::step_pre(m, s, kPath, kHer, r3);
+        const uint32_t p2 = kPath + 0x3D0 + 24;
+        CHECK((r.get(kPath + 0xAF8) & 0xFFFF) == 2 && std::fabs(fq(r.get(p2)) - 1.5f) < 1e-3f &&
+              std::fabs(fq(r.get(p2 + 8)) - 0.5f) < 1e-3f);
+        const auto before = r.w;
+        z::step_pre(m, s, kPath, kHer + 0x40, r3);  // (not her)
+        s.on = false;
+        z::step_pre(m, s, kPath, kHer, r3);  // (the controls off: Europe)
+        CHECK(r.w == before);
+        // Handed back (halt): she stops where she is at her next step.
+        s.on = true, s.mode = false, s.halt = 3, s.push = true;
+        z::step_pre(m, s, kPath, kHer, r3);
+        CHECK(!s.push && s.halt == 0);
+        // While a path is drawn: she waits (index 0, no pace), and her facing comes back after the step.
+        z::Steer d;
+        d.on = true, d.drawing = true;
+        r.set(kPath + 0xAF8, 5);
+        r.set(kHer + 0x24, 0x1234);
+        r3 = 0x1000;
+        const z::StepHold h = z::step_pre(m, d, kPath, kHer, r3);
+        CHECK(h.hold && r3 == 0 && (r.get(kPath + 0xAF8) & 0xFFFF) == 0);
+        r.set(kHer + 0x24, 0x7777);
+        z::step_post(m, h);
+        CHECK((r.get(kHer + 0x24) & 0xFFFF) == 0x1234);
+        // The DS's path line: left out only while the stick is hers.
+        CHECK(z::skip_path_line(s) == false);
+        s.mode = true;
+        CHECK(z::skip_path_line(s));
+        s.on = false;
+        CHECK(!z::skip_path_line(s));
+    }
+
+    // The icons: a face in a ring (the view on her when the face takes the ring's palette); Call above; a message box
+    // with no face is not one.
+    {
+        const z::Icons a = icons(false, true);
+        CHECK(a.view && !a.on_her && a.call);
+        CHECK(std::fabs(a.view_box.cx() - 26) < 0.5f && std::fabs(a.call_box.cy() - 128) < 0.5f);
+        CHECK(icons(true, false).on_her && !icons(true, false).call);
+        CHECK(!z::find_icons({obj(0, 150, 64, 32, 1, 3, 2)}).view);
+    }
+
+    // Free move: a press hands the stick to her (the view turned to her); pushed, a short path starts her walk and
+    // Link stands; a press hands it back.
+    {
+        Ram r;
+        world(r);
+        z::steer() = {}, z::steer().on = true;
+        z::Controller c;
+        ntr::TouchSeq seq;
+        z::In in = field(r);
+        in.free_move = true;
+        in.key = true;
+        for (int i = 0; i < 3; i++) c.frame(r.mem(), in, seq);
+        CHECK(!z::steer().mode);
+        in.key = false;
+        z::Out o = c.frame(r.mem(), in, seq);
+        CHECK(z::steer().mode && o.link_stands && o.steering == 1);
+        int x = 0, y = 0;
+        CHECK(first_touch(seq, x, y) && x == 26 && y == 166);  // (the view icon tapped)
+        in = field(r, true);
+        in.free_move = true;
+        in.sx = 1;
+        o = c.frame(r.mem(), in, seq);
+        CHECK(z::steer().push && std::fabs(z::steer().dx - 1) < 1e-3f && o.link_stands);
+        CHECK(z::points(r.mem(), kPath) == 3);
+        in.sx = 0, in.key = true;
+        c.frame(r.mem(), in, seq);
+        in.key = false;
+        o = c.frame(r.mem(), in, seq);
+        CHECK(!z::steer().mode && z::steer().halt == z::Controller::kHalt && o.steering == 0);
+    }
+    // Free move: the key held while "Call" shows calls her (no hand over).
+    {
+        Ram r;
+        world(r);
+        z::steer() = {}, z::steer().on = true;
+        z::Controller c;
+        ntr::TouchSeq seq;
+        z::In in = field(r, false, true);
+        in.free_move = true, in.key = true;
+        for (int i = 0; i < z::Controller::kHold; i++) c.frame(r.mem(), in, seq);
+        int x = 0, y = 0;
+        CHECK(first_touch(seq, x, y) && x == 26 && y == 128);
+        in.key = false;
+        c.frame(r.mem(), in, seq);
+        CHECK(!z::steer().mode);
+    }
+    // Free move: a Warp Phantom's eye in view gets its word, and A draws the line to it (29 frames, from her swirl).
+    {
+        Ram r;
+        world(r);
+        actor(r, 0, fcc('P', 'M', 'T', 'C'), 9, 0, 9, 1);  // (the Phantom she is in: alive, not shown)
+        actor(r, 1, fcc('P', 'H', 'E', 'Y'), 2, 0, 1, 3);
+        z::steer() = {}, z::steer().on = true, z::steer().mode = true;
+        z::Controller c;
+        ntr::TouchSeq seq;
+        z::In in = field(r, true);
+        in.free_move = true;
+        z::Out o = c.frame(r.mem(), in, seq);
+        CHECK(o.marker && o.verb && std::string(o.verb) == "Warp" && o.mx > 128 && o.my < 106);
+        CHECK(!seq.busy());
+        in.action = true;
+        o = c.frame(r.mem(), in, seq);
+        CHECK(seq.frames_left() == 29 && z::steer().warp == z::Controller::kWarp);
+        int x = 0, y = 0;
+        CHECK(first_touch(seq, x, y) && x == 128 && y == 98);
+    }
+    // Drawn path: nothing at all without the key; the key held with the stick lays her path (a point every half unit)
+    // while she waits; let go, she walks it; a quick press turns the view to her.
+    {
+        Ram r;
+        world(r);
+        z::steer() = {}, z::steer().on = true;
+        z::Controller c;
+        ntr::TouchSeq seq;
+        z::In in = field(r);
+        in.sx = 1, in.action = true;
+        z::Out o = c.frame(r.mem(), in, seq);
+        CHECK(o.active && !o.link_stands && !seq.busy() && o.steering == 2);
+        in.action = false, in.key = true;
+        for (int i = 0; i < 40; i++) o = c.frame(r.mem(), in, seq);
+        const int n = z::points(r.mem(), kPath);
+        CHECK(o.link_stands && o.steering == 3 && z::steer().drawing && n >= 3 && n < 99);
+        const uint32_t last = kPath + 0x3D0 + 12u * uint32_t(n - 1);
+        CHECK(fq(r.get(last)) > 1.0f && std::fabs(fq(r.get(last + 8))) < 1e-3f);
+        in.key = false, in.sx = 0;
+        o = c.frame(r.mem(), in, seq);
+        CHECK(!z::steer().drawing && z::points(r.mem(), kPath) == n && !seq.busy());
+        in.key = true;
+        c.frame(r.mem(), in, seq);
+        in.key = false;
+        c.frame(r.mem(), in, seq);
+        int x = 0, y = 0;
+        CHECK(first_touch(seq, x, y) && x == 26 && y == 166);
+    }
+    // Off the field, or with no Zelda: nothing.
+    {
+        Ram r;
+        world(r);
+        z::steer() = {}, z::steer().on = true;
+        z::Controller c;
+        ntr::TouchSeq seq;
+        z::In in = field(r);
+        in.on = false, in.key = true;
+        CHECK(!c.frame(r.mem(), in, seq).active);
+        r.set(z::kLand + 0x328, 0);
+        in.on = true;
+        CHECK(!c.frame(r.mem(), in, seq).active && !seq.busy());
+    }
+    // Aboard her shield (no icons): A with the stick pushed hops off that way, a double tap 56 pixels from Link.
+    {
+        Ram r;
+        world(r);
+        r.pos(kLinkPos, 0.2f, 1.6f, 0);
+        z::steer() = {}, z::steer().on = true;
+        z::Controller c;
+        ntr::TouchSeq seq;
+        z::In in;
+        in.on = true;
+        z::read_camera(r.mem(), in.cam);
+        in.link_screen = true, in.link_x = 128, in.link_y = 96;
+        in.sx = 1, in.action = true;
+        z::Out o = c.frame(r.mem(), in, seq);
+        CHECK(o.active && o.steering == 4 && o.link_stands);
+        int x = 0, y = 0;
+        CHECK(first_touch(seq, x, y) && x == 184 && y == 96);
+        CHECK(seq.busy());  // (the second tap of the two)
+    }
+
+    if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
+    else std::printf("test_st_zelda: all passed\n");
+    return failures ? 1 : 0;
+}

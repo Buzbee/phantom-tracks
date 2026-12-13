@@ -71,7 +71,7 @@ with the setting on (keyboard, controller, phone), and a save-state load with it
 | Upstream | What it does | Why not now | Phase |
 |---|---|---|---|
 | the map view's exit (`g_st_map_exit_req`, `UnkStruct_0204a088` at `0204a068`) | leaves the map the way its own exit does | belongs with one-screen presentation | 4 |
-| `hle_st_zelda_step` (ov093 `0216b040`; rev 1 `0216b1c0`), `zelda_frame` | Phantom Zelda walked with the stick instead of a drawn path | gameplay change, needs her path record checked live in each release | 5 |
+| `hle_st_zelda_step` (ov093 `0216b040`; rev 1 `0216b1c0`), `zelda_frame` | Phantom Zelda walked with the stick instead of a drawn path | done: `games/st/frontend/src/st_zelda.cpp` ("Phantom Zelda": Drawn path (DS), the default, or Free move; the Zelda key; hooks on `func_ov093_0216b060` before and after, `func_ov093_0216b60c` and `func_ov093_021691e0` in all three releases), the USA release's only until her path record is checked live in Europe; not ported: the action prompt's "Ride", `st_cam_chain` | 5 |
 | `st_choose_target`, `st_actor_verb`, `st_obj_verb`, `assist_st_prompt` (`SV_*` verbs) | the Action prompt: what the action button would do here (Speak, Read, Grab...) | done: `games/st/frontend/src/st_prompt.cpp` (Speak, Read, Lift, Open, Check, Stamp, Grab, Throw; all three releases; the Phantom Zelda, train and rabbit-net prompts are not ported, nor `st_cam_chain`) | 5 |
 | `train_target` (actor manager `027E0CE4`) | the cannon aims at the nearest enemy | gameplay assist; vehicle controls already aim with the pointer | 5 |
 | `rail_route`, `rail_train` | draws the route on the rail map from a chosen stop | assist; needs the map's graph read live | 5 |
