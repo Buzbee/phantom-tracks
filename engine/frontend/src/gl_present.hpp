@@ -88,6 +88,7 @@ public:
     // pixels, `alpha` over the picture's own.
     void set_ui_image(int slot, int w, int h, const uint32_t* argb);
     void ui_image(int slot, const Rect& where, float alpha = 1.0f);
+    bool has_ui_image(int slot) const { return slot >= 0 && slot < kUiImages && ui_image_tex_[slot]; }
     // A part of one (u0, v0)-(u1, v1), 0-1 across it: a cell of a picture of many (the trophy icons).
     void ui_image_part(int slot, const Rect& where, float u0, float v0, float u1, float v1, float alpha = 1.0f);
     // All that is drawn from here on `alpha` as strong and `dy` pixels lower, until it is called again (1, 0: as it is;

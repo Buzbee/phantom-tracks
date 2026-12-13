@@ -753,10 +753,11 @@ struct Shared {
     bool menu_open = false;
     bool europe = false;
     bool rom_patched = false;  // (the menu says why Button actions are off)
+    // The pictures from the player's ROM (rom_art.hpp): the menu's (PC), the action prompt's bubble. Read once at start;
+    // the game thread uploads them.
+    ntr::MenuPictures menu_pictures;
 #ifndef __ANDROID__
     ntr::Menu menu;            // (a copy of the main thread's, for the game thread to draw)
-    // The menu's pictures from the ROM (rom_art.hpp), read once at start; the game thread uploads them.
-    ntr::MenuPictures menu_pictures;
     std::string rom_name;      // ("USA (AZEE)": the menu's Info tab)
 #endif
     bool video_dirty = false;
@@ -2032,22 +2033,11 @@ private:
             }
             // The action prompt (ph_prompt.hpp): a label above its target, pointing down at it; "A" in front of it
             // with Button actions (A acts in front of Link), else a touch on it does.
-            const float px = v.bottom.w / (256.0f + 2.0f * float(bot_extra)), py = v.bottom.h / 192.0f;
-            if (prompt_.on && !s_.pointer_shown.load() && single) {
-                // (Single: a key hint, his "Space Read" pill: the A button's keycap with Button actions)
-                const float X = v.bottom.x + (prompt_.x + float(bot_extra)) * px, Y = v.bottom.y + prompt_.y * py;
-                const float hh = single_.picture.h * 0.05f;
-                const std::string key = s_.pad_play.load() ? hint_keys.act : std::string();
-                const std::string verb = ph::prompt::verb_name(prompt_.verb);
-                const float bw = ntr::hint_pill(*gl_, 0, 0, hh, key, verb, 1, false);
-                const float x = std::clamp(X - bw / 2, v.bottom.x, std::max(v.bottom.x, v.bottom.x + v.bottom.w - bw));
-                const float y = std::clamp(Y - hh - 5 * ui, v.bottom.y, std::max(v.bottom.y, v.bottom.y + v.bottom.h - hh));
-                if (bw > 0) ntr::hint_pill(*gl_, x, y, hh, key, verb, 0.95f);
-            } else if (prompt_.on && !s_.pointer_shown.load()) {
-                // (the label and its look: the same in both games, action_prompt.hpp)
+            if (prompt_.on && !s_.pointer_shown.load())  // (the label and its look: the same in both games)
                 ntr::prompt::draw_label(*gl_, v.bottom, bot_extra, ui, prompt_.x, prompt_.y,
-                                        ntr::prompt::label(prompt_.verb, s_.pad_play.load(), hint_keys.act));
-            }
+                                        ntr::prompt::label_key(s_.pad_play.load(), hint_keys.act, single),
+                                        ph::prompt::verb_name(prompt_.verb),
+                                        s_.menu_pictures.bubble, prompt_bubble_);
             // The drawing panel (the Mercay number sign's; touch-screen mode 54) with the controller's pointer up:
             // what its buttons do, along the top of the touch screen.
             if (draw_panel_ && s_.pointer_shown.load()) {
@@ -2513,6 +2503,7 @@ private:
     ph::mapobj::Typer types_;       // ... matched to the objects in play
     ph::prompt::Chooser chooser_;   // the Action prompt's target (ph_prompt.hpp)
     ph::prompt::Shown prompt_;      // ... shown this frame
+    ntr::prompt::Bubble prompt_bubble_;
     bool draw_panel_ = false;       // the drawing panel is up (the Mercay number sign's): its guide is shown
     ph::assist::MapInTalk map_talk_;           // the map opened in a conversation: B or A closes it
     ph::assist::MapInTalk::Out map_talk_out_;  // ... this frame
@@ -3747,13 +3738,14 @@ int main(int argc, char** argv) {
     shared.view = settings;
     shared.europe = is_europe;
     shared.rom_patched = rom_patched;
-#ifndef __ANDROID__
-    // The menu's pictures, from this ROM (nothing of the game's art is in the program: rom_art.hpp).
+    // The menu's pictures and the action prompt's bubble, from this ROM (nothing of the game's art is in the program:
+    // rom_art.hpp).
     shared.menu_pictures = ntr::menu_pictures(rom, ntr::MenuGame::PhantomHourglass);
+#ifndef __ANDROID__
     shared.rom_name = std::string(known->region ? known->region : "") + " (" + known->game_code + ")";
 #endif
 #ifdef __ANDROID__
-    ntr::publish_menu_pictures(ntr::menu_pictures(rom, ntr::MenuGame::PhantomHourglass));  // (the phone's menu: GameMenu.java)
+    ntr::publish_menu_pictures(shared.menu_pictures);  // (the phone's menu: GameMenu.java)
 #endif
     shared.shot_dir = data_dir / "screenshots";
     shared.state_dir = data_dir / "states";
@@ -3854,7 +3846,7 @@ int main(int argc, char** argv) {
     std::vector<SDL_Gamepad*> pads;
     TextControls text_shown = {ntr::bmg::kPad, {{"", ""}}};  // (none yet: the first frame sets them)
     std::string title_key_shown = "Start";
-    ntr::HintKeys hint_keys_shown = {"?", "?", "?", "?", "?"};
+    ntr::HintKeys hint_keys_shown = {"?", "?", "?", "?", "?", "?"};
     bool hint_press = false, hint_was_down = false;  // a press on a Single key hint: not the touch screen's
     auto open_pad = [&](SDL_JoystickID id) {
         for (SDL_Gamepad* p : pads)

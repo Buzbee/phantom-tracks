@@ -733,11 +733,12 @@ struct Shared {
     std::mutex view_mutex;
     Settings view;
     bool menu_open = false;
+    // The pictures from the player's ROM (rom_art.hpp): the menu's (PC), the action prompt's bubble. Read once at start;
+    // the game thread uploads them.
+    ntr::MenuPictures menu_pictures;
 #ifndef __ANDROID__
     ntr::Menu menu;            // (a copy of the main thread's, for the game thread to draw)
     int menu_flute_song = 0;   // (its "Play a song" row: the song chosen)
-    // The menu's pictures from the ROM (rom_art.hpp), read once at start; the game thread uploads them.
-    ntr::MenuPictures menu_pictures;
     std::string rom_name;      // ("USA (BKIE)": the menu's Info tab)
 #endif
     bool video_dirty = false;
@@ -1574,7 +1575,9 @@ private:
             // The action prompt (st_prompt.hpp): its label and look are Phantom Hourglass's (action_prompt.hpp).
             if (const st::prompt::Shown p = prompt_; p.on)
                 ntr::prompt::draw_label(*gl_, bottom, extra, std::max(1.0f, SDL_GetWindowDisplayScale(window_)), p.x,
-                                        p.y, ntr::prompt::label(p.verb, s_.pad_play.load(), keys.act));
+                                        p.y, ntr::prompt::label_key(s_.pad_play.load(), keys.act),
+                                        ntr::prompt::verb_name(p.verb),
+                                        s_.menu_pictures.bubble, prompt_bubble_);
             return;
         }
         ntr::draw_reticle(*gl_, bottom, extra, pointer_.x(), pointer_.y());
@@ -2360,6 +2363,7 @@ private:
     ntr::ShopSelect::Out shop_;      // ... this frame
     st::prompt::Chooser prompt_chooser_;  // the Action prompt's target (st_prompt.hpp)
     st::prompt::Shown prompt_;            // ... shown this frame
+    ntr::prompt::Bubble prompt_bubble_;
     bool last_shop_ = false;
     size_t last_choice_boxes_ = 0, last_choice_lines_ = 0, last_choice_answers_ = 0;  // (the debug log's: log_choices)
     ntr::MenuSelect menu_sel_;   // the selector for the touch screen's menu bars (menu_select.hpp, st_menus.hpp)
@@ -3563,13 +3567,14 @@ int main(int argc, char** argv) {
     shared.view = settings;
     shared.europe = is_europe;
     shared.rom_patched = rom_patched;
-#ifndef __ANDROID__
-    // The menu's pictures, from this ROM (nothing of the game's art is in the program: rom_art.hpp).
+    // The menu's pictures and the action prompt's bubble, from this ROM (nothing of the game's art is in the program:
+    // rom_art.hpp).
     shared.menu_pictures = ntr::menu_pictures(rom, ntr::MenuGame::SpiritTracks);
+#ifndef __ANDROID__
     shared.rom_name = std::string(known->region ? known->region : "") + " (" + known->game_code + ")";
 #endif
 #ifdef __ANDROID__
-    ntr::publish_menu_pictures(ntr::menu_pictures(rom, ntr::MenuGame::SpiritTracks));  // (the phone's menu: GameMenu.java)
+    ntr::publish_menu_pictures(shared.menu_pictures);  // (the phone's menu: GameMenu.java)
 #endif
     if (std::error_code ec; fs::exists(data_dir / "pad-debug.txt", ec)) st::set_pad_debug(true);  // (testing)
     shared.shot_dir = data_dir / "screenshots";
@@ -3675,7 +3680,7 @@ int main(int argc, char** argv) {
     std::vector<SDL_Gamepad*> pads;
     TextControls text_shown = {ntr::bmg::kPad, {{"", ""}}};  // (none yet: the first frame sets them)
     std::string title_key_shown = "Start";
-    ntr::HintKeys hint_keys_shown = {"?", "?", "?", "?", "?"};
+    ntr::HintKeys hint_keys_shown = {"?", "?", "?", "?", "?", "?"};
     bool hint_press = false, hint_was_down = false;  // a press on a Single key hint: not the touch screen's
     auto open_pad = [&](SDL_JoystickID id) {
         for (SDL_Gamepad* p : pads)
