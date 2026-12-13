@@ -40,3 +40,19 @@ if(WIN32)
   target_link_libraries(test_suite_launcher PRIVATE winhttp)
 endif()
 add_test(NAME suite_launcher COMMAND test_suite_launcher)
+
+# The Single screen layout (frontend/src/single_screen.hpp, header only): scenes, where each screen goes, touch.
+add_executable(test_single_screen ${NTR_ENGINE_DIR}/tests/test_single_screen.cpp)
+target_include_directories(test_single_screen PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME single_screen COMMAND test_single_screen)
+
+# The 3D texture filters (third_party/texfilter): sizes, the RGB6A5 range, on / off transparency, the soft
+# see-through fallback.
+add_executable(test_texfilter ${NTR_ENGINE_DIR}/tests/test_texfilter.cpp)
+target_link_libraries(test_texfilter PRIVATE ntr_texfilter)
+add_test(NAME texfilter COMMAND test_texfilter)
+
+# The recompiler's hooks (engine/recompiler): hooks.txt's kinds, and the code an "after" hook makes (no game needed).
+add_executable(test_recomp_hooks ${NTR_ENGINE_DIR}/tests/test_recomp_hooks.cpp)
+target_link_libraries(test_recomp_hooks PRIVATE ntr_recomp)
+add_test(NAME recomp_hooks COMMAND test_recomp_hooks)

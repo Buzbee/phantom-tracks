@@ -47,8 +47,8 @@ For anyone who wants to join.
   time): both screens are shown joined, wide and without the gap between them, and back to the usual layout after
 - HD text: dialogue, choices and labels drawn with a vector font at the screen's own resolution, kept with save states
   (from Phantom Hourglass Recomp, by chouette-cc)
-- 3D textures (OpenGL renderer): the DS's pixels, smooth, sharp, or xBR (the texels' edges redrawn as smooth lines,
-  like an emulator's xBRZ texture filter)
+- 3D texture filter (OpenGL renderer): the DS's pixels, smooth, or each texture enlarged once by xBR or HQx at 2x-4x
+  (from LinkFarore's PH-PC-Recomp)
 - Sharp or smooth filtering
 
 **Play**

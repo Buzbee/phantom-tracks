@@ -182,8 +182,29 @@ static void test_nudged() {
     CHECK(minimap::nudged(p, 0, 0, 0, 1.0f, kW, kH, kAspect) == p);
 }
 
+// The story view (layout.hpp, compute_story_views): the picture at 4:3 above the narration band, the band at a
+// whole-number scale of the DS's rows, both on screen and not overlapping, in a wide, a tall and a tiny window.
+static void test_story_views() {
+    const float sizes[][2] = {{1920, 1080}, {1280, 720}, {2400, 1080}, {1080, 2400}, {200, 150}};
+    for (const auto& s : sizes) {
+        const Views v = compute_story_views(s[0], s[1]);
+        CHECK(v.top_shown && v.bottom_shown);
+        CHECK(on_screen(v.top, s[0], s[1]) && on_screen(v.bottom, s[0], s[1]));
+        CHECK(close_to(v.bottom.w * 192.0f, v.bottom.h * 256.0f, 1.0f));  // the picture keeps the DS's shape
+        CHECK(v.top.y >= v.bottom.y + v.bottom.h - 0.01f);                // the band under it
+        CHECK(close_to(v.top.w * float(kStoryBandY1 - kStoryBandY0), v.top.h * 256.0f, 1.0f));
+        if (s[0] >= 256) CHECK(close_to(v.top.w / 256.0f, std::round(v.top.w / 256.0f)));  // whole-number scale
+    }
+    // 1080p: the band 3x (80 rows: 240 pixels), the picture the rest.
+    const Views v = compute_story_views(1920, 1080);
+    CHECK(close_to(v.top.h, 240.0f) && close_to(v.top.w, 768.0f));
+    CHECK(v.bottom.h > 700.0f);
+    CHECK(!compute_story_views(0, 0).top_shown);
+}
+
 int main() {
     test_default();
+    test_story_views();
     test_custom_place();
     test_clamp();
     test_moved_side();

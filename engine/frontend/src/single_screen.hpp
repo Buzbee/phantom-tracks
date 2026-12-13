@@ -1,0 +1,143 @@
+// The Single screen layout: both DS screens made into one picture, scene by scene, as if the game had been made for
+// one screen. The touch screen is the main view; the other screen becomes what it is for (a minimap in the field, a
+// window beside the map, the other half of a tall view, the other page of a menu).
+//
+// The design and the scene rules are LinkFarore's (PH-PC-Recomp, docs/single-screen-design.md and
+// runtime/src/single.c, GPL-2.0-or-later); this is a re-implementation for Phantom Tracks' presenter, which gets the
+// two finished screens (not his per-layer renders), so each scene here is made of whole screens.
+//
+// No SDL and no GL: the frontend gives the window's size and what the frame is (tests/test_single_screen.cpp). The
+// same function lays the scene out for drawing (game thread) and for input (the window's thread), so a click or a
+// finger lands on what is seen: `views.bottom` is always where the touch screen is (to_ds maps through it).
+#pragma once
+
+#include <algorithm>
+
+#include "layout.hpp"
+
+namespace ntr {
+
+enum class SingleScene {
+    Field,     // the 3D on the touch screen (land, sea, dungeons): it fills the picture, wide; the top screen a minimap
+    Map,       // the 3D on the top screen, the touch screen 2D (a map to draw on): the map at full height, the 3D beside
+    Panels,    // no game being played (title, file select) or menus: both screens side by side, the touch screen right
+    Stitched,  // 3D on both screens (one tall view the game splits between them): the two joined, top above bottom
+    Story,     // a picture story (Phantom Hourglass's opening): the picture, its narration under it (see compute_single_views)
+};
+
+// What the frame is. `playing`: 1 the game is in play (not the title or file select), 0 not, -1 not known (a
+// release whose game-mode address is not known: the screens decide alone).
+struct SingleFrame {
+    bool train = false;     // Spirit Tracks' train (its touch controls on the right edge: the minimap goes left)
+    bool story = false;     // the game shows a picture story (the frontend's story test)
+    bool dual_3d = false;   // engine A alternates between the screens (3D on both)
+    int playing = -1;
+    int wide_layer = 1;     // the screen engine A (the 3D) is on: 0 top, 1 touch
+};
+
+inline SingleScene single_scene(const SingleFrame& f) {
+    if (f.dual_3d) return SingleScene::Stitched;
+    if (f.story) return SingleScene::Story;
+    if (f.train) return SingleScene::Field;
+    if (f.playing == 0) return SingleScene::Panels;
+    if (f.wide_layer == 1) return SingleScene::Field;
+    // (3D on the top screen while playing: the touch screen holds a map. Not known to be playing: the title's 3D
+    // is on top too, so it is shown as panels.)
+    return f.playing == 1 ? SingleScene::Map : SingleScene::Panels;
+}
+
+inline const char* single_scene_name(SingleScene s) {
+    switch (s) {
+        case SingleScene::Field: return "field";
+        case SingleScene::Map: return "map";
+        case SingleScene::Panels: return "panels";
+        case SingleScene::Stitched: return "stitched";
+        case SingleScene::Story: return "story";
+    }
+    return "?";
+}
+
+// The minimap's part of the top screen: the map without its parchment margin (his single.c: 6, 6, 244 x 170), in
+// the DS picture's 0..1 texture coordinates.
+constexpr float kSingleMapU0 = 6.0f / 256.0f, kSingleMapV0 = 6.0f / 192.0f;
+constexpr float kSingleMapU1 = 250.0f / 256.0f, kSingleMapV1 = 176.0f / 192.0f;
+constexpr float kSingleMapAspect = 244.0f / 170.0f;
+constexpr float kSingleMapHeight = 0.34f;  // of the picture's height (his "Normal")
+
+struct SingleViews {
+    SingleScene scene = SingleScene::Field;
+    Views views;          // .bottom: the touch screen; .top: the other screen when shown whole
+    Rect picture;         // the main picture (Field: the touch screen; else all the panes together)
+    Rect mini;            // Field: the minimap's place (the top screen's map), when mini_shown
+    bool mini_shown = false;
+    bool framed = false;  // the panes are framed (Map, Panels): the presenter draws a border round each
+};
+
+// `wide_extra`: the widescreen's extra DS pixels each side (0: 4:3), `wide_layer` as in Frame (2: both wide).
+// `map_allowed`: the minimap may show now (not in dialogue or a cutscene). `at_sea`: Phantom Hourglass's sea, where
+// the top-right corner is free and the minimap goes up. `map_left`: Spirit Tracks' train, whose gear lever and whistle
+// own the right edge: the minimap sits on the left, under the hearts.
+inline SingleViews compute_single_views(float win_w, float win_h, SingleScene scene, int wide_extra, int wide_layer,
+                                        bool map_allowed = true, bool at_sea = false, bool map_left = false) {
+    SingleViews s;
+    s.scene = scene;
+    const float top_w = 256.0f + (wide_layer != 1 ? 2.0f * float(wide_extra) : 0.0f);
+    const float touch_w = 256.0f + (wide_layer != 0 ? 2.0f * float(wide_extra) : 0.0f);
+    switch (scene) {
+        case SingleScene::Story:
+            // layout.hpp's story view: the picture (the touch screen's 256 pixels) with the narration's band of the
+            // top screen under it.
+            s.views = compute_story_views(win_w, win_h);
+            s.picture = s.views.bottom;
+            break;
+        case SingleScene::Field: {
+            s.views = compute_views(win_w, win_h, Layout::Bottom, false, wide_extra, wide_layer);
+            s.picture = s.views.bottom;
+            if (map_allowed && s.picture.h > 0) {
+                const Rect& p = s.picture;
+                const float h = p.h * kSingleMapHeight, w = h * kSingleMapAspect, m = p.h * 0.025f;
+                s.mini = {map_left ? p.x + m : p.x + p.w - w - m, p.y + p.h * (at_sea ? 0.035f : 0.185f), w, h};
+                s.mini_shown = true;
+            }
+            break;
+        }
+        case SingleScene::Stitched:
+            s.views = compute_views(win_w, win_h, Layout::Both, false, wide_extra, 2);
+            s.picture = {s.views.top.x, s.views.top.y, std::max(s.views.top.w, s.views.bottom.w),
+                         s.views.top.h + s.views.bottom.h};
+            break;
+        case SingleScene::Map: {
+            // The map at full height on the left (at least a quarter of the width left for the column); the 3D framed
+            // in the column to its right, centred.
+            const float sc = std::max(0.0f, std::min(win_h / 192.0f, 0.75f * win_w / touch_w));
+            const float mw = touch_w * sc, mh = 192.0f * sc;
+            Views& v = s.views;
+            v.bottom_shown = v.top_shown = true;
+            v.bottom = {0, (win_h - mh) / 2, mw, mh};
+            const float col = win_w - mw, gap = std::min(col, win_h) * 0.06f;
+            const float cs = std::max(0.0f, std::min((col - 2 * gap) / top_w, (win_h - 2 * gap) / 192.0f));
+            const float tw = top_w * cs, th = 192.0f * cs;
+            v.top = {mw + (col - tw) / 2, (win_h - th) / 2, tw, th};
+            s.picture = {0, 0, win_w, win_h};
+            s.framed = true;
+            break;
+        }
+        case SingleScene::Panels: {
+            // The other screen on the left, the touch screen on the right, each as large as fits, a small gap between.
+            const float gap = win_h * 0.03f;
+            const float sc = std::max(0.0f, std::min((win_w - 3 * gap) / (top_w + touch_w), (win_h - 2 * gap) / 192.0f));
+            const float h = 192.0f * sc, lw = top_w * sc, rw = touch_w * sc;
+            const float x = (win_w - lw - rw - gap) / 2, y = (win_h - h) / 2;
+            Views& v = s.views;
+            v.top_shown = v.bottom_shown = true;
+            v.top = {x, y, lw, h};
+            v.bottom = {x + lw + gap, y, rw, h};
+            s.picture = {x, y, lw + gap + rw, h};
+            s.framed = true;
+            break;
+        }
+    }
+    return s;
+}
+
+}  // namespace ntr

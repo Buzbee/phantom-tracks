@@ -39,11 +39,13 @@ enum class Renderer {
 
 const char* renderer_name(Renderer r);
 
-// Filtering of the game's 3D textures (OpenGL renderer): the DS reads each texture with nearest sampling, so upscaled
-// textures show their texels as blocks. Smooth blends the four texels around a point; Sharp keeps the texels crisp and
-// blends only in a band one pixel wide between them. Xbr redraws the texels' edges as lines (xBR level 2, the pixel-art
-// scaler of the xBRZ family, worked out per pixel at any scale: third_party/ffcc_smooth_tex.glsl).
-enum class TextureSmoothing { Off, Smooth, Sharp, Xbr };
+// The texture filter for the game's 3D textures (OpenGL renderer only; Compute and Software draw them as the DS does):
+// the DS reads each texture with nearest sampling, so upscaled textures show their texels as blocks. Smooth blends the
+// four texels around a point (in the 3D shader: third_party/ffcc_smooth_tex.glsl). The others enlarge each texture on
+// the CPU once, when the texture cache decodes it (third_party/texfilter, from LinkFarore's PH-PC-Recomp): xBR (Hyllian's
+// level 2) or HQx (Maxim Stepin's) at 2x, 3x or 4x; a texture they leave at its size (one that keeps changing, a soft
+// see-through one, one too large) is drawn smoothed. The values are the settings' tex_filter (0..7).
+enum class TextureFilter { Off, Smooth, Xbr2, Xbr3, Xbr4, Hq2, Hq3, Hq4 };
 
 // The game's HUD, for VideoSettings::hud_sides (third_party: the HUD sides patch, FfccHudProfile).
 struct HudProfile {
@@ -61,7 +63,7 @@ struct VideoSettings {
     bool hires_coordinates = true;   // Compute: keep sub-pixel vertex positions when upscaling
     bool stable_textures = false;    // all renderers: cut quads whose texture coordinates no perspective transform fits
                                      // into a grid, so the texture stays on the surface (the DS bends it by the view)
-    TextureSmoothing texture_smoothing = TextureSmoothing::Off;  // OpenGL: filtering of the game's textures
+    TextureFilter tex_filter = TextureFilter::Off;  // OpenGL: the game's 3D textures smoothed or enlarged
     bool threaded = true;            // Software: render 3D on a worker thread
     bool interpolate = false;        // 3D at 60 fps: blend the game's 30 Hz scenes (one frame of latency)
     bool display_rate = false;       // with interpolate and a GL renderer: blend for each displayed frame instead,
@@ -210,6 +212,13 @@ public:
     // Reads the ARM9's view of main RAM, DTCM or ITCM (a game hook in the frontend looking at the game's state),
     // without touching the bus: 0 elsewhere. From Host::on_frame.
     virtual uint32_t peek32(uint32_t address) const = 0;
+    // Writes a word of main RAM (0x02000000-0x023FFFFF; aligned down to 4) between frames, as a game hook in the
+    // frontend changing the game's state (Phantom Hourglass's faster sailing). False, and nothing written, elsewhere.
+    // From Host::on_frame.
+    virtual bool poke32(uint32_t, uint32_t) { return false; }
+    // Engine A (the 3D one) shows on the top screen now (POWCNT1 bit 15), as the game last set it. Phantom Hourglass
+    // moves it there when the map comes down to the touch screen. From Host::on_frame.
+    virtual bool engine_a_on_top() const { return false; }
 };
 
 // A save state's marks (Runtime::set_state_flags).

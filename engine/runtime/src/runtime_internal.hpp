@@ -98,6 +98,8 @@ public:
     void request_load_state(std::vector<uint8_t> state) override;
     void set_state_flags(uint32_t flags) override { state_flags_ = flags; }
     uint32_t peek32(uint32_t address) const override;
+    bool poke32(uint32_t address, uint32_t value) override;
+    bool engine_a_on_top() const override;
 
     // ---- save states (savestate.cpp) ----
     bool save_requested() const { return save_requested_; }

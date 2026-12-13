@@ -224,6 +224,10 @@ void RuntimeImpl::map_pages() {
     }
     for (u32 a = 0; a < std::min<u32>(arm9.ITCMSize, 0x02000000); a += 0x1000)
         read_pages_[a >> 12] = arm9.ITCM + (a & (melonDS::ITCMPhysicalSize - 1));
+    // Port memory (ntr/recomp.h): main RAM's array past what a DS uses (DS mode only: a DSi uses all of it).
+    if (n.MainRAMMask + 1 <= NTR_PORT_MEM_RAM_OFFSET && NTR_PORT_MEM_RAM_OFFSET + NTR_PORT_MEM_SIZE <= n.MainRAMMaxSize)
+        for (u32 off = 0; off < NTR_PORT_MEM_SIZE; off += 0x1000)
+            read_pages_[(NTR_PORT_MEM_BASE + off) >> 12] = n.MainRAM + NTR_PORT_MEM_RAM_OFFSET + off;
     write_pages_ = read_pages_;
     cpu.read_pages = read_pages_.data();
     cpu.write_pages = write_pages_.data();
@@ -1055,6 +1059,7 @@ int RuntimeImpl::run() {
         std::string error;
         const bool ok = load_state_now(error);
         if (!ok) log("state: not loaded: %s\n", error.c_str());
+        if (ok && gx_) gx_->reset();  // (3D interpolation: nothing from before the load is blended or put back)
         host.on_state_loaded(ok, error);
         fiber_switch(root_fiber_, fibers_[current_fiber_].fiber);  // the loaded state's first thread, or the same one
     }
@@ -1128,7 +1133,8 @@ void RuntimeImpl::apply_video(VideoSettings s) {
     s.wide_extra = std::clamp(s.wide_extra, 0, 512);
     melonDS::FfccWideExtra = s.wide_extra;
     melonDS::FfccStableUV = s.stable_textures;
-    melonDS::FfccSmoothTex = s.renderer == Renderer::OpenGL ? int(s.texture_smoothing) : 0;
+    // (a change empties the texture cache, which decodes and filters each texture again: GPU3D_Texcache.h's patch)
+    melonDS::FfccTexFilter = s.renderer == Renderer::OpenGL ? std::clamp(int(s.tex_filter), 0, 7) : 0;
     s.hud_scale = std::clamp(s.hud_scale, 50, 200);
     melonDS::FfccHudEdges = s.hud_edges && s.wide_extra;
     melonDS::FfccHudScale = s.hud_scale;
@@ -1196,6 +1202,16 @@ uint32_t RuntimeImpl::peek32(uint32_t a) const {
     std::memcpy(&v, read_pages_[page] + (a & 0xFFCu), 4);
     return v;
 }
+
+bool RuntimeImpl::poke32(uint32_t a, uint32_t v) {
+    if (a < 0x02000000u || a >= 0x02400000u) return false;
+    const size_t page = a >> 12;
+    if (page >= write_pages_.size() || !write_pages_[page]) return false;
+    std::memcpy(write_pages_[page] + (a & 0xFFCu), &v, 4);
+    return true;
+}
+
+bool RuntimeImpl::engine_a_on_top() const { return nds && nds->GPU.ScreenSwap; }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Coprocessor

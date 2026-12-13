@@ -264,6 +264,14 @@ static inline uint32_t ntr_add_q(NtrCpu* c, uint32_t a, uint32_t b) { /* add, se
 }
 
 /* ---- memory ---- */
+/* Port memory: guest addresses the DS leaves unmapped (from 0x0B000000), where the program puts data of its own that the
+ * game reads, e.g. message files rewritten to name the player's controls (frontend bmg_text.hpp). It is the part of
+ * melonDS's main RAM array a DS does not use (16 MB kept, DS mode uses the first 4), so it is saved and loaded with a
+ * save state and starts zeroed. Only recompiled code and the hooks see it (the page tables, runtime.cpp map_pages);
+ * melonDS's own bus (DMA, an interpreted instruction) does not. */
+#define NTR_PORT_MEM_BASE 0x0B000000u
+#define NTR_PORT_MEM_SIZE 0x00400000u
+#define NTR_PORT_MEM_RAM_OFFSET 0x00400000u /* where it is in melonDS's main RAM array */
 static inline uint32_t ntr_rd32(NtrCpu* c, uint32_t a) {
     uint8_t* p = c->read_pages[a >> NTR_PAGE_SHIFT];
     uint32_t v;

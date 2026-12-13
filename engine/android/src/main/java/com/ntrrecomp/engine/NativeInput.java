@@ -9,7 +9,8 @@ public final class NativeInput {
             UP = 1 << 6, DOWN = 1 << 7, R = 1 << 8, L = 1 << 9, X = 1 << 10, Y = 1 << 11;
 
     /* Screens the game can show (frontend Layout). */
-    public static final int SCREEN_TOUCH = 0, SCREEN_TOP = 1, SCREEN_BOTH = 2;
+    // SCREEN_SINGLE: both screens made into one picture, scene by scene (frontend/src/single_screen.hpp).
+    public static final int SCREEN_TOUCH = 0, SCREEN_TOP = 1, SCREEN_BOTH = 2, SCREEN_SINGLE = 3;
 
     /** Every DS button held on the pad now. */
     public static native void nativeSetButtons(int held);
@@ -98,12 +99,23 @@ public final class NativeInput {
 
     public static native boolean nativeComputeFailed();
 
-    /** The 3D's textures with the GPU renderer: 0 the DS's pixels, 1 smooth, 2 sharp (crisp, soft only between texels),
-     *  3 xBR (the texels' edges redrawn as lines). */
+    /** 3D texture filter (OpenGL and Compute): 0 Off, 1 Smooth, 2..4 xBR 2x..4x, 5..7 HQ2x..4x. */
     public static native void nativeSetTextures(int mode);
 
     /** The 3D at 60 fps: each new 3D scene of the game's 30 is first shown blended with the one before. */
     public static native void nativeSetInterpolate(boolean on);
+
+    /** 3D frame rate index: 0 Off, 1 60, 2 120, 3 144, 4 165, 5 240. */
+    public static native void nativeSetFrameRate(int rateIndex);
+
+    /** Phantom Hourglass enhancements (Phase 0 settings): Sailing speed (0 Normal, 1 1.5x, 2 2x). */
+    public static native void nativeSetSailSpeed(int speed);
+    public static native void nativeSetSeaCamInvert(boolean on);
+    public static native void nativeSetFreeCam(boolean on);
+    public static native void nativeSetRumble(boolean on);
+    public static native void nativeSetActionPrompt(boolean on);
+    /** Phantom Hourglass: the game's stylus instructions name the player's buttons (Button actions). */
+    public static native void nativeSetButtonText(boolean on);
 
     /** Widescreen mode: 0 off, 1 16:9, 2 21:9, 3 16:10. */
     public static native void nativeSetWide(int mode);
@@ -185,4 +197,6 @@ public final class NativeInput {
     public static native String nativeWarpArmed();
     public static native void nativeWarpArm(int course, int exitIdx);
     public static native void nativeWarpCancel();
+    public static native void nativeWarpGo(int course, int exitIdx);
+    public static native boolean nativeWarpNowSupported();
 }

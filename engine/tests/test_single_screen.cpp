@@ -1,0 +1,176 @@
+// The Single screen layout (frontend/src/single_screen.hpp): the scene each kind of frame gets, where each screen
+// goes in each scene, and that a click lands on the DS point under it (to_ds through views.bottom).
+#include <string_view>
+#include <cmath>
+#include <cstdio>
+
+#include "single_screen.hpp"
+
+static int failures = 0;
+#define CHECK(cond)                                                                       \
+    do {                                                                                  \
+        if (!(cond)) {                                                                    \
+            std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+            failures++;                                                                   \
+        }                                                                                 \
+    } while (0)
+
+using namespace ntr;
+
+static bool close_to(float a, float b, float eps = 0.6f) { return std::fabs(a - b) <= eps; }
+static bool inside(const Rect& r, float w, float h) {
+    return r.x >= -0.01f && r.y >= -0.01f && r.x + r.w <= w + 0.01f && r.y + r.h <= h + 0.01f;
+}
+static bool overlap(const Rect& a, const Rect& b) {
+    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+constexpr int k169 = 43;  // 16:9's widescreen extra ((192 * 16 / 9 - 256) / 2)
+
+static void test_scenes() {
+    SingleFrame f;
+    f.playing = 1, f.wide_layer = 1;
+    CHECK(single_scene(f) == SingleScene::Field);
+    f.wide_layer = 0;
+    CHECK(single_scene(f) == SingleScene::Map);
+    f.playing = 0;
+    CHECK(single_scene(f) == SingleScene::Panels);
+    f.wide_layer = 1;
+    CHECK(single_scene(f) == SingleScene::Panels);  // (the file select: 2D, whichever screen engine A is on)
+    // Not known: the screens decide (3D on the touch screen is the field; on top it may be the title).
+    f.playing = -1, f.wide_layer = 1;
+    CHECK(single_scene(f) == SingleScene::Field);
+    f.wide_layer = 0;
+    CHECK(single_scene(f) == SingleScene::Panels);
+    // 3D on both screens, whatever else.
+    f.dual_3d = true;
+    CHECK(single_scene(f) == SingleScene::Stitched);
+    f.playing = 1;
+    CHECK(single_scene(f) == SingleScene::Stitched);
+    // A picture story: its own view (3D on both screens aside).
+    f.dual_3d = false, f.story = true;
+    CHECK(single_scene(f) == SingleScene::Story);
+    f.story = false;
+    // Spirit Tracks' train: the field (its touch controls are on the touch screen, the main view), whatever the mode.
+    f.train = true, f.playing = -1, f.wide_layer = 0;
+    CHECK(single_scene(f) == SingleScene::Field);
+    CHECK(std::string_view(single_scene_name(SingleScene::Field)) == "field");
+}
+
+static void test_field() {
+    const float W = 1920, H = 1080;
+    const SingleViews s = compute_single_views(W, H, SingleScene::Field, k169, 1);
+    // The touch screen fills the 16:9 window (wide), alone.
+    CHECK(s.views.bottom_shown && !s.views.top_shown);
+    const Rect& p = s.views.bottom;  // (342 x 192 is a hair wider than 16:9: width-limited by 2 pixels)
+    CHECK(p.h > H - 3 && p.h <= H + 0.01f);
+    CHECK(close_to(p.w, W) && close_to(p.w / p.h, (256 + 2 * k169) / 192.0f, 0.01f));
+    CHECK(inside(s.views.bottom, W, H));
+    // The minimap: top-right of the picture, under the item icon, the map's shape, inside the picture.
+    CHECK(s.mini_shown);
+    CHECK(close_to(s.mini.h, p.h * kSingleMapHeight));
+    CHECK(close_to(s.mini.w / s.mini.h, kSingleMapAspect, 0.01f));
+    CHECK(s.mini.x > W / 2 && close_to(s.mini.y, p.y + p.h * 0.185f));
+    CHECK(inside(s.mini, s.views.bottom.x + s.views.bottom.w, s.views.bottom.y + s.views.bottom.h));
+    // At sea it goes up to the top.
+    const SingleViews sea = compute_single_views(W, H, SingleScene::Field, k169, 1, true, true);
+    CHECK(sea.mini.y < s.mini.y && close_to(sea.mini.y, p.y + p.h * 0.035f));
+    // Not allowed (dialogue, a cutscene): not shown.
+    CHECK(!compute_single_views(W, H, SingleScene::Field, k169, 1, false).mini_shown);
+    // The train: the minimap on the left, under the hearts.
+    const SingleViews tr = compute_single_views(W, H, SingleScene::Field, k169, 1, true, false, true);
+    CHECK(tr.mini_shown && tr.mini.x < W / 4 && close_to(tr.mini.y, s.mini.y) && close_to(tr.mini.w, s.mini.w));
+    // A 4:3 picture (no widescreen) in the 16:9 window: pillarboxed, the minimap still inside the picture.
+    const SingleViews n = compute_single_views(W, H, SingleScene::Field, 0, 1);
+    CHECK(close_to(n.views.bottom.w, H * 4 / 3) && close_to(n.views.bottom.x, (W - H * 4 / 3) / 2));
+    CHECK(n.mini.x + n.mini.w <= n.views.bottom.x + n.views.bottom.w);
+    // A click in the middle of the picture is the middle of the DS touch screen; at the wide picture's far left, x 0.
+    int x = 0, y = 0;
+    to_ds(s.views.bottom, k169, W / 2, H / 2, x, y);
+    CHECK(x == 128 && y == 96);
+    to_ds(s.views.bottom, k169, 1, H / 2, x, y);
+    CHECK(x == 0);
+}
+
+static void test_map() {
+    const float W = 1920, H = 1080;
+    const SingleViews s = compute_single_views(W, H, SingleScene::Map, k169, 0);
+    // The map (touch screen, 2D, 4:3) at full height on the left; the 3D (top, wide) in the column beside it.
+    CHECK(s.views.bottom_shown && s.views.top_shown && s.framed);
+    CHECK(close_to(s.views.bottom.x, 0) && close_to(s.views.bottom.h, H));
+    CHECK(close_to(s.views.bottom.w, H * 4 / 3));
+    CHECK(s.views.top.x >= s.views.bottom.x + s.views.bottom.w);
+    CHECK(inside(s.views.top, W, H) && !overlap(s.views.top, s.views.bottom));
+    CHECK(close_to(s.views.top.w / s.views.top.h, (256 + 2 * k169) / 192.0f, 0.01f));
+    // A click on the map's centre: the DS's centre.
+    int x = 0, y = 0;
+    to_ds(s.views.bottom, 0, s.views.bottom.x + s.views.bottom.w / 2, H / 2, x, y);
+    CHECK(x == 128 && y == 96);
+    // A 4:3 window: the map leaves a quarter of the width for the 3D.
+    const SingleViews q = compute_single_views(1024, 768, SingleScene::Map, 0, 0);
+    CHECK(close_to(q.views.bottom.w, 768) && q.views.top.w > 0 && inside(q.views.top, 1024, 768));
+}
+
+static void test_panels() {
+    const float W = 1920, H = 1080;
+    const SingleViews s = compute_single_views(W, H, SingleScene::Panels, 0, 1);
+    // Both 4:3, the same height, side by side, the touch screen on the right, centred, in the window.
+    CHECK(s.views.top_shown && s.views.bottom_shown);
+    CHECK(close_to(s.views.top.h, s.views.bottom.h) && close_to(s.views.top.w, s.views.bottom.w));
+    CHECK(s.views.bottom.x > s.views.top.x + s.views.top.w);
+    CHECK(inside(s.views.top, W, H) && inside(s.views.bottom, W, H));
+    CHECK(close_to(s.views.top.x, W - (s.views.bottom.x + s.views.bottom.w)));
+    int x = 0, y = 0;
+    to_ds(s.views.bottom, 0, s.views.bottom.x + 0.5f, s.views.bottom.y + 0.5f, x, y);
+    CHECK(x == 0 && y == 0);
+    // Wide 3D on top (the title's sky): the left pane is wider.
+    const SingleViews t = compute_single_views(W, H, SingleScene::Panels, k169, 0);
+    CHECK(t.views.top.w > t.views.bottom.w && inside(t.views.top, W, H) && inside(t.views.bottom, W, H));
+}
+
+static void test_stitched() {
+    const float W = 1920, H = 1080;
+    const SingleViews s = compute_single_views(W, H, SingleScene::Stitched, k169, 2);
+    CHECK(s.views.top_shown && s.views.bottom_shown);
+    CHECK(close_to(s.views.top.y + s.views.top.h, s.views.bottom.y));  // joined
+    CHECK(close_to(s.views.top.h + s.views.bottom.h, H));
+    CHECK(close_to(s.views.top.w, s.views.bottom.w));
+    // The same as the Both layout in two-screen 3D: nothing moves when the scene starts.
+    const Views b = compute_views(W, H, Layout::Both, false, k169, 2);
+    CHECK(close_to(b.bottom.x, s.views.bottom.x) && close_to(b.bottom.y, s.views.bottom.y));
+}
+
+static void test_story() {
+    // layout.hpp's story view (the picture, no widescreen sides, the narration's band under it), no minimap.
+    const SingleViews s = compute_single_views(1920, 1080, SingleScene::Story, k169, 1);
+    const Views st = compute_story_views(1920, 1080);
+    CHECK(!s.mini_shown && !s.framed && s.views.bottom_shown == st.bottom_shown && s.views.top_shown == st.top_shown);
+    CHECK(close_to(s.views.bottom.x, st.bottom.x) && close_to(s.views.bottom.w, st.bottom.w));
+    CHECK(close_to(s.views.top.y, st.top.y) && close_to(s.views.top.h, st.top.h));
+    CHECK(std::string_view(single_scene_name(SingleScene::Story)) == "story");
+}
+
+static void test_layout_single_is_touch() {
+    // Code that asks compute_views for Layout::Single gets the touch screen (the Field's main view).
+    const Views a = compute_views(1280, 720, Layout::Single, false, k169, 1);
+    const Views b = compute_views(1280, 720, Layout::Bottom, false, k169, 1);
+    CHECK(a.bottom_shown && !a.top_shown && close_to(a.bottom.w, b.bottom.w) && close_to(a.bottom.x, b.bottom.x));
+    // The phone held sideways (20:9): the picture is still whole, centred.
+    const SingleViews p = compute_single_views(2400, 1080, SingleScene::Field, k169, 1);
+    CHECK(inside(p.views.bottom, 2400, 1080) && close_to(p.views.bottom.x, (2400 - p.views.bottom.w) / 2));
+}
+
+int main() {
+    test_scenes();
+    test_field();
+    test_map();
+    test_panels();
+    test_stitched();
+    test_story();
+    test_layout_single_is_touch();
+    if (failures) {
+        std::fprintf(stderr, "test_single_screen: %d failure(s)\n", failures);
+        return 1;
+    }
+    std::printf("test_single_screen: ok\n");
+    return 0;
+}

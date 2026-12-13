@@ -1,0 +1,244 @@
+// Phantom Hourglass's action prompt and map objects (frontend/src/ph_prompt.hpp, ph_mapobj.hpp): made-up map files
+// (LZ10, NARC, BPAM / MPOB) and a made-up memory. No game data.
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "ph_mapobj.hpp"
+#include "ph_prompt.hpp"
+
+static int failures = 0;
+#define CHECK(cond)                                                                       \
+    do {                                                                                  \
+        if (!(cond)) {                                                                    \
+            std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+            failures++;                                                                   \
+        }                                                                                 \
+    } while (0)
+
+using namespace ph;
+using Bytes = std::vector<uint8_t>;
+
+static void put16(Bytes& b, uint32_t v) { b.push_back(uint8_t(v)), b.push_back(uint8_t(v >> 8)); }
+static void put32(Bytes& b, uint32_t v) { put16(b, v & 0xFFFF), put16(b, v >> 16); }
+static void tag(Bytes& b, const char* m) { b.insert(b.end(), m, m + 4); }
+
+// A BPAM file with an MPOB section (after another section) listing `objs` (type, tx, tz).
+static Bytes bpam(const std::vector<mapobj::Entry>& objs) {
+    Bytes f;
+    tag(f, "BPAM");
+    f.resize(0x20, 0);
+    tag(f, "XXXX"), put32(f, 16), put32(f, 0), put32(f, 0);  // (another section first)
+    tag(f, "BOPM"), put32(f, uint32_t(12 + 28 * objs.size())), put16(f, uint32_t(objs.size())), put16(f, 0);
+    for (const mapobj::Entry& e : objs) {
+        Bytes q(28, 0);
+        q[0] = e.type, q[4] = e.tx, q[5] = e.tz;
+        f.insert(f.end(), q.begin(), q.end());
+    }
+    return f;
+}
+
+// A NARC holding `members`.
+static Bytes narc(const std::vector<Bytes>& members) {
+    Bytes data, fat;
+    for (const Bytes& m : members) {
+        put32(fat, uint32_t(data.size())), data.insert(data.end(), m.begin(), m.end()), put32(fat, uint32_t(data.size()));
+        while (data.size() % 4) data.push_back(0);
+    }
+    Bytes n;
+    tag(n, "NARC"), put16(n, 0xFFFE), put16(n, 0x0100), put32(n, 0), put16(n, 0x10), put16(n, 3);
+    tag(n, "BTAF"), put32(n, uint32_t(12 + fat.size())), put16(n, uint32_t(members.size())), put16(n, 0);
+    n.insert(n.end(), fat.begin(), fat.end());
+    tag(n, "BTNF"), put32(n, 16), put32(n, 4), put16(n, 0), put16(n, 1);
+    tag(n, "GMIF"), put32(n, uint32_t(8 + data.size()));
+    n.insert(n.end(), data.begin(), data.end());
+    return n;
+}
+
+// LZ10 with literals only.
+static Bytes lz10_literal(const Bytes& in) {
+    Bytes o{0x10, uint8_t(in.size()), uint8_t(in.size() >> 8), uint8_t(in.size() >> 16)};
+    for (size_t i = 0; i < in.size(); i += 8) {
+        o.push_back(0);
+        for (size_t k = i; k < in.size() && k < i + 8; k++) o.push_back(in[k]);
+    }
+    return o;
+}
+
+static void test_lz10() {
+    // "ABC" then a copy of 6 from 3 back: ABCABCABC
+    const Bytes in{0x10, 9, 0, 0, 0x10, 'A', 'B', 'C', 0x30, 0x02};
+    const Bytes out = mapobj::lz10_decode(in);
+    CHECK(std::string(out.begin(), out.end()) == "ABCABCABC");
+    CHECK(mapobj::lz10_decode(Bytes{0x11, 1, 0, 0, 0, 'x'}).empty());   // (not LZ10)
+    CHECK(mapobj::lz10_decode(Bytes{0x10, 9, 0, 0, 0x80, 0x30}).empty());  // (broken: a copy before any data)
+    const Bytes text{'h', 'e', 'l', 'l', 'o', ' ', 'm', 'a', 'p', 's'};
+    CHECK(mapobj::lz10_decode(lz10_literal(text)) == text);
+}
+
+static void test_map_files() {
+    const Bytes file = narc({Bytes{1, 2, 3}, bpam({{148, 3, 4}, {10, 5, 6}})});
+    std::vector<mapobj::Entry> e;
+    CHECK(mapobj::narc_count(file) == 2);
+    CHECK(mapobj::narc_member(file, 0).size() == 3 && mapobj::narc_member(file, 2).empty());
+    CHECK(mapobj::parse_map_file(file, e) && e.size() == 2);  // (stored as is)
+    CHECK(e.size() == 2 && e[0].type == 148 && e[0].tx == 3 && e[0].tz == 4 && e[1].type == 10 && e[1].tz == 6);
+    CHECK(mapobj::parse_map_file(lz10_literal(file), e) && e.size() == 2);  // (compressed)
+    CHECK(!mapobj::parse_map_file(narc({Bytes(64, 0)}), e) && e.empty());
+
+    std::string course;
+    int index = -1;
+    CHECK(mapobj::map_file_path("Map/isle_main/map03.bin", course, index) && course == "isle_main" && index == 3);
+    CHECK(!mapobj::map_file_path("Map/isle_main/zab.bin", course, index));
+    CHECK(!mapobj::map_file_path("Map/isle_main/sub/map00.bin", course, index));
+    CHECK(!mapobj::map_file_path("Npc/map00.bin", course, index));
+
+    const std::vector<std::string> paths{"Map/isle_main/map00.bin", "Map/isle_main/map01.bin", "Other/x.bin",
+                                         "Map/sea/map00.bin"};
+    const std::vector<Bytes> files{file, lz10_literal(narc({bpam({{31, 1, 1}})})), Bytes{1}, Bytes{0}};
+    const mapobj::Library lib = mapobj::build_library(paths, [&files](size_t i) { return std::span<const uint8_t>(files[i]); });
+    CHECK(lib.size() == 1 && lib.count("isle_main") && lib.at("isle_main").size() == 2);
+    CHECK(lib.at("isle_main")[1].index == 1 && lib.at("isle_main")[1].entries[0].type == 31);
+}
+
+// A made-up memory, word by word.
+struct Mem {
+    std::map<uint32_t, uint32_t> w;
+    void set32(uint32_t a, uint32_t v) { w[a] = v; }
+    void set8(uint32_t a, uint32_t v) {
+        uint32_t& x = w[a & ~3u];
+        x = (x & ~(0xFFu << (8 * (a & 3)))) | (v & 0xFF) << (8 * (a & 3));
+    }
+    void setf(uint32_t a, float v) { set32(a, uint32_t(int32_t(std::lround(v * 4096.0f)))); }
+    mapobj::Peek peek() const {
+        return [this](uint32_t a) { auto it = w.find(a & ~3u); return it == w.end() ? 0u : it->second; };
+    }
+};
+
+// A camera at (0, 0, 20) looking down -z, 45 degrees to each side (tan 1), 4:3.
+constexpr uint32_t kCam = 0x02100000;
+static void camera(Mem& m) {
+    m.set32(kCam + 4, 8192), m.set32(kCam + 8, 0x1555);
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) m.set32(kCam + 0x1C + 12 * i + 4 * j, i == j ? 4096 : 0);
+    m.setf(kCam + 0x260, 0), m.setf(kCam + 0x264, 0), m.setf(kCam + 0x268, 20);
+}
+
+// Link at the origin, facing +z, moving (state 0).
+static void link(Mem& m) {
+    m.set32(prompt::kLinkState, 0x02300000), m.set32(prompt::kLinkStates, 0x02300100);
+    m.set32(0x02300100, 0x02300000);
+    m.set32(prompt::kPlayerAngle, 0);
+}
+
+static void test_project() {
+    Mem m;
+    camera(m);
+    float x = 0, y = 0;
+    CHECK(prompt::project(m.peek(), kCam, 0, 0, 10, x, y) && std::fabs(x - 128) < 0.01f && std::fabs(y - 97.52f) < 0.05f);
+    CHECK(prompt::project(m.peek(), kCam, 5, 0, 10, x, y) && std::fabs(x - 176) < 0.01f);  // (right of the middle)
+    CHECK(prompt::project(m.peek(), kCam, 0, 5, 10, x, y) && y < 97.0f);                  // (higher up)
+    CHECK(!prompt::project(m.peek(), kCam, 0, 0, 30, x, y));                              // (behind it)
+    CHECK(!prompt::project(m.peek(), 0, 0, 0, 10, x, y));
+    m.set32(kCam + 8, 0x1C71);  // a wide aspect (16:9): the same middle and scale, the picture just wider
+    CHECK(prompt::project(m.peek(), kCam, 5, 0, 10, x, y) && std::fabs(x - 176) < 0.01f);
+}
+
+static void test_actor() {
+    Mem m;
+    camera(m), link(m);
+    const uint32_t am = 0x02200000, tab = 0x02200100, a = 0x02201000;
+    m.set32(prompt::kActorManager, am), m.set32(am, 1), m.set32(am + 0x10, tab), m.set32(tab, a);
+    m.set32(a + 4, 0x4E504341u);  // 'NPCA'
+    m.setf(a + 0x48, 0), m.setf(a + 0x4C, 0), m.setf(a + 0x50, 1.5f);
+    m.set32(a + 0x88, 1), m.set8(a + 0x118, 1), m.set8(a + 0x11A, 1), m.set32(a + 0x12C, 5);
+    const mapobj::Typer types;
+    prompt::Chooser ch;
+    prompt::Shown s = ch.frame(m.peek(), types, 0, 0, kCam);
+    CHECK(!s.on);  // (held two frames before it shows)
+    ch.frame(m.peek(), types, 0, 0, kCam);
+    s = ch.frame(m.peek(), types, 0, 0, kCam);
+    CHECK(s.on && s.verb == prompt::Verb::Speak && s.map_type == -1);
+    CHECK(std::string(prompt::verb_name(s.verb)) == "Speak");
+    // steering away (the stick pushed back): nothing in front
+    s = ch.frame(m.peek(), types, 0, -1, kCam);
+    CHECK(!s.on);
+    // an enemy: the target, but no prompt
+    m.set32(a + 0x12C, 2);
+    for (int i = 0; i < 4; i++) s = ch.frame(m.peek(), types, 0, 0, kCam);
+    CHECK(!s.on);
+    // out of reach
+    m.set32(a + 0x12C, 5), m.setf(a + 0x50, 4.0f);
+    for (int i = 0; i < 4; i++) s = ch.frame(m.peek(), types, 0, 0, kCam);
+    CHECK(!s.on);
+    // Link carries something: "Throw" above him
+    m.set32(prompt::kPlayerLink, 0x02400000 - 0x100), m.set32(0x02400000 - 0x100 + 0x3C, 7);
+    s = ch.frame(m.peek(), types, 0, 0, kCam);
+    CHECK(s.on && s.verb == prompt::Verb::Throw);
+    // with an item out (state 1): nothing
+    m.set32(prompt::kPlayerLink, 0);
+    m.set32(prompt::kLinkState, 0x02300004), m.set32(0x02300104, 0x02300004);
+    s = ch.frame(m.peek(), types, 0, 0, kCam);
+    CHECK(!s.on);
+}
+
+static void test_map_object() {
+    Mem m;
+    camera(m), link(m);
+    // the course: isle_main, grid (0, 0) -> map 1
+    const uint32_t mm = 0x02220000, c = 0x02221000;
+    m.set32(mapobj::kMapManager, mm), m.set32(mm, c);
+    const char name[] = "isle_main";
+    for (uint32_t i = 0; i < sizeof name; i++) m.set8(c + 0xC + i, uint32_t(name[i]));
+    m.set8(c + 0x1C, 0), m.set8(c + 0x1D, 0), m.set8(c + 0x20, 1);
+    // two objects on tile (3, 4) and one on (5, 6), as map 1 lists them; map 0 has another layout
+    const uint32_t mgr = 0x02210000, arr = 0x02210100, o1 = 0x02211000, o2 = 0x02212000, o3 = 0x02213000;
+    m.set32(mapobj::kObjManager, mgr), m.set32(mgr + 0xC, arr), m.set32(mgr + 0x10, 3);
+    m.set32(arr, o1), m.set32(arr + 4, o2), m.set32(arr + 8, o3);
+    for (uint32_t o : {o1, o2, o3}) m.set32(o, 0x02050000 + (o >> 12 & 0xF) * 0x10);  // (their classes)
+    m.set8(o1 + 0x14, 3), m.set8(o1 + 0x15, 4), m.set8(o2 + 0x14, 3), m.set8(o2 + 0x15, 4);
+    m.set8(o3 + 0x14, 5), m.set8(o3 + 0x15, 6);
+    mapobj::Library lib;
+    lib["isle_main"].push_back({0, {{2, 3, 4}, {2, 3, 4}, {2, 5, 6}}});
+    lib["isle_main"].push_back({1, {{prompt::kNumberSign, 3, 4}, {3, 3, 4}, {10, 5, 6}}});
+    mapobj::Typer types(&lib);
+    types.frame(m.peek());
+    CHECK(types.course() == "isle_main");
+    CHECK(types.type(o1, m.peek()) == prompt::kNumberSign && types.type(o2, m.peek()) == 3);
+    CHECK(types.type(o3, m.peek()) == 10);
+    CHECK(types.type(0x02219000, m.peek()) == -1);
+    // the number sign in front of Link: "Read"
+    m.setf(o1 + 0x18, 0.2f), m.setf(o1 + 0x1C, 0), m.setf(o1 + 0x20, 1.2f);
+    m.setf(o2 + 0x18, 0), m.setf(o2 + 0x1C, 0), m.setf(o2 + 0x20, -3);  // (behind)
+    m.setf(o3 + 0x18, 9), m.setf(o3 + 0x1C, 0), m.setf(o3 + 0x20, 9);   // (far)
+    prompt::Chooser ch;
+    prompt::Shown s;
+    for (int i = 0; i < 3; i++) s = ch.frame(m.peek(), types, 0, 0, kCam);
+    CHECK(s.on && s.verb == prompt::Verb::Read && s.map_type == prompt::kNumberSign);
+    // a chest near: "Open" (the chest is nearer and straight ahead)
+    m.setf(o3 + 0x18, 0), m.setf(o3 + 0x1C, 0), m.setf(o3 + 0x20, 0.6f);
+    for (int i = 0; i < 3; i++) s = ch.frame(m.peek(), types, 0, 0, kCam);
+    CHECK(s.on && s.verb == prompt::Verb::Open && s.map_type == 10);
+    // an object freed (another class there now): not known
+    m.set32(o3, 0x02059999);
+    CHECK(types.type(o3, m.peek()) == -1);
+    // the verbs of the map file's types
+    CHECK(prompt::map_verb(31, 0) == prompt::Verb::Read && prompt::map_verb(14, 0) == prompt::Verb::Lift);
+    CHECK(prompt::map_verb(1, 0) == prompt::Verb::None);  // (grass is cut)
+    CHECK(prompt::map_verb(6, 1) == prompt::Verb::Blow && prompt::map_verb(6, 0) == prompt::Verb::None);
+    CHECK(prompt::map_verb(18, 0) == prompt::Verb::Blow && prompt::map_verb(18, 2) == prompt::Verb::None);
+}
+
+int main() {
+    test_lz10();
+    test_map_files();
+    test_project();
+    test_actor();
+    test_map_object();
+    if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
+    else std::printf("prompt: all tests passed\n");
+    return failures ? 1 : 0;
+}

@@ -76,6 +76,10 @@ public:
     ntr::VehicleHud hud() const;
     bool going() const { return going_; }  // as last known (read back, else as last asked)
     int wanted() const { return want_; }   // -1 none, 0 stop, 1 go: asked for, not shown yet
+    // The "Invert sea camera" setting: the stick (or the mouse) turns the view the other way.
+    void set_invert_view(bool on) { invert_view_ = on; }
+    // The cannon fired this frame (step): the controller's rumble pulse.
+    bool fired() const { return fired_; }
 
 private:
     void start(ntr::TouchSeq& seq);
@@ -86,6 +90,8 @@ private:
     int settle_ = 0;      // frames until the lever is read again
     int fire_wait_ = 0;   // frames until the cannon takes another shot
     bool looking_ = false;
+    bool invert_view_ = false;
+    bool fired_ = false;
 };
 
 }  // namespace ph::boat
