@@ -967,6 +967,7 @@ public:
         if (dialogue != last_dialogue_ && st::pad_debug())
             std::fprintf(stderr, "pad: dialogue %s (frame %llu)\n", dialogue ? "on" : "off", (unsigned long long)f);
         last_dialogue_ = dialogue;
+        st::prompt::camera().tick();  // (a frame went by: the camera the action prompt and Phantom Zelda place with)
         // Phantom Zelda (st_zelda.hpp): the Zelda key, her icons, her path. While she has the stick (Free move), or
         // the stick draws her path, Link's stick and A are at rest; a controller's D-pad Up is the key while she is
         // there, not Link's Up.
@@ -987,7 +988,7 @@ public:
                 uint32_t oseq = 0;
                 st::touch_objs(1, objs, oseq);
                 zi.icons = st::zelda::find_icons(objs);
-                if (!st::zelda::read_camera(mem, zi.cam)) st::zelda_camera(zi.cam);
+                zi.cam.ok = st::prompt::camera().get(peek, zi.cam.m);  // (the action prompt's camera: st_prompt.hpp)
             }
             // (the way the player steers: the analog stick, else the D-pad)
             float sx = live && s_.stick_on.load() ? float(s_.stick_x.load()) / 1000.0f : 0.0f;
@@ -1079,7 +1080,6 @@ public:
         }
         // The action prompt (st_prompt.hpp): with the setting on, where Link is the player's - not in a conversation,
         // a cutscene, on the train, aiming an item, or with a selector up - the label above what he would act on.
-        st::prompt::camera().tick();
         {
             st::prompt::Shown shown;
             if (s_.action_prompt.load() && link_free && !cutscene && !train && !dialogue && !talking && !aiming &&

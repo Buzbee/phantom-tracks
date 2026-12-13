@@ -24,8 +24,8 @@
 // zelda_path_ok, zelda_path, zelda_npts, zelda_point, zelda_stick, hle_st_zelda_step, hle_st_zelda_pathdraw,
 // hle_st_zelda_pathmark, zelda_tap_view, zelda_kind, zelda_line_targets, zelda_line_to, zelda_pen_seen, zelda_drawn,
 // zelda_riding, zelda_hop_off and zelda_frame. Not ported: the "Ride" target of the action prompt (zelda_ride), and
-// the camera chain (st_cam_chain: its base address is not certain on any release). The camera here is NitroSystem's
-// (NNS_G3dGlb), noted while Link's touch movement runs (st_pad.cpp).
+// the camera chain (st_cam_chain: its base address is not certain on any release). The camera is the action prompt's
+// (st_prompt.hpp: NitroSystem's NNS_G3dGlb, else the copy Link's control saw).
 //
 // Addresses: the land player record data_027e0478 (+0x328 her actor: its position +0, its facing +0x24), data_027e0ce0
 // (+0x3C a cutscene's records; +0x40 -> +0x32C Link's actor), gpActorManager 0x027E0CE4, gpMapObjManager 0x027E0CE8 and
@@ -42,6 +42,7 @@
 #include <vector>
 
 #include "obj_rect.hpp"
+#include "st_prompt.hpp"
 #include "touch_seq.hpp"
 
 namespace st::zelda {
@@ -50,7 +51,7 @@ constexpr uint32_t kLand = 0x027E0478;       // data_027e0478: the land player r
 constexpr uint32_t kPlayers = 0x027E0CE0;    // data_027e0ce0 (+0x3C a cutscene's records, +0x40 -> +0x32C Link)
 constexpr uint32_t kActors = 0x027E0CE4;     // gpActorManager
 constexpr uint32_t kMapObjs = 0x027E0CE8;    // gpMapObjManager
-constexpr uint32_t kG3dGlb = 0x027E0208;     // NNS_G3dGlb: +0x08 the projection, +0x4C the camera
+constexpr uint32_t kG3dGlb = prompt::kG3dGlb;  // NNS_G3dGlb: +0x08 the projection, +0x4C the camera
 
 // The controls are the USA release's (the offsets above were measured there).
 bool usable(const std::string& game_code, int revision);
@@ -89,9 +90,10 @@ struct Target {
 constexpr int kMaxTargets = 32;
 int line_targets(const Mem& m, uint32_t kind, Target* out, const char** verb);
 
-// The camera (NNS_G3dGlb's, 4x3 and 4x4 as floats); false when it is the identity (a screen-space pass left it).
+// The camera: the action prompt's (st_prompt.hpp: NNS_G3dGlb's, else the copy Link's control saw), and whether there
+// is one (none: the identity a screen-space pass left, and no copy).
 struct Camera {
-    float c[12] = {}, p[16] = {};
+    prompt::Matrices m;
     bool ok = false;
 };
 bool read_camera(const Mem& m, Camera& cam);

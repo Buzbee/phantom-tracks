@@ -149,6 +149,7 @@ target_include_directories(test_st_prompt PRIVATE ${NTR_GAME_DIR}/frontend/src $
 add_test(NAME st_prompt COMMAND test_st_prompt)
 
 # Phantom Zelda's controls (frontend/src/st_zelda.cpp): her path record, the walk step's hooks, the icons, the controls.
-add_executable(test_st_zelda test_st_zelda.cpp ${NTR_GAME_DIR}/frontend/src/st_zelda.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
+add_executable(test_st_zelda test_st_zelda.cpp ${NTR_GAME_DIR}/frontend/src/st_zelda.cpp ${NTR_GAME_DIR}/frontend/src/st_prompt.cpp
+               ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
 target_include_directories(test_st_zelda PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME st_zelda COMMAND test_st_zelda)

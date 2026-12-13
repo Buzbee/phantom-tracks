@@ -126,29 +126,17 @@ int line_targets(const Mem& m, uint32_t k, Target* out, const char** verb) {
 }
 
 bool read_camera(const Mem& m, Camera& cam) {
-    for (uint32_t i = 0; i < 12; i++) cam.c[i] = q12(m.r32(kG3dGlb + 0x4C + 4 * i));
-    for (uint32_t i = 0; i < 16; i++) cam.p[i] = q12(m.r32(kG3dGlb + 0x08 + 4 * i));
-    const bool identity = std::fabs(cam.c[0] - 1) < 0.01f && std::fabs(cam.c[4] - 1) < 0.01f &&
-                          std::fabs(cam.c[8] - 1) < 0.01f &&
-                          std::fabs(cam.c[9]) + std::fabs(cam.c[10]) + std::fabs(cam.c[11]) < 0.01f;
-    cam.ok = !identity;
+    cam.ok = prompt::read_glb([&m](uint32_t a) { return m.r32(a); }, cam.m);
     return cam.ok;
 }
 
 bool project(const Camera& cam, float x, float y, float z, float& sx, float& sy) {
-    if (!cam.ok) return false;
-    float v[3], cl[4];
-    for (int j = 0; j < 3; j++) v[j] = x * cam.c[j] + y * cam.c[3 + j] + z * cam.c[6 + j] + cam.c[9 + j];
-    for (int j = 0; j < 4; j++) cl[j] = v[0] * cam.p[j] + v[1] * cam.p[4 + j] + v[2] * cam.p[8 + j] + cam.p[12 + j];
-    if (cl[3] < 0.01f) return false;
-    sx = (cl[0] / cl[3] + 1.0f) * 128.0f;
-    sy = (1.0f - cl[1] / cl[3]) * 96.0f;
-    return sx > -512 && sx < 768 && sy > -512 && sy < 704;
+    return cam.ok && prompt::project(cam.m, x, y, z, sx, sy);
 }
 
 void stick_dir(const Camera& cam, float sx, float sy, float& dx, float& dz) {
     float c0 = 1, c1 = 0, c6 = 0, c7 = 0;
-    if (cam.ok) c0 = cam.c[0], c1 = cam.c[1], c6 = cam.c[6], c7 = cam.c[7];
+    if (cam.ok) c0 = cam.m.c[0], c1 = cam.m.c[1], c6 = cam.m.c[6], c7 = cam.m.c[7];
     const float det = c0 * c7 - c6 * c1, vx = sx, vy = -sy;
     float x, z;
     if (std::fabs(det) < 1e-4f) x = sx, z = sy;
