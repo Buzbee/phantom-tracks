@@ -23,23 +23,50 @@ enum class SingleScene {
     Panels,    // no game being played (title, file select) or menus: both screens side by side, the touch screen right
     Stitched,  // 3D on both screens (one tall view the game splits between them): the two joined, top above bottom
     Story,     // a picture story (Phantom Hourglass's opening): the picture, its narration under it (see compute_single_views)
+    Title,     // the title, its logo on the top screen: that screen alone over the whole window, the prompt lettered under
+               // the logo; a tap anywhere is a tap on the (unseen) touch screen
+    TitleJoined,  // the title over both screens (Spirit Tracks: the logo in the 3D): stitched, the prompt lettered
+    Peek,      // the field's map looked at (the Map key hint): the top screen alone, as the Top layout; no touch screen
+    Board,     // a two-screen menu in play (the Collection...): one board the size of the window from both screens'
+               // backdrops, the top screen's content on its left half, the touch screen's on its right (drawn by the
+               // frontend from layer renders: views.top / .bottom are the two panels)
+    FileSelect,  // the file select: one board (the touch screen's), the file list at reading size, the logo beside it
+    Shop,      // a shop's counter (Phantom Hourglass): a monitor - the shopkeeper and what is said on the left, the wares
+               // listed on the right (drawn by the frontend; no screen shown whole, presses go to what is drawn)
 };
 
 // What the frame is. `playing`: 1 the game is in play (not the title or file select), 0 not, -1 not known (a
 // release whose game-mode address is not known: the screens decide alone).
 struct SingleFrame {
     bool train = false;     // Spirit Tracks' train (its touch controls on the right edge: the minimap goes left)
+    int title = 0;          // the title is up: 1 its logo on the top screen, 2 over both screens (the frontend's test)
     bool story = false;     // the game shows a picture story (the frontend's story test)
     bool dual_3d = false;   // engine A alternates between the screens (3D on both)
     int playing = -1;
     int wide_layer = 1;     // the screen engine A (the 3D) is on: 0 top, 1 touch
+    bool peek = false;      // the player asked to look at the map (Field only)
+    bool board = false;     // a two-screen menu was seen (the frontend's test, from layer renders)
+    bool file_select = false;  // the file select's board was seen (the same)
+    bool shop = false;      // a shop's counter is up (the frontend's game state)
 };
 
+inline SingleScene single_scene_of(const SingleFrame& f);
+
 inline SingleScene single_scene(const SingleFrame& f) {
+    const SingleScene s = single_scene_of(f);
+    return s == SingleScene::Field && f.peek ? SingleScene::Peek : s;
+}
+
+inline SingleScene single_scene_of(const SingleFrame& f) {
+    if (f.title == 1) return SingleScene::Title;
+    if (f.title == 2) return SingleScene::TitleJoined;
+    if (f.file_select) return SingleScene::FileSelect;
+    if (f.shop) return SingleScene::Shop;
     if (f.dual_3d) return SingleScene::Stitched;
     if (f.story) return SingleScene::Story;
     if (f.train) return SingleScene::Field;
     if (f.playing == 0) return SingleScene::Panels;
+    if (f.board && f.playing == 1) return SingleScene::Board;
     if (f.wide_layer == 1) return SingleScene::Field;
     // (3D on the top screen while playing: the touch screen holds a map. Not known to be playing: the title's 3D
     // is on top too, so it is shown as panels.)
@@ -53,6 +80,12 @@ inline const char* single_scene_name(SingleScene s) {
         case SingleScene::Panels: return "panels";
         case SingleScene::Stitched: return "stitched";
         case SingleScene::Story: return "story";
+        case SingleScene::Title: return "title";
+        case SingleScene::TitleJoined: return "title (joined)";
+        case SingleScene::Peek: return "map peek";
+        case SingleScene::Board: return "menu board";
+        case SingleScene::FileSelect: return "file select";
+        case SingleScene::Shop: return "shop";
     }
     return "?";
 }
@@ -71,6 +104,13 @@ struct SingleViews {
     Rect mini;            // Field: the minimap's place (the top screen's map), when mini_shown
     bool mini_shown = false;
     bool framed = false;  // the panes are framed (Map, Panels): the presenter draws a border round each
+    bool touch_unseen = false;  // views.bottom is where touches go but is not drawn (Title: under the top screen)
+    bool title_words = false;   // the title's prompt and copyright are lettered (Title, TitleJoined), at `words_y`
+    float words_y = 0, copyright_y = 0;  // (window pixels: the prompt's top, the copyright line's)
+    bool custom = false;  // the frontend draws the screens' pictures itself (Board, FileSelect), at views.top / .bottom
+    float board_scale = 0;          // Board: window pixels per DS pixel
+    int board_w = 0, board_h = 0;   // ...and the board's size in DS pixels (at most 768 x 400)
+    bool side = false;              // FileSelect: the logo beside the list (a wide window), else above it
 };
 
 // `wide_extra`: the widescreen's extra DS pixels each side (0: 4:3), `wide_layer` as in Frame (2: both wide).
@@ -93,19 +133,87 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
         case SingleScene::Field: {
             s.views = compute_views(win_w, win_h, Layout::Bottom, false, wide_extra, wide_layer);
             s.picture = s.views.bottom;
-            if (map_allowed && s.picture.h > 0) {
+            if (s.picture.h > 0) {  // (its place even when it is not shown: the key hints go beside it)
                 const Rect& p = s.picture;
                 const float h = p.h * kSingleMapHeight, w = h * kSingleMapAspect, m = p.h * 0.025f;
                 s.mini = {map_left ? p.x + m : p.x + p.w - w - m, p.y + p.h * (at_sea ? 0.035f : 0.185f), w, h};
-                s.mini_shown = true;
+                s.mini_shown = map_allowed;
             }
             break;
         }
+        case SingleScene::Board: {
+            // His layout: the board 544 x 224 DS pixels at least, scaled to the window; the panels at the middle of each
+            // half.
+            const float sc = std::min(win_w / 544.0f, win_h / 224.0f);
+            if (sc <= 0) break;
+            const int W = std::min(768, int(win_w / sc + 0.999f)), H = std::min(400, int(win_h / sc + 0.999f));
+            const float y0 = (float(H) - 192.0f) * 0.5f, xl = float(W) * 0.25f - 128.0f, xr = float(W) * 0.75f - 128.0f;
+            s.board_scale = sc, s.board_w = W, s.board_h = H;
+            s.views.top_shown = s.views.bottom_shown = true;
+            s.views.top = {xl * sc, y0 * sc, 256.0f * sc, 192.0f * sc};
+            s.views.bottom = {xr * sc, y0 * sc, 256.0f * sc, 192.0f * sc};
+            s.picture = {0, 0, win_w, win_h};
+            s.custom = true;
+            break;
+        }
+        case SingleScene::FileSelect: {
+            // The file list at reading size: right of the middle in a wide window (the logo on its left), else at the
+            // bottom (the logo above it).
+            const float m = win_h * 0.04f;
+            s.side = win_w >= win_h * 1.6f;
+            const float ts = (s.side ? win_h * 0.80f : win_h * 0.66f) / 192.0f;
+            const float tw = 256.0f * ts, th = 192.0f * ts;
+            s.views.bottom = {s.side ? win_w - m - tw : (win_w - tw) * 0.5f, s.side ? (win_h - th) * 0.5f : win_h - m - th,
+                              tw, th};
+            s.views.bottom_shown = true;
+            // (where the logo goes: the rest, less a margin)
+            s.views.top = s.side ? Rect{m, m, s.views.bottom.x - 2 * m, win_h - 2 * m}
+                                 : Rect{m, m, win_w - 2 * m, s.views.bottom.y - 2 * m};
+            s.views.top_shown = false;
+            s.picture = {0, 0, win_w, win_h};
+            s.custom = true;
+            break;
+        }
+        case SingleScene::Shop:  // (nothing shown whole: MovedPieces take the presses)
+            s.picture = {0, 0, win_w, win_h};
+            s.custom = true;
+            break;
+        case SingleScene::Peek:
+            s.views = compute_views(win_w, win_h, Layout::Top, false, wide_extra, wide_layer);
+            s.picture = s.views.top;
+            break;
         case SingleScene::Stitched:
+        case SingleScene::TitleJoined:
             s.views = compute_views(win_w, win_h, Layout::Both, false, wide_extra, 2);
             s.picture = {s.views.top.x, s.views.top.y, std::max(s.views.top.w, s.views.bottom.w),
                          s.views.top.h + s.views.bottom.h};
+            if (scene == SingleScene::TitleJoined) {  // (over the lower screen, where the DS's own words were)
+                s.title_words = true;
+                s.words_y = s.picture.y + s.picture.h * 0.80f;
+                s.copyright_y = s.picture.y + s.picture.h * 0.93f;
+            }
             break;
+        case SingleScene::Title: {
+            // The top screen (the logo over its sky; with two-screen 3D its wide picture) covering the window, as
+            // LinkFarore's title view does; the touch screen, unseen, covering it the same way, for taps. The prompt
+            // under the logo, the copyright line at the bottom (his draw_title_words: 0.735 and 0.885 of the height).
+            // (Covering when the shapes are near: a wide picture in a 16:9 window. A 4:3 picture in a wide window would
+            // lose a quarter of its height, the logo with it: it is fitted to the height instead.)
+            const float w = 256.0f + 2.0f * float(wide_extra);
+            const float shape = win_h > 0 ? (win_w / win_h) / (w / 192.0f) : 1.0f;
+            const float sc = shape > 1.0f / 1.2f && shape < 1.2f ? std::max(win_w / w, win_h / 192.0f)
+                                                               : std::min(win_w / w, win_h / 192.0f);
+            Views& v = s.views;
+            v.top_shown = v.bottom_shown = true;
+            v.top = {(win_w - w * sc) / 2, (win_h - 192.0f * sc) / 2, w * sc, 192.0f * sc};
+            v.bottom = v.top;
+            s.picture = {0, 0, win_w, win_h};
+            s.touch_unseen = true;
+            s.title_words = true;
+            s.words_y = win_h * 0.735f;
+            s.copyright_y = win_h * 0.885f;
+            break;
+        }
         case SingleScene::Map: {
             // The map at full height on the left (at least a quarter of the width left for the column); the 3D framed
             // in the column to its right, centred.
@@ -139,5 +247,95 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
     }
     return s;
 }
+
+// The message box over the field (his single.c): `w` x `h` DS pixels (its mirrored rows included), at the top of the
+// picture, a little under reading size (0.8 of the picture's DS scale), at most 62% of its width, centred.
+inline Rect place_message_box(const Rect& picture, int w, int h) {
+    if (w <= 0 || h <= 0 || picture.h <= 0) return {};
+    float s = picture.h / 192.0f * 0.8f;
+    if (float(w) * s > picture.w * 0.62f) s = picture.w * 0.62f / float(w);
+    return {picture.x + (picture.w - float(w) * s) / 2, picture.y + picture.h * 0.10f, float(w) * s, float(h) * s};
+}
+
+// The key hints beside the field's minimap (his single.c, draw_field_hud): "Map" and "Hide" ("Show" when it is off),
+// stacked, `h` high, right-aligned just left of the minimap's top-left corner; with the minimap on the left (the train)
+// left-aligned to its right. Off, they go into the picture's corner instead. Widths `w_map`, `w_hide`.
+struct MiniHintRects {
+    Rect map, hide;
+};
+inline MiniHintRects place_mini_hints(const SingleViews& s, bool mini_on, float w_map, float w_hide, float h) {
+    MiniHintRects r;
+    const Rect& m = s.mini;
+    const Rect& p = s.picture;
+    if (m.w <= 0 || p.h <= 0) return r;
+    const float gap = h * 0.22f, wmax = std::max(w_map, w_hide), corner = p.h * 0.025f;
+    const bool left = m.x + m.w / 2 < p.x + p.w / 2;
+    float x;  // (the column's left edge, wmax wide)
+    if (left) x = mini_on ? m.x + m.w + gap : p.x + corner;
+    else x = mini_on ? m.x - gap - wmax : p.x + p.w - corner - wmax;
+    const float a = left ? x : x + wmax - w_map, b = left ? x : x + wmax - w_hide;
+    r.map = {a, m.y, w_map, h};
+    r.hide = {b, m.y + h + gap, w_hide, h};
+    return r;
+}
+
+// The key hints a click or a tap can press (his single_click's hit list): drawn by the game thread, read by the
+// window's thread before a press goes to the touch screen.
+enum class HintAction { None, Map, Hide };
+struct HintHits {
+    static constexpr int kMax = 8;
+    Rect rect[kMax];
+    HintAction action[kMax] = {};
+    int count = 0;
+    void clear() { count = 0; }
+    void add(const Rect& r, HintAction a) {
+        if (count < kMax && r.w > 0 && r.h > 0) rect[count] = r, action[count] = a, count++;
+    }
+    HintAction at(float x, float y) const {
+        for (int i = count - 1; i >= 0; i--)
+            if (rect[i].contains(x, y)) return action[i];
+        return HintAction::None;
+    }
+};
+
+// Pieces of the touch screen drawn somewhere else (the menu board's corner buttons): a press on one is a press on its
+// place on the touch screen (his g_moved, single_click).
+struct MovedPieces {
+    static constexpr int kMax = 12;
+    struct Piece {
+        int x0, y0, x1, y1;  // on the touch screen (DS pixels)
+        Rect where;          // in the window
+    };
+    Piece piece[kMax] = {};
+    int count = 0;
+    void clear() { count = 0; }
+    void add(int x0, int y0, int x1, int y1, const Rect& where) {
+        if (count < kMax && x1 > x0 && y1 > y0 && where.w > 0 && where.h > 0) piece[count++] = {x0, y0, x1, y1, where};
+    }
+    bool to_ds(float x, float y, int& tx, int& ty) const {
+        for (int i = 0; i < count; i++) {
+            const Piece& p = piece[i];
+            if (!p.where.contains(x, y)) continue;
+            tx = std::clamp(p.x0 + int((x - p.where.x) / p.where.w * float(p.x1 - p.x0)), p.x0, p.x1 - 1);
+            ty = std::clamp(p.y0 + int((y - p.where.y) / p.where.h * float(p.y1 - p.y0)), p.y0, p.y1 - 1);
+            return true;
+        }
+        return false;
+    }
+};
+
+// The shop monitor's frame (his ledger_geo): designed at 1280 x 720 units, scaled to fit the window and centred.
+struct ShopGeo {
+    float u = 0, ox = 0, oy = 0;
+    Rect at(float x, float y, float w, float h) const { return {ox + x * u, oy + y * u, w * u, h * u}; }
+};
+inline ShopGeo shop_geo(float win_w, float win_h) {
+    ShopGeo g;
+    g.u = std::max(0.0f, std::min(win_h / 720.0f, win_w / 1280.0f));
+    g.ox = (win_w - 1280.0f * g.u) * 0.5f, g.oy = (win_h - 720.0f * g.u) * 0.5f;
+    return g;
+}
+// The wares' rows: from 132 to 592 units, at most 92 each.
+inline float shop_row_height(int wares) { return wares > 0 ? std::min(92.0f, (592.0f - 132.0f) / float(wares)) : 80.0f; }
 
 }  // namespace ntr

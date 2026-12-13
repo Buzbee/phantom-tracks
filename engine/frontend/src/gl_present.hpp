@@ -41,6 +41,18 @@ public:
     // the wide picture when that is shown whole).
     void screen(const ntr::Frame& frame, int layer, const Rect& where, bool smooth, bool wide = false, bool held = false,
                 float v0 = 0.0f, float v1 = 1.0f, float c0 = 0.0f, float c1 = 1.0f);
+    // A layer job's picture (frame.layer[index], Runtime::set_layer_jobs) over what is drawn, its alpha kept, times
+    // `alpha`. `wide`: the whole of a wide picture (engine A's in widescreen), else its DS 256 pixels. u0..u1, v0..v1:
+    // the part shown, of that (0..1). False (nothing drawn) when the frame has no such picture (the software renderer,
+    // or not drawn yet).
+    bool layer(const ntr::Frame& frame, int index, const Rect& where, bool smooth, bool wide = false, float u0 = 0.0f,
+               float v0 = 0.0f, float u1 = 1.0f, float v1 = 1.0f, float alpha = 1.0f);
+    // A picture made on the CPU (0xAARRGGBB rows, `w` x `h`), its alpha kept, uploaded to texture `slot` (0..5: one per
+    // picture drawn in a frame) and drawn at `where` (u0..v1: the part shown). The Single layout's boards. `argb` null:
+    // the slot's picture as last uploaded (the same size), not uploaded again.
+    void image(int slot, const uint32_t* argb, int w, int h, const Rect& where, bool smooth, float alpha = 1.0f,
+               float u0 = 0.0f, float v0 = 0.0f, float u1 = 1.0f, float v1 = 1.0f);
+    static constexpr int kImageSlots = 6;
     // Widescreen, the GPU renderer: keeps a copy of this frame's wide screen (layer frame.wide_layer, engine A's
     // picture), for screen(..., held) on later frames. Call before begin().
     void hold_wide(const ntr::Frame& frame);
@@ -51,6 +63,14 @@ public:
     // The top screen hidden: its HD dialogue drawn as subtitles over the bottom screen.
     void draw_top_subtitles_on_bottom(const Rect& where, int wide_extra, float ui);
     void fill(const Rect& where, uint32_t argb);
+    // Lettering (the Single layout's title prompt, key hints, shop lists): the HD font with its capitals `cap`
+    // pixels high, the top of the capitals at `y`; filled `fill` (the upper half `fill_top`, two-tone as
+    // LinkFarore's title lettering), outlined `outline_px` thick in `outline` (0: none), times `alpha`. UTF-8.
+    // Returns the width (with `draw` false, only that). Nothing without an HD font.
+    float label(float x, float y, float cap, const std::string& utf8, uint32_t fill, uint32_t fill_top = 0,
+                uint32_t outline = 0, float outline_px = 0.0f, float alpha = 1.0f, bool draw = true);
+    // A filled box with rounded corners (`radius` pixels; the key hints' pills).
+    void round_box(const Rect& where, float radius, uint32_t argb);
     // 8x8 characters at `size` pixels each; returns the width drawn.
     float text(float x, float y, float size, const std::string& s, uint32_t argb);
     void end();
@@ -74,6 +94,11 @@ private:
     void quad(const Rect& r, float u0, float v0, float u1, float v1);
     void reset_hd_atlas(float px_height);
     const HdAtlasGlyph* get_hd_glyph(uint16_t codepoint);
+    struct LabelGlyph {
+        HdAtlasGlyph g;
+        float advance = 0;  // at the atlas's size
+    };
+    const LabelGlyph* get_label_glyph(uint32_t codepoint);
 
     SDL_Window* window_ = nullptr;
     SDL_GLContext context_ = nullptr;
@@ -88,6 +113,15 @@ private:
     float hd_atlas_px_ = 0.0f;
     int hd_pen_x_ = 1, hd_pen_y_ = 1, hd_row_h_ = 0;
     std::unordered_map<uint16_t, HdAtlasGlyph> hd_glyphs_;
+    // label(): its own atlas, capitals kLabelPx high, drawn scaled
+    static constexpr int kLabelAtlas = 1024;
+    static constexpr float kLabelPx = 56.0f;
+    unsigned label_tex_ = 0;
+    unsigned image_tex_[kImageSlots] = {};
+    int image_w_[kImageSlots] = {}, image_h_[kImageSlots] = {};
+    int label_pen_x_ = 1, label_pen_y_ = 1, label_row_h_ = 0;
+    float label_scale_ = 0;  // font units to atlas pixels
+    std::unordered_map<uint32_t, LabelGlyph> label_glyphs_;
     std::vector<HdGlyph> hd_scratch_;
     mutable unsigned checked_frame_texture_ = 0;
     mutable bool checked_frame_texture_valid_ = true;
