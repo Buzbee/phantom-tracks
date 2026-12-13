@@ -37,6 +37,13 @@ final class StickArea {
         right = r;
     }
 
+    /** The same area from the window's other side (the controls' sides were swapped). */
+    void mirror() {
+        final float l = left;
+        left = 1f - right;
+        right = 1f - l;
+    }
+
     void reset() { chosen = false; }
 
     float left() { return left; }

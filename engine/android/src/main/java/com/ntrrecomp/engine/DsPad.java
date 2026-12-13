@@ -47,6 +47,7 @@ public final class DsPad extends View {
     private static final int LEFT = -1, RIGHT = 1;
     private static final int TOOL_MENU = 1, TOOL_MIC = 2, TOOL_LID = 3, TOOL_TOP = 4, TOOL_ROTATE = 5,
             TOOL_MIC_SAMPLE = 6, TOOL_MAP = 7, TOOL_ZELDA = 8;
+    private static final float FACE_X = 0.24f;  // the middle of A B X Y, from their side's edge
     private static final float HIT_GROW = 1.25f;  // a thumb lands off-centre: the hit area is a bit larger than the drawing
 
     /** One control. Groups switch on and off together (the menu's list). */
@@ -164,7 +165,7 @@ public final class DsPad extends View {
         text.setTextAlign(Paint.Align.CENTER);
         text.setFakeBoldText(true);
         edge.setStyle(Paint.Style.STROKE);
-        setHapticFeedbackEnabled(true);
+        setHapticFeedbackEnabled(prefs.getBoolean("touch_vibrate", true));
         for (int i = 0; i < toolRects.length; i++) toolRects[i] = new RectF();
         stickMode = prefs.getBoolean("stick", false);
         autoDuet = prefs.getBoolean("auto_duet", false);
@@ -179,6 +180,65 @@ public final class DsPad extends View {
         releaseAll();
         stickFloat = on;
         prefs.edit().putBoolean("stick_float", on).apply();
+        invalidate();
+    }
+
+    // How the joystick feels (the menu's rows under Move with), each a step kept by number; step 1 is the default.
+    static final String[] STICK_SIZES = {"Small", "Normal", "Large", "Largest"}, STICK_PUSHES = {"Short", "Normal", "Long"},
+            STICK_DEADS = {"Small", "Normal", "Large"}, STICK_RUNS = {"Later", "Normal", "Sooner", "Always"};
+    private static final float[] STICK_SIZE = {0.75f, 1f, 1.2f, 1.4f}, STICK_PUSH = {0.6f, 1f, 1.5f},
+            STICK_DEAD = {0.1f, TouchStick.GAME_DEAD, 0.4f}, STICK_RUN = {2f, 1f, 0.5f, 0f};
+
+    int stickStep(String pref) {
+        final int last = (pref.equals("stick_size") || pref.equals("stick_run") ? 4 : 3) - 1;
+        return Math.max(0, Math.min(last, prefs.getInt(pref, 1)));
+    }
+
+    void setStickStep(String pref, int step) {
+        releaseAll();
+        prefs.edit().putInt(pref, step).apply();
+        invalidate();
+    }
+
+    boolean stickFollow() { return prefs.getBoolean("stick_follow", true); }
+
+    void setStickFollow(boolean on) {
+        releaseAll();
+        prefs.edit().putBoolean("stick_follow", on).apply();
+    }
+
+    /** The floating joystick is drawn only while a thumb is on it. */
+    boolean stickHide() { return prefs.getBoolean("stick_hide", false); }
+
+    void setStickHide(boolean on) {
+        prefs.edit().putBoolean("stick_hide", on).apply();
+        invalidate();
+    }
+
+    /** The short buzz when a control is touched. */
+    boolean vibrate() { return isHapticFeedbackEnabled(); }
+
+    void setVibrate(boolean on) {
+        prefs.edit().putBoolean("touch_vibrate", on).apply();
+        setHapticFeedbackEnabled(on);
+    }
+
+    /** Left-handed: the D-pad or joystick on the right, A B X Y on the left. A control moved in the editor stays. */
+    boolean swapSides() { return prefs.getBoolean("touch_swap", false); }
+
+    void setSwapSides(boolean on) {
+        if (on == swapSides()) return;
+        releaseAll();
+        final SharedPreferences.Editor ed = prefs.edit().putBoolean("touch_swap", on);
+        for (String o : new String[] {"land", "port"}) {  // (an area the player set goes along)
+            final StickArea a = new StickArea();
+            a.load(prefs.getString("stick_area_" + o, null));
+            if (a.text() == null) continue;
+            a.mirror();
+            ed.putString("stick_area_" + o, a.text());
+        }
+        ed.apply();
+        loadLayout();
         invalidate();
     }
 
@@ -384,7 +444,10 @@ public final class DsPad extends View {
 
     private float unit() { return Math.min(areaHeight(), areaWidth() / reach()); }
 
-    private float radius(Control c) { return c.r * unit() * scaleOf(c) * (c.moved ? c.mScale : 1f); }
+    private float radius(Control c) {
+        final float own = c.kind == KIND_DPAD && stickMode ? STICK_SIZE[stickStep("stick_size")] : 1f;
+        return c.r * unit() * scaleOf(c) * (c.moved ? c.mScale : 1f) * own;
+    }
 
     private float cx(Control c) {
         if (c.kind == KIND_MAP) return mapRect(c).centerX();
@@ -392,8 +455,10 @@ public final class DsPad extends View {
             final float off = c.mx * getHeight();
             return c.mSide == LEFT ? off : getWidth() - off;
         }
-        final float off = c.x * unit() * scaleOf(c);
-        return c.side == LEFT ? off : getWidth() - off;
+        final boolean swapped = (c.kind == KIND_DPAD || "face".equals(c.group)) && swapSides();
+        // (A B X Y keep their own places among themselves: A still right, Y still left)
+        final float x = swapped && c.kind != KIND_DPAD ? 2 * FACE_X - c.x : c.x, off = x * unit() * scaleOf(c);
+        return (c.side == LEFT) != swapped ? off : getWidth() - off;
     }
 
     private float cy(Control c) {
@@ -898,6 +963,7 @@ public final class DsPad extends View {
     // The stick: its round base, and the knob where the thumb holds it.
     private void drawStick(Canvas canvas, Control c, int alpha) {
         final boolean held = stick.held();
+        if (!held && stickFloat && stickHide() && !isEditing()) return;
         final float x = held ? stick.centreX() : cx(c), y = held ? stick.centreY() : cy(c), r = radius(c);
         body(false, alpha);
         canvas.drawCircle(x, y, r, fill);
@@ -910,9 +976,11 @@ public final class DsPad extends View {
 
     private void stickDown(int id, Control c, float x, float y) {
         stickPointer = id;
-        // (the knob's travel: the base's radius less the knob's)
-        stick.down(cx(c), cy(c), x, y, radius(c) * 0.58f, stickFloat, getWidth(), getHeight());
-        NativeInput.nativeSetStick(stick.x(), stick.y());
+        stick.follow(stickFollow());
+        stick.feel(STICK_DEAD[stickStep("stick_dead")], STICK_RUN[stickStep("stick_run")]);
+        // (the knob's travel: the base's radius less the knob's, times the player's Push distance)
+        stick.down(cx(c), cy(c), x, y, radius(c) * 0.58f * STICK_PUSH[stickStep("stick_push")], stickFloat, getWidth(), getHeight());
+        NativeInput.nativeSetStick(stick.gameX(), stick.gameY());
     }
 
     private void drawDpad(Canvas canvas, Control c, int alpha) {
@@ -1243,7 +1311,7 @@ public final class DsPad extends View {
             if (id != stickPointer) return;
             stick.move(x, y);
             if (Math.hypot(stick.x(), stick.y()) > TAP_PUSH) tapUntil = 0;  // (pushed: not a tap)
-            NativeInput.nativeSetStick(stick.x(), stick.y());
+            NativeInput.nativeSetStick(stick.gameX(), stick.gameY());
         } else if (c.kind == KIND_DPAD) {
             dpadBits.put(id, dpadDirection(c, x, y));
         } else if (c.kind == KIND_BUTTON) {

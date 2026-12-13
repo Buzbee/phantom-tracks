@@ -57,6 +57,15 @@ public class StickAreaTest {
     }
 
     @Test
+    public void mirrored() {
+        final StickArea a = new StickArea();
+        a.load("0.1,0.4");
+        a.mirror();
+        assertEquals(0.6f, a.left(), E);
+        assertEquals(0.9f, a.right(), E);
+    }
+
+    @Test
     public void keptAndReadBack() {
         final StickArea a = area(0f, 0.2f);
         a.drag(StickArea.RIGHT, 0.1f);  // (the narrowest)

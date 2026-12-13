@@ -76,6 +76,45 @@ public class TouchStickTest {
     }
 
     @Test
+    public void aFloatingCentreCanStayWhereItLanded() {
+        final TouchStick s = at(700, 500, true);
+        s.follow(false);
+        s.move(1200, 500);
+        assertEquals(700, s.centreX(), E);
+        push(s, 1, 0);
+    }
+
+    private static float sent(TouchStick s, float push) {
+        s.move(260 + push * TRAVEL, 670);
+        return s.gameX();
+    }
+
+    @Test
+    public void theUsualFeelIsThePushItself() {
+        final TouchStick s = at(260, 670, false);
+        assertEquals(0, sent(s, 0.2f), E);
+        for (float p : new float[] {0.3f, 0.6f, 1f}) assertEquals(p, sent(s, p), E);
+    }
+
+    @Test
+    public void theDeadZoneAndTheRunAreThePlayers() {
+        final TouchStick s = at(260, 670, false);
+        s.feel(0.1f, 1f);
+        assertEquals(0, sent(s, 0.09f), E);
+        assertTrue(sent(s, 0.12f) > TouchStick.GAME_DEAD);  // (Link moves as soon as the dead zone is left)
+        s.feel(0.4f, 1f);
+        assertEquals(0, sent(s, 0.39f), E);
+        assertEquals(1, sent(s, 1f), E);
+        s.feel(0.25f, 0.5f);
+        final float sooner = sent(s, 0.5f);
+        s.feel(0.25f, 2f);
+        assertTrue(sooner > 0.6f && sent(s, 0.5f) < 0.5f);
+        s.feel(0.25f, 0f);
+        assertEquals(0, sent(s, 0.2f), E);
+        assertEquals(1, sent(s, 0.3f), E);
+    }
+
+    @Test
     public void letGoIsAtRest() {
         final TouchStick s = at(360, 670, false);
         push(s, 1, 0);

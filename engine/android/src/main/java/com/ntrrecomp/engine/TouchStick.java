@@ -9,7 +9,7 @@ package com.ntrrecomp.engine;
  * same short push wherever the thumb has got to.
  */
 final class TouchStick {
-    private boolean held, floating;
+    private boolean held, floating, follows = true;
     private float cx, cy, travel = 1f;
     private float x, y;
 
@@ -32,7 +32,7 @@ final class TouchStick {
         final float over = Math.max(1f, d / travel);  // (past the rim: a full push that way)
         x = dx / travel / over;
         y = dy / travel / over;
-        if (floating && over > 1f) {
+        if (floating && follows && over > 1f) {
             cx = px - x * travel;
             cy = py - y * travel;
         }
@@ -48,6 +48,32 @@ final class TouchStick {
     /** The push, -1..1 each way and never longer than 1 (y down); 0, 0 at rest. */
     float x() { return x; }
     float y() { return y; }
+
+    // How a push feels. The games stand still below GAME_DEAD, then walk, then run (their own points: ph_pad_hooks.cpp,
+    // st_stick.cpp), so a push past the player's dead zone starts at GAME_DEAD, and `bend` moves it along from there.
+    static final float GAME_DEAD = 0.25f;
+    private float dead = GAME_DEAD, bend = 1f;
+
+    /** The part of the travel that does nothing, and the bend of the rest: 1 as pushed, less runs sooner, more later,
+     *  0 runs at any push. */
+    void feel(float dead, float bend) {
+        this.dead = Math.max(0f, Math.min(0.9f, dead));
+        this.bend = Math.max(0f, bend);
+    }
+
+    /** A floating centre follows a thumb that goes past the rim (or stays where it landed). */
+    void follow(boolean on) { follows = on; }
+
+    /** The push as the game gets it. */
+    float gameX() { return x * gain(); }
+    float gameY() { return y * gain(); }
+
+    private float gain() {
+        final float d = (float) Math.hypot(x, y);
+        if (d <= dead || d == 0f) return 0f;
+        final float past = Math.min(1f, (d - dead) / (1f - dead));
+        return (GAME_DEAD + (1f - GAME_DEAD) * (float) Math.pow(past, bend)) / d;
+    }
 
     /** The centre while held (window pixels). */
     float centreX() { return cx; }
