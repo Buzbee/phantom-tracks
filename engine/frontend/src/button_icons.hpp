@@ -40,6 +40,15 @@ std::string button_icon(Family family, int pad_button, int face);
 // One of the phone's on-screen DS buttons (ntr::DsButton).
 std::string ds_button_icon(int ds);
 std::string key_icon(int scancode);
+// The minimap's edit mode, its controls in a line (minimap_draw.hpp): a controller's, given its icons for moving (the
+// stick), L, R, A, B and Y as bound ("" for one: its DS name), or with `pad` false the keyboard's keys. `use_icons`:
+// the setting.
+struct PlaceIcons {
+    std::string move, l, r, a, b, y;
+};
+std::string place_hint(bool pad, bool use_icons, const PlaceIcons& icons = {});
+// A key in a short notice: "Minimap on (F6)", its icon without the brackets.
+std::string key_note(int scancode, const char* name, bool use_icons);
 // The name for the game's messages: a space after each icon. The game steps past a character its font lacks by its
 // replacement character's width, too little for an icon; the space is the rest (<game>_text.cpp centres it in both).
 std::string spaced(const std::string& name);

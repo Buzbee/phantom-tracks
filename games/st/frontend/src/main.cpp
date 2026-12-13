@@ -2047,7 +2047,8 @@ private:
             if (!(view.subtitles && layer == 0))
                 gl_->draw_hd_text(layer, r, layer_extra, hud ? frame_hud.data() : nullptr, hud ? frame_hud_count : 0);
 #ifndef __ANDROID__
-            ntr::minimap_frame(*gl_, r, ntr::pad::map_hot.load(), float(w), float(h), ui);  // (the phone's pad draws its own)
+            ntr::minimap_frame(*gl_, r, ntr::pad::map_hot.load(), float(w), float(h), ui,
+                               hint_keys.place);  // (the phone's pad draws its own)
 #endif
         }
         // Frames per second: the game's frames shown, counted over a second.
@@ -2111,7 +2112,7 @@ private:
             if (v.bottom_shown && extra > 0 && frame.wide_layer == 1) outline(v.bottom, 0xC000C0FFu);
         }
         if (const std::string note = s_.current_note(); !note.empty()) {  // "Saved to slot 3"
-            const float size = 12 * ui, tw = size * float(note.size());
+            const float size = 12 * ui, tw = size * ntr::icons::cells(note);
             const float x = std::max(4 * ui, (float(w) - tw) / 2);
             gl_->fill({x - 8 * ui, float(h) - size - 28 * ui, tw + 16 * ui, size + 16 * ui}, 0xC0000000);
             gl_->text(x, float(h) - size - 20 * ui, size, note, 0xFFFFFFFF);
@@ -3720,7 +3721,10 @@ int main(int argc, char** argv) {
         shared.say("Migrating slot " + std::to_string(migration.slot) +
                        ": save in the game (Menu, Save), then close the game", 24 * 3600 * 1000);
     else if (!testing && !continue_arg && !resume_time(shared.state_dir).empty())
-        shared.say("F9: continue from where you quit", 8000);
+        {
+        const std::string icon = settings.button_icons ? ntr::icons::key_icon(SDL_SCANCODE_F9) : "";
+        shared.say((icon.empty() ? "F9" : icon) + ": continue from where you quit", 8000);
+    }
 #endif
 #ifndef __ANDROID__
     ntr::Menu menu;
@@ -4381,7 +4385,8 @@ int main(int argc, char** argv) {
 #ifndef __ANDROID__
                     } else if (k == SDL_SCANCODE_F6) {  // the minimap on / off
                         settings.minimap = !settings.minimap;
-                        shared.say(settings.minimap ? "Minimap on (F6)" : "Minimap off (F6)");
+                        shared.say((settings.minimap ? "Minimap on " : "Minimap off ") +
+                                   ntr::icons::key_note(SDL_SCANCODE_F6, "F6", settings.button_icons));
                         save_settings(settings_path, settings);
 #endif
                     } else if (k == SDL_SCANCODE_F12) {  // screenshot of both screens
@@ -4495,6 +4500,13 @@ int main(int argc, char** argv) {
                 const bool icons = settings.button_icons;
                 hk.map = pad_used ? pad_text_name(pad, ntr::kPadLeftStick, icons) : key_text_name(SDL_SCANCODE_TAB, icons);
                 hk.hide = pad_used ? "" : key_text_name(SDL_SCANCODE_F6, icons);
+                ntr::icons::PlaceIcons pi;
+                if (pad_used && icons) {
+                    const auto of = [&](int ds) { return ntr::icons::button_icon(pad, settings.buttons.pad[size_t(ds)]); };
+                    pi = {ntr::icons::pad_icon(ntr::icons::pad_family(pad), ntr::icons::kStick), of(ntr::kDsL), of(ntr::kDsR),
+                          of(ntr::kDsA), of(ntr::kDsB), of(ntr::kDsY)};
+                }
+                hk.place = ntr::icons::place_hint(pad_used, icons, pi);
                 // (Phantom Zelda's key, beside the game's view icon; with a controller its D-pad up too)
                 hk.zelda = key_text_name(settings.buttons.zelda_key, icons);
                 if (pad) hk.zelda += (hk.zelda.empty() ? "" : "/") + pad_text_name(pad, ntr::kPadUp, icons);

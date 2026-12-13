@@ -63,6 +63,18 @@ static void keys() {
     for (int k : {-1, 0, 75, 78, 74, 88, 225, 229}) CHECK(key_icon(k).empty());  // (Page Up, the numpad, Shift...)
 }
 
+static void lines() {
+    CHECK(place_hint(true, false) == "Stick: move  L/R: size  A: done  B: cancel  Y: reset");
+    CHECK(place_hint(true, true) == place_hint(true, false));  // (no icon known: the names)
+    CHECK(place_hint(true, true, {"s", "l", "r", "a", "b", "y"}) == "s: move  lr: size  a: done  b: cancel  y: reset");
+    CHECK(place_hint(false, false) == "Arrows: move  -/=: size  Enter: done  Esc: cancel  R: reset");
+    const std::string keys = place_hint(false, true);
+    CHECK(starts_with_icon(keys) && keys.find("Arrows") == std::string::npos);
+    CHECK(cells(keys) == 9 * kCells + float(std::string(": move  : size  : done  : cancel  : reset").size()));
+    CHECK(key_note(63, "F6", false) == "(F6)" && key_note(63, "F6", true) == key_icon(63));
+    CHECK(key_note(75, "Page Up", true) == "(Page Up)");
+}
+
 static void text() {
     CHECK(!starts_with_icon("") && !starts_with_icon("A") && !starts_with_icon("\xE2\x80\xA6"));
     CHECK(starts_with_icon(key_icon(4) + " Speak"));
@@ -97,6 +109,7 @@ static void font_pictures() {
 int main() {
     pads();
     keys();
+    lines();
     text();
     font_pictures();
     if (!failures) std::puts("button icons: all checks passed");

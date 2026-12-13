@@ -89,6 +89,29 @@ std::string key_icon(int scancode) {
     return "";
 }
 
+std::string place_hint(bool pad, bool use_icons, const PlaceIcons& i) {
+    const auto line = [](const std::string& move, const std::string& size, const std::string& done,
+                         const std::string& cancel, const std::string& reset) {
+        return move + ": move  " + size + ": size  " + done + ": done  " + cancel + ": cancel  " + reset + ": reset";
+    };
+    const auto or_name = [](const std::string& icon, const char* name) { return icon.empty() ? std::string(name) : icon; };
+    if (pad) {
+        if (!use_icons) return line("Stick", "L/R", "A", "B", "Y");
+        // (two icons side by side need nothing between them; a name does)
+        const bool both = !i.l.empty() && !i.r.empty();
+        return line(or_name(i.move, "Stick"), or_name(i.l, "L") + (both ? "" : "/") + or_name(i.r, "R"), or_name(i.a, "A"),
+                    or_name(i.b, "B"), or_name(i.y, "Y"));
+    }
+    if (!use_icons) return line("Arrows", "-/=", "Enter", "Esc", "R");
+    return line(key_icon(82) + key_icon(80) + key_icon(81) + key_icon(79), key_icon(45) + key_icon(46), key_icon(40),
+                key_icon(41), key_icon(21));  // (SDL's scancodes: up, left, down, right; - and =; Enter; Esc; R)
+}
+
+std::string key_note(int scancode, const char* name, bool use_icons) {
+    const std::string icon = use_icons ? key_icon(scancode) : "";
+    return icon.empty() ? "(" + std::string(name) + ")" : icon;
+}
+
 std::string spaced(const std::string& name) {
     std::string out;
     for (size_t i = 0; i < name.size();) {

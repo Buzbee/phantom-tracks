@@ -114,6 +114,7 @@ inline float hint_pill(GlPresenter& gl, float x, float y, float h, const std::st
 // Spirit Tracks' Phantom Zelda key, with a controller its D-pad up too ("R/D-Up"). With Button icons each is its icon.
 struct HintKeys {
     std::string map, hide, act, back, zelda;
+    std::string place;  // (not the Single layout's: the minimap's edit mode, its whole line, minimap_draw.hpp)
     bool operator==(const HintKeys&) const = default;
 };
 
