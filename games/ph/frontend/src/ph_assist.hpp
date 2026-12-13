@@ -87,6 +87,9 @@ private:
 // closed it. Now B or A taps the map's back arrow, and the talk goes on.
 // Only a map the player opened: the touch screen's picture (engine A, the 3D) going up to the top screen within
 // kAskFrames of the player's map key, while talking. A map or a screen change the game makes itself is left alone.
+// The map takes taps only once it is fully open (touch-screen mode 4; it slides in through 2 and 3), so a press made
+// while it is still coming up waits for that; and it stays closable until it has really gone (a tap the game didn't
+// take no longer leaves it open for good). From LinkFarore's ST-PC-Recomp (commit 3c9ab82, runtime/src/assist.c).
 class MapInTalk {
 public:
     static constexpr int kAskFrames = 90;  // (the map takes a moment to come up)
@@ -96,6 +99,7 @@ public:
         bool engine_a_top = false;  // the 3D on the top screen (the map came down to the touch screen)
         bool map_key = false;     // the player's map key went down this frame (as the game sees it)
         bool busy = false;        // answers to choose from, a shop's wares, or a finger on the touch screen
+        bool map_ready = true;    // the map fully open, taking taps (touch-screen mode 4: kTouchMode)
         uint32_t held = 0, pressed = 0;  // the player's DS buttons
     };
     struct Out {
@@ -104,29 +108,36 @@ public:
     };
     static constexpr int kBackX = 16, kBackY = 180;  // the back arrow, bottom left (pointer.hpp's kBack)
     static constexpr uint32_t kKeyA = 1u << 0, kKeyB = 1u << 1;  // (DS bits: ntr::KeyA, ntr::KeyB)
+    // The touch screen's UI mode (data_027e077c +0, DTCM: the same address on USA and Europe, zeldaret/ph; its low
+    // byte): 4 once a map is fully open.
+    static constexpr uint32_t kTouchMode = 0x027E077Cu;
+    static constexpr uint32_t kMapOpen = 4;
 
     Out step(const In& in) {
         Out o;
         if (in.map_key && in.talking && !in.engine_a_top) asked_ = kAskFrames;
         else if (!in.talking) asked_ = 0;  // (the talk over: a key from it is forgotten)
         else if (asked_ > 0) asked_--;
-        if (!in.talking || !in.engine_a_top) opened_ = false;
+        if (!in.talking || !in.engine_a_top) opened_ = pend_ = false;
         else if (asked_ > 0) opened_ = true;
         if (opened_ && !in.busy && tap_ == 0 && (in.pressed & (kKeyA | kKeyB))) {
-            tap_ = kTapFrames, opened_ = false, asked_ = 0;
+            pend_ = true, asked_ = 0;
             swallow_ = in.pressed & (kKeyA | kKeyB);
         }
+        // (the tap once the map takes it; the map stays opened() until it has gone, so a press again taps again)
+        if (pend_ && !in.busy && tap_ == 0 && in.map_ready) tap_ = kTapFrames, pend_ = false;
         if (tap_ > 0) tap_--, o.touch = true;
         swallow_ &= in.held | in.pressed;  // (taken until let go: the press is not also the talk's next page)
         o.keys = swallow_;
         return o;
     }
     bool opened() const { return opened_; }
-    void reset() { asked_ = tap_ = 0, opened_ = false, swallow_ = 0; }
+    bool pending() const { return pend_; }
+    void reset() { asked_ = tap_ = 0, opened_ = pend_ = false, swallow_ = 0; }
 
 private:
     int asked_ = 0, tap_ = 0;
-    bool opened_ = false;
+    bool opened_ = false, pend_ = false;
     uint32_t swallow_ = 0;
 };
 
