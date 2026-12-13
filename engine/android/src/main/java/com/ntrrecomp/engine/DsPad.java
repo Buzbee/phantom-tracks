@@ -6,9 +6,10 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.os.SystemClock;
 import android.util.SparseArray;
-import android.util.SparseIntArray;
 import android.view.HapticFeedbackConstants;
+import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
 
@@ -28,8 +29,11 @@ import java.util.List;
  * both screens stacked at the top, like a DS held open) the same layout fills the space under the screens. Every
  * finger is tracked on its own.
  *
- * The menu's "Analog stick" switch turns the D-pad into a stick like the 3DS's circle pad: Link walks the way it is
- * pushed, slowly near the middle and running at the rim (stick input holds the stylus near Link for it).
+ * The menu's "Joystick" switch turns the D-pad into a stick like the 3DS's circle pad: Link walks the way it is
+ * pushed, slowly near the middle and running at the rim (stick input holds the stylus near Link for it). With "Floating
+ * joystick" its centre is where the thumb lands, anywhere in the bar beside the picture (TouchStick).
+ *
+ * A finger on the picture is the stylus while others hold controls too (walk with one thumb, tap or draw with the other).
  *
  * The menu's "Move and resize controls" opens the layout editor: drag a control anywhere (over the picture too), make
  * it smaller or bigger, hide it, or reset the layout. Each orientation keeps a layout of its own (preferences
@@ -105,8 +109,12 @@ public final class DsPad extends View {
     private GameMenu menu;  // the ≡ button's panel (NtrGameActivity sets it)
     private boolean stickMode;   // the D-pad is an analog stick
     private int wideMode;        // 0: normal 4:3; 1: 16:9; 2: 21:9; 3: 16:10
+    private boolean stickFloat;  // ...whose centre is where the thumb lands (TouchStick)
     private int stickPointer = -1;
-    private float knobX, knobY;  // the stick's position, -1..1 (y down)
+    private final TouchStick stick = new TouchStick();
+    private View gameView;  // the game's surface (NtrGameActivity sets it): takes the fingers that are the stylus
+    private final SparseArray<float[]> gameFingers = new SparseArray<>();  // pointer id -> where it last was, for those
+    private int gameDevice;  // the touch screen they are on
 
     // The layout editor.
     private static final String[] TOOLS = {"Smaller", "Bigger", "Hide / show", "Reset all", "Done"};
@@ -151,9 +159,21 @@ public final class DsPad extends View {
         for (int i = 0; i < toolRects.length; i++) toolRects[i] = new RectF();
         stickMode = prefs.getBoolean("stick", false);
         autoDuet = prefs.getBoolean("auto_duet", false);
+        stickFloat = prefs.getBoolean("stick_float", false);
     }
 
     boolean stickMode() { return stickMode; }
+
+    boolean stickFloat() { return stickFloat; }
+
+    void setStickFloat(boolean on) {
+        releaseAll();
+        stickFloat = on;
+        prefs.edit().putBoolean("stick_float", on).apply();
+        invalidate();
+    }
+
+    void setGameView(View game) { gameView = game; }
 
     /** Widescreen: widen the game view and adjust the touch mapping. */
     void setWide(int mode) {
@@ -581,6 +601,22 @@ public final class DsPad extends View {
         return best;
     }
 
+    // The floating joystick's room: the bar beside the picture on the stick's side, under the row of small buttons (held
+    // upright: that half of the space under the screens). Never over the picture, where a touch is the stylus's. The
+    // Single layout's picture may fill the window (its map scene): there only the drawn stick itself takes the thumb.
+    private Control floatingStickAt(float x, float y) {
+        if (!stickMode || !stickFloat || stick.held() || singleShown) return null;
+        for (Control c : controls) {
+            if (c.kind != KIND_DPAD) continue;
+            if (!visible(c)) return null;
+            final float w = getWidth(), room = portrait() ? w / 2f : (w - pictureWidth()) / 2f;
+            final boolean across = cx(c) < w / 2f ? x < room : x > w - room;
+            final float top = areaTop() + 0.26f * areaHeight();
+            return across && y > (portrait() ? Math.max(top, portraitTop()) : top) ? c : null;
+        }
+        return null;
+    }
+
     /* The D-pad direction (one of eight) under a finger, as DS bits; 0 in the dead centre. */
     private int dpadDirection(Control c, float x, float y) {
         final float dx = x - cx(c), dy = y - cy(c), r = radius(c);
@@ -835,28 +871,22 @@ public final class DsPad extends View {
 
     // The stick: its round base, and the knob where the thumb holds it.
     private void drawStick(Canvas canvas, Control c, int alpha) {
-        final float x = cx(c), y = cy(c), r = radius(c);
+        final boolean held = stick.held();
+        final float x = held ? stick.centreX() : cx(c), y = held ? stick.centreY() : cy(c), r = radius(c);
         body(false, alpha);
         canvas.drawCircle(x, y, r, fill);
         canvas.drawCircle(x, y, r, edge);
-        final boolean held = stickPointer >= 0;
         body(held, alpha);
-        final float kr = r * 0.42f, kx = x + knobX * (r - kr), ky = y + knobY * (r - kr);
+        final float kr = r * 0.42f, kx = x + stick.x() * (r - kr), ky = y + stick.y() * (r - kr);
         canvas.drawCircle(kx, ky, kr, fill);
         canvas.drawCircle(kx, ky, kr, edge);
     }
 
-    private void stickTo(Control c, float x, float y) {
-        final float r = Math.max(1f, radius(c) * 0.58f);  // (the knob's travel: base radius less the knob)
-        float dx = (x - cx(c)) / r, dy = (y - cy(c)) / r;
-        final float m = (float) Math.hypot(dx, dy);
-        if (m > 1f) {
-            dx /= m;
-            dy /= m;
-        }
-        knobX = dx;
-        knobY = dy;
-        NativeInput.nativeSetStick(dx, dy);
+    private void stickDown(int id, Control c, float x, float y) {
+        stickPointer = id;
+        // (the knob's travel: the base's radius less the knob's)
+        stick.down(cx(c), cy(c), x, y, radius(c) * 0.58f, stickFloat, getWidth(), getHeight());
+        NativeInput.nativeSetStick(stick.x(), stick.y());
     }
 
     private void drawDpad(Canvas canvas, Control c, int alpha) {
@@ -904,31 +934,84 @@ public final class DsPad extends View {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN: {
                 final int i = e.getActionIndex();
+                if (action == MotionEvent.ACTION_DOWN && stick.held()) releaseStick();  // (the first finger: none is on it)
                 if (hiddenForController && mode == 0) {  // a touch: the touch controls are back (Auto; the touch goes on)
                     hiddenForController = false;
                     invalidate();
                 }
-                final Control c = controlAt(e.getX(i), e.getY(i));
-                // Not on a control: the touch is the game's (the stylus), so this view does not take it.
-                if (c == null) return action != MotionEvent.ACTION_DOWN;
+                Control c = controlAt(e.getX(i), e.getY(i));
+                if (c == null) c = floatingStickAt(e.getX(i), e.getY(i));
+                // Not on a control: the touch is the game's (the stylus), so this view does not take it. While a finger
+                // holds a control Android sends the others here all the same, and this view passes them on.
+                if (c == null) {
+                    if (action == MotionEvent.ACTION_DOWN) return false;
+                    toGame(e, i, MotionEvent.ACTION_DOWN);
+                    return true;
+                }
                 press(e.getPointerId(i), c, e.getX(i), e.getY(i));
                 break;
             }
             case MotionEvent.ACTION_MOVE:
-                for (int i = 0; i < e.getPointerCount(); i++) move(e.getPointerId(i), e.getX(i), e.getY(i));
+                for (int i = 0; i < e.getPointerCount(); i++) {
+                    if (gameFingers.get(e.getPointerId(i)) != null) toGame(e, i, MotionEvent.ACTION_MOVE);
+                    else move(e.getPointerId(i), e.getX(i), e.getY(i));
+                }
                 break;
             case MotionEvent.ACTION_POINTER_UP:
-                release(e.getPointerId(e.getActionIndex()));
+                lift(e, e.getActionIndex(), MotionEvent.ACTION_UP);
                 break;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
-                for (int i = 0; i < e.getPointerCount(); i++) release(e.getPointerId(i));
+                for (int i = 0; i < e.getPointerCount(); i++) lift(e, i, action);
                 break;
             default: break;
         }
         send();
         invalidate();
         return true;
+    }
+
+    private void lift(MotionEvent e, int i, int action) {
+        if (gameFingers.get(e.getPointerId(i)) != null) toGame(e, i, action);
+        else release(e.getPointerId(i));
+    }
+
+    // ---- the stylus beside a held control ----------------------------------------------------------------------------
+    // Finger `i` of this view's event to the game's surface, as an event of its own.
+    private void toGame(MotionEvent e, int i, int action) {
+        if (gameView == null) return;
+        gameDevice = e.getDeviceId();
+        final int id = e.getPointerId(i);
+        final MotionEvent.PointerProperties p = new MotionEvent.PointerProperties();
+        final MotionEvent.PointerCoords at = new MotionEvent.PointerCoords();
+        e.getPointerProperties(i, p);
+        e.getPointerCoords(i, at);
+        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) gameFingers.put(id, new float[] {at.x, at.y});
+        else gameFingers.remove(id);
+        sendToGame(action, p, at, e.getEventTime(), e.getSource());
+    }
+
+    private void sendToGame(int action, MotionEvent.PointerProperties p, MotionEvent.PointerCoords at, long time, int source) {
+        at.x += getLeft() - gameView.getLeft();
+        at.y += getTop() - gameView.getTop();
+        final MotionEvent m = MotionEvent.obtain(time, time, action, 1, new MotionEvent.PointerProperties[] {p},
+                new MotionEvent.PointerCoords[] {at}, 0, 0, 1f, 1f, gameDevice, 0, source, 0);
+        gameView.dispatchTouchEvent(m);
+        m.recycle();
+    }
+
+    // Lifts the fingers passed on (the menu opens, the app loses focus): the game must not keep a stylus held down.
+    private void liftGameFingers() {
+        while (gameView != null && gameFingers.size() > 0) {
+            final MotionEvent.PointerProperties p = new MotionEvent.PointerProperties();
+            p.id = gameFingers.keyAt(0);
+            p.toolType = MotionEvent.TOOL_TYPE_FINGER;
+            final MotionEvent.PointerCoords at = new MotionEvent.PointerCoords();
+            at.x = gameFingers.valueAt(0)[0];
+            at.y = gameFingers.valueAt(0)[1];
+            gameFingers.removeAt(0);
+            sendToGame(MotionEvent.ACTION_UP, p, at, SystemClock.uptimeMillis(), InputDevice.SOURCE_TOUCHSCREEN);
+        }
     }
 
     // ---- the minimap's own gestures (not in the editor) -----------------------------------------------------------------
@@ -1059,6 +1142,7 @@ public final class DsPad extends View {
     }
 
     private void press(int id, Control c, float x, float y) {
+        if (c.kind == KIND_DPAD && stickMode && stick.held()) return;  // (one thumb has it: another finger does nothing)
         performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
         if (c.kind == KIND_MAP) {  // a tap on the minimap swaps the screens
             setScreen(otherScreen());
@@ -1086,8 +1170,7 @@ public final class DsPad extends View {
         }
         fingers.put(id, c);
         if (c.kind == KIND_DPAD && stickMode) {
-            stickPointer = id;
-            stickTo(c, x, y);
+            stickDown(id, c, x, y);
         } else if (c.kind == KIND_DPAD) {
             dpadBits.put(id, dpadDirection(c, x, y));
         }
@@ -1097,7 +1180,9 @@ public final class DsPad extends View {
         final Control c = fingers.get(id);
         if (c == null) return;
         if (c.kind == KIND_DPAD && stickMode) {
-            if (id == stickPointer) stickTo(c, x, y);
+            if (id != stickPointer) return;
+            stick.move(x, y);
+            NativeInput.nativeSetStick(stick.x(), stick.y());
         } else if (c.kind == KIND_DPAD) {
             dpadBits.put(id, dpadDirection(c, x, y));
         } else if (c.kind == KIND_BUTTON) {
@@ -1135,7 +1220,7 @@ public final class DsPad extends View {
 
     private void releaseStick() {
         stickPointer = -1;
-        knobX = knobY = 0;
+        stick.up();
         NativeInput.nativeSetStick(0, 0);
     }
 
@@ -1256,6 +1341,7 @@ public final class DsPad extends View {
     public void releaseAll() {
         fingers.clear();
         dpadBits.clear();
+        liftGameFingers();
         releaseStick();
         micOn = false;
         micSampleOn = false;

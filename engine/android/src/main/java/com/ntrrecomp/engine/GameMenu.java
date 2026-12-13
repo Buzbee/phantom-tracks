@@ -1334,6 +1334,12 @@ final class GameMenu {
 
     /** The Touch controls page: the on-screen controls. */
     private void touchPage(LinearLayout list) {
+        // (Joystick is the Left stick's Analog: one setting, a controller's stick and the on-screen one)
+        choiceRow(list, "touch.move_with", null, new String[] {"D-pad", "Joystick", "Floating joystick"},
+                !pad.stickMode() ? 0 : pad.stickFloat() ? 2 : 1, null, i -> {
+                    pad.setStickMode(i > 0);
+                    if (i > 0) pad.setStickFloat(i == 2);
+                });
         actionRow(list, "touch.edit", null, null, false, () -> {
             close();
             pad.startEditing();

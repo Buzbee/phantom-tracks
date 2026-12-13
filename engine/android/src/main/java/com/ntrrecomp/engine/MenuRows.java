@@ -237,7 +237,11 @@ final class MenuRows {
                 "Puts the vehicle's buttons back as they were at first.", true, BOTH_GAMES, "PHONE");
 
         // The Touch controls page.
-        add("touch.edit", CONTROLS, TOUCH, "TOUCH CONTROLS", "Move and resize controls", ACTION,
+        add("touch.move_with", CONTROLS, TOUCH, "TOUCH CONTROLS", "Move with", CHOICE,
+                "The on-screen control that walks Link. Joystick: he walks the way you push it, running at the rim. "
+                        + "Floating joystick: it starts wherever your thumb lands, and follows it. A controller's left "
+                        + "stick changes with it (Left stick).", true, BOTH_GAMES, "PHONE");
+        add("touch.edit", CONTROLS, TOUCH, "", "Move and resize controls", ACTION,
                 "Closes this menu: drag a control to move it, pinch to size it, then tap Done.", true, BOTH_GAMES,
                 "PHONE");
         add("touch.group", CONTROLS, TOUCH, "", "Shown controls", TOGGLE,

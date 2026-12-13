@@ -201,6 +201,7 @@ public class NtrGameActivity extends SDLActivity {
             return;
         }
         pad = new DsPad(this, c);
+        pad.setGameView(mSurface);
         mLayout.addView(pad, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
         final SharedPreferences prefs = getSharedPreferences(c.prefsName, MODE_PRIVATE);
