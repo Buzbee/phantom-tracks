@@ -31,6 +31,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "st_prompt.hpp"
 #include "ntr/runtime.hpp"
 #include "st_actions.hpp"
 #include "st_hooks.hpp"
@@ -118,6 +119,8 @@ extern "C" void st_pad_field(NtrCpu* c) { g_free = (c->r[2] & 0xFF) != 0 ? 3 : 0
 // (st_stick_move) or the D-pad moves Link and he does not stop.
 extern "C" int st_pad_move(NtrCpu* c) {
     if (c->r[14] != st::addresses().pad_move_ret) return 0;
+    // (Link's control runs: the camera it sees is the game's own, for the action prompt - st_prompt.hpp. Only looks.)
+    st::prompt::camera().note([c](uint32_t a) { return ntr_rd32(c, a); });
     if (st_stick_move(c)) return 1;
     if (!g_active) return 0;
     const uint32_t h = g_held;

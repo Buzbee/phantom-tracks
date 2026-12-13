@@ -95,7 +95,7 @@ static void test_map_in_talk() {
         M::Out o = frame(m, true, true, false);
         CHECK(m.opened() && !o.touch && o.keys == 0);
         o = frame(m, true, true, false, B, B);
-        CHECK(o.touch && o.keys == B && !m.opened());
+        CHECK(o.touch && o.keys == B && m.opened());  // (still closable until it has gone)
         int taps = 1;
         for (int i = 0; i < 10; i++) {
             o = frame(m, true, i < 2, false, B, 0);
@@ -150,6 +150,56 @@ static void test_map_in_talk() {
         o = frame(m, true, true, false, 0, 0, false);
         o = frame(m, true, true, false, B, B, false);
         CHECK(o.touch);
+    }
+    auto step = [](M& m, bool top, bool ready, uint32_t held = 0, uint32_t pressed = 0, bool busy = false,
+                   bool talking = true) {
+        M::In in;
+        in.talking = talking, in.engine_a_top = top, in.map_ready = ready, in.busy = busy, in.held = held,
+        in.pressed = pressed;
+        return m.step(in);
+    };
+    {  // a press while the map still slides in (touch-screen mode 2, 3): kept, and the tap made once it is open (4)
+        M m;
+        frame(m, true, false, true);
+        step(m, true, false);
+        M::Out o = step(m, true, false, B, B);
+        CHECK(!o.touch && o.keys == B && m.pending());
+        for (int i = 0; i < 10; i++) {
+            o = step(m, true, false, i < 3 ? B : 0, 0);
+            CHECK(!o.touch);
+        }
+        o = step(m, true, true);
+        CHECK(o.touch && !m.pending());
+    }
+    {  // a tap the game didn't take (the map still there): a press again taps again
+        M m;
+        frame(m, true, false, true);
+        step(m, true, true);
+        CHECK(step(m, true, true, A, A).touch);
+        for (int i = 0; i < M::kTapFrames + 2; i++) step(m, true, true);
+        CHECK(m.opened());
+        CHECK(step(m, true, true, A, A).touch);
+    }
+    {  // pending: the talk ending or the map going forgets it
+        M m;
+        frame(m, true, false, true);
+        step(m, true, false, B, B);
+        CHECK(m.pending());
+        step(m, false, false);
+        CHECK(!m.pending() && !m.opened());
+        CHECK(!step(m, true, true).touch);
+        M n;
+        frame(n, true, false, true);
+        step(n, true, false, B, B);
+        step(n, true, false, 0, 0, false, false);
+        CHECK(!n.pending());
+    }
+    {  // pending, then busy (answers come up): held back until it clears
+        M m;
+        frame(m, true, false, true);
+        step(m, true, false, B, B);
+        CHECK(!step(m, true, true, 0, 0, true).touch && m.pending());
+        CHECK(step(m, true, true).touch);
     }
 }
 

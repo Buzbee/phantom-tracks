@@ -30,6 +30,11 @@ find_package(Threads REQUIRED)
 target_link_libraries(test_lid_pulse PRIVATE Threads::Threads)
 add_test(NAME lid_pulse COMMAND test_lid_pulse)
 
+# Whether the built game is this program's (frontend/src/game_id.hpp): Play builds it again when it is not.
+add_executable(test_game_id ${NTR_ENGINE_DIR}/tests/test_game_id.cpp)
+target_include_directories(test_game_id PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME game_id COMMAND test_game_id)
+
 add_executable(test_suite_launcher
   ${NTR_ENGINE_DIR}/tests/test_suite_launcher.cpp
   ${NTR_ENGINE_DIR}/frontend/src/pc_updater.cpp

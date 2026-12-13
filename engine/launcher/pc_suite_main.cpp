@@ -34,6 +34,7 @@
 #include "button_map.hpp"
 #include "embedded_toolchain.hpp"
 #include "game_builder.hpp"
+#include "game_id.hpp"
 #include "ntr/game_registry.hpp"
 #include "ntr/rom.hpp"
 #include "pc_launcher.hpp"
@@ -413,7 +414,7 @@ bool build_game_with_progress(ntr::launcher::Window& win, const ntr::launcher::V
         return false;
     }
     if (!exe_id.empty()) {
-        const fs::path id_path = game_dir / "game" / (std::string(g.module_stem) + ".id");
+        const fs::path id_path = ntr::game_id_path(mod_path);
         fs::create_directories(id_path.parent_path(), ec);
         std::ofstream(id_path) << exe_id << '\n';
     }
@@ -693,6 +694,12 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
     if (game_id.empty() || game_id == "st")
         opts.push_back({"Train controls", {"Off", "On"}, get("train_controls", "1") == "0" ? 0 : 1, {}, Kind::Toggle,
                         int(Category::Controls), "Lever, switch and whistle on the controller and keys", "train_controls"});
+    if (game_id.empty() || game_id == "st") {  // (the in-game menu's and the phone's train rows too)
+        opts.push_back({"Train: stop before reverse", {"Off", "On"}, get("reverse_detent", "1") == "0" ? 0 : 1, {},
+                        Kind::Toggle, int(Category::Controls), "Stepping down stops at Stop before reversing", "reverse_detent"});
+        opts.push_back({"Train: choose switch ahead", {"Off", "On"}, get("queued_switches", "1") == "0" ? 0 : 1, {},
+                        Kind::Toggle, int(Category::Controls), "The switch key picks the next fork's way ahead", "queued_switches"});
+    }
     if (game_id.empty() || game_id == "st")
         opts.push_back({"Phantom Zelda", {"Drawn path (DS)", "Free move"},
                         std::clamp(std::atoi(get("zelda_move", "0").c_str()), 0, 1), {}, Kind::Stepper,
@@ -711,12 +718,12 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
                         {}, Kind::Toggle, int(Category::Game), "Right stick orbits camera on land (PH)", "free_cam"});
         opts.push_back({"Rumble", {"Off", "On"}, is_on(get("rumble", "0")) ? 1 : 0,
                         {}, Kind::Toggle, int(Category::Game), "Controller rumble feedback (PH)", "rumble"});
-        opts.push_back({"Action prompt", {"Off", "On"}, is_on(get("action_prompt", "0")) ? 1 : 0,
-                        {}, Kind::Toggle, int(Category::Game), "Context action prompt HUD (PH)", "action_prompt"});
-        opts.push_back({"Button names in text", {"Off", "On"}, is_on(get("button_text", "0")) ? 1 : 0,
-                        {}, Kind::Toggle, int(Category::Game), "The game's stylus instructions name your keys and buttons (PH)",
-                        "button_text"});
     }
+    // (both games: the same rows; Phantom Hourglass's prompt on its USA release only)
+    opts.push_back({"Action prompt", {"Off", "On"}, is_on(get("action_prompt", "0")) ? 1 : 0, {}, Kind::Toggle,
+                    int(Category::Game), "Speak / Read / Lift / Open above what A acts on", "action_prompt"});
+    opts.push_back({"Button names in text", {"Off", "On"}, is_on(get("button_text", "0")) ? 1 : 0, {}, Kind::Toggle,
+                    int(Category::Game), "The game's stylus instructions name your keys and buttons", "button_text"});
     if (scope == 0 || scope == 1) {
         opts.push_back({"Join dual-screen 3D (PH test)", {"Off", "On"}, is_on(get("join_screens", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Game), "", "join_screens"});
     }
@@ -734,13 +741,14 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
                     {"fixes", "0"}, {"wide", "0"}, {"wide_mode", "1"}, {"frame_rate", "0"}};
         case Category::Controls:
             return {{"pad_mode", "0"}, {"pad_play", "1"}, {"stick", "0"}, {"pointer_speed", "1"}, {"choice_select", "1"},
-                    {"train_controls", "1"}, {"ship_controls", "1"},
+                    {"train_controls", "1"}, {"reverse_detent", "1"}, {"queued_switches", "1"}, {"ship_controls", "1"},
                     {"pad_map", ntr::pad_map_string(ntr::default_button_map())},
                     {"key_map", ntr::key_map_string(ntr::default_button_map())},
                     {"blow_key", "16"}, {"lid_key", "6"}, {"zelda_key", "21"}};
         case Category::Game: {
             std::vector<std::pair<std::string, std::string>> defs = {
-                {"language", "auto"}, {"slot", "1"}, {"join_screens", "0"}, {"auto_duet", "0"},
+                {"language", "auto"}, {"slot", "1"}, {"join_screens", "0"}, {"auto_duet", "0"}, {"action_prompt", "0"},
+                {"button_text", "0"},
             };
             if (game_id.empty() || game_id == "st") defs.push_back({"zelda_move", "0"});
             if (game_id.empty() || game_id == "ph") {
@@ -748,8 +756,6 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
                 defs.push_back({"sea_cam_invert", "0"});
                 defs.push_back({"free_cam", "0"});
                 defs.push_back({"rumble", "0"});
-                defs.push_back({"action_prompt", "0"});
-                defs.push_back({"button_text", "0"});
             }
             return defs;
         }
@@ -858,7 +864,8 @@ int main(int argc, char* argv[]) {
         const fs::path rom = kept_rom(gdir, g);
         const fs::path mod = gdir / "game" / module_filename(g);
         const fs::path exe = find_runtime_exe(g);
-        if (!rom.empty() && fs::exists(mod) && !exe.empty()) {
+        // (a game another version built: the launcher opens instead, and its Play builds it again)
+        if (!rom.empty() && ntr::game_is_current(mod, exe_id) && !exe.empty()) {
             // The player's settings, as Play/Continue passes them.
             const auto merged = ntr::suite_cfg::merged_for_game(data_root / "shared.ini", gdir / "settings.ini");
             std::vector<std::string> args = {u8(rom), "--no-launcher", "--data-dir", u8(gdir), "--module", u8(mod)};
@@ -982,6 +989,7 @@ int main(int argc, char* argv[]) {
             ge.accent = g.accent_rgb;
             ge.installed = !rom.empty();
             ge.can_play = ge.installed && fs::is_regular_file(mod, ec);
+            ge.old_build = ge.can_play && !ntr::game_is_current(mod, exe_id);
             if (std::strcmp(g.id, "ph") == 0) {
                 ge.cover_png = suite::kPhCoverData;
                 ge.cover_png_size = suite::kPhCoverDataSize;
@@ -997,7 +1005,7 @@ int main(int argc, char* argv[]) {
             }
             if (ge.can_play) {
                 const uintmax_t msz = fs::file_size(mod, ec) / (1024 * 1024);
-                ge.game_line = "Built (" + std::to_string(msz) + " MB)";
+                ge.game_line = ge.old_build ? "Old build: Play rebuilds it" : "Built (" + std::to_string(msz) + " MB)";
             } else {
                 ge.game_line = ge.installed ? "Ready to build from ROM" : "Not installed";
             }
@@ -1022,7 +1030,7 @@ int main(int argc, char* argv[]) {
         view.game_line = active_ge.game_line;
         view.data_dir = u8(active_dir);
         view.resume_time = active_ge.resume_time;
-        view.can_play = active_ge.can_play;
+        view.can_play = active_ge.can_play, view.old_build = active_ge.old_build;
 
         const auto active_merged = ntr::suite_cfg::merged_for_game(shared_ini_path, active_dir / "settings.ini");
         const auto scoped_cfg = (settings_scope == 0)
@@ -1370,8 +1378,9 @@ int main(int argc, char* argv[]) {
             if (rom.empty()) continue;
             // "Build & Play": a ROM is kept but the game is not built yet (or its module is gone): build it first, as
             // Rebuild does, instead of starting the game without its module (it stops at once: "cannot load the game
-            // module").
-            if (!fs::is_regular_file(mod, ec)) {
+            // module"). A game another version of this program built (an update, a data folder copied in) is built
+            // again too: it has that version's hooks, so fixes in this one would be missing without a word.
+            if (!ntr::game_is_current(mod, exe_id)) {
                 if (!build_game_with_progress(win, view, active_desc, active_dir, rom, mod, exe_id)) continue;
                 toast_msg = std::string(active_desc.title) + " is ready to play";
             }

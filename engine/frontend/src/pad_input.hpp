@@ -53,7 +53,7 @@ extern std::atomic<int> sail_speed;      // 0 Normal, 1 1.5x, 2 2x
 extern std::atomic<int> sea_cam_invert;  // 0 off, 1 on
 extern std::atomic<int> free_cam;        // 0 off, 1 on
 extern std::atomic<int> rumble;          // 0 off, 1 on
-extern std::atomic<int> button_text;     // PH: button names in text (0 off, 1 on); -1: no change
+extern std::atomic<int> button_text;     // both games: button names in text (0 off, 1 on); -1: no change
 extern std::atomic<int> action_prompt;   // 0 off, 1 on
 // Spirit Tracks: Phantom Zelda (st_zelda.hpp). The setting (0 Drawn path, 1 Free move; -1: no change), the phone's
 // ZELDA button held, and what the game says the key does now, for the button (0 she is not there, else 1 + the

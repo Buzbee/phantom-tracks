@@ -90,6 +90,7 @@
 #include "st_train.hpp"
 #include "st_warp.hpp"
 #include "st_dialogue.hpp"
+#include "st_prompt.hpp"
 #include "st_zelda.hpp"
 #include "png.hpp"
 #include "gl_present.hpp"
@@ -319,6 +320,7 @@ struct Settings {
     bool hd_text = false; // render OBJ dialogue text with an embedded vector TrueType font
     bool subtitles = false; // replicate top-screen dialogue as subtitles on touch screen
     bool button_text = false;  // the game's text names the bound keys or buttons (st_dialogue.hpp; shown once it has rules)
+    bool action_prompt = false;  // "Speak", "Read", ... above what Link would act on (st_prompt.hpp)
     int pad_mode = 0;      // the Controls: 0 Auto, 1 Controller, 2 Touch (menu.hpp)
     int pointer_speed = 1;  // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
     bool choice_select = true;  // a conversation's choices with the D-pad / stick and A (choice_select.hpp)
@@ -385,6 +387,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "dev") s.dev = v == "1";
         else if (k == "subtitles") s.subtitles = v == "1";
         else if (k == "button_text") s.button_text = v == "1";
+        else if (k == "action_prompt") s.action_prompt = v == "1";
         else if (k == "pad_play") s.pad_play = v == "1";
         else if (k == "train_controls") s.train = (s.train & ~1) | (v == "1" ? 1 : 0);
         else if (k == "auto_duet") s.auto_duet = v == "1";
@@ -453,6 +456,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "perf_log=" << (s.perf_log ? 1 : 0) << "\n";
     f << "subtitles=" << (s.subtitles ? 1 : 0) << "\n";
     f << "button_text=" << (s.button_text ? 1 : 0) << "\n";
+    f << "action_prompt=" << (s.action_prompt ? 1 : 0) << "\n";
     f << "pad_play=" << (s.pad_play ? 1 : 0) << "\n";
     f << "train_controls=" << (s.train & 1) << "\n";
     f << "auto_duet=" << (s.auto_duet ? 1 : 0) << "\n";
@@ -633,6 +637,7 @@ struct Shared {
     // Button actions' pointer is up (st_actions.hpp): with the top screen alone shown, the touch screen is shown
     // instead meanwhile (the pointer is there), and the top one again after - one screen, a controller, the whole game.
     std::atomic<bool> pointer_shown{false};
+    std::atomic<bool> action_prompt{false};  // Settings::action_prompt (st_prompt.hpp)
     // The item-aware aiming (item_aim.hpp) is on: the mouse aims and its buttons are the item's (not the stylus; a
     // finger still is). Where it is over the touch screen (DS pixels x16, widescreen margins included) and its buttons.
     std::atomic<bool> aim_active{false};
@@ -779,7 +784,8 @@ public:
         save_slot_ = load_slot_ = 0;
         resume_pending_ = false;
         have_last_ = false;
-        st::hd_text_reset(), st::dialogue::reset();
+        st::hd_text_reset(), st::dialogue::reset(), st::prompt::camera().reset();
+        prompt_chooser_.reset(), prompt_ = {};
         shop_sel_.reset(), menu_sel_.reset(), menu_yield_.reset();
         zelda_.reset(), zelda_out_ = {}, zelda_here_ = false;
     }
@@ -1070,6 +1076,25 @@ public:
                              shop_sel_.count(), (unsigned long long)f);
             last_shop_ = shop_.active;
             if (choice_.active || shop_.active) stick_x = stick_y = 0.0f, vraw_.lx = vraw_.ly = 0.0f;
+        }
+        // The action prompt (st_prompt.hpp): with the setting on, where Link is the player's - not in a conversation,
+        // a cutscene, on the train, aiming an item, or with a selector up - the label above what he would act on.
+        st::prompt::camera().tick();
+        {
+            st::prompt::Shown shown;
+            if (s_.action_prompt.load() && link_free && !cutscene && !train && !dialogue && !talking && !aiming &&
+                !choice_.active && !shop_.active) {
+                const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
+                if (st::prompt::Matrices cam; st::prompt::camera().get(peek, cam))
+                    shown = prompt_chooser_.frame(peek, st::prompt::release(), cam,
+                                                  float(s_.pointer_stick_x.load()) / 1000.0f,
+                                                  float(s_.pointer_stick_y.load()) / 1000.0f);
+                else
+                    prompt_chooser_.reset();
+            } else {
+                prompt_chooser_.reset();
+            }
+            prompt_ = shown;
         }
         // The selector for the touch screen's menu bars (menu_select.hpp, st_menus.hpp): with a controller and Choices
         // with D-pad on, while a measured bar is open on land, the D-pad moves a highlight between its buttons, A taps
@@ -1405,7 +1430,8 @@ public:
             s_.save_backup_pending = true;
         }
         if (ok) {
-            st::hd_text_reset(), st::dialogue::reset();
+            st::hd_text_reset(), st::dialogue::reset(), st::prompt::camera().reset();
+            prompt_chooser_.reset(), prompt_ = {};
             shop_sel_.reset(), menu_sel_.reset(), menu_yield_.reset();
             zelda_.reset(), zelda_out_ = {}, zelda_here_ = false;
             if (!load_hd_text_.empty()) st::hd_text_restore(load_hd_text_);
@@ -1479,7 +1505,13 @@ private:
             return;
         }
         if (aim_active_) return ntr::draw_aim_hud(*gl_, bottom, extra, aim_hud_);  // (the item-aware aiming's marks)
-        if (!s_.pointer_shown.load()) return;
+        if (!s_.pointer_shown.load()) {
+            // The action prompt (st_prompt.hpp): its label and look are Phantom Hourglass's (action_prompt.hpp).
+            if (const st::prompt::Shown p = prompt_; p.on)
+                ntr::prompt::draw_label(*gl_, bottom, extra, std::max(1.0f, SDL_GetWindowDisplayScale(window_)), p.x,
+                                        p.y, ntr::prompt::label(p.verb, s_.pad_play.load()));
+            return;
+        }
         ntr::draw_reticle(*gl_, bottom, extra, pointer_.x(), pointer_.y());
     }
 
@@ -1793,7 +1825,15 @@ private:
         map_input_quiet_ = moving ? 0 : std::min(map_input_quiet_ + 1, 1000);
         // (PC: the edit mode keeps it shown, map_hot 2: it cannot vanish while it is moved. The phone never sets it.)
         const bool map_editing = ntr::pad::map_hot.load() == 2;
-        const bool map_off = frame.hud_absent >= 30 && map_input_quiet_ >= 60 && !map_editing;
+        // (Not while engine A - the screen with the 3D, wide_layer - is the one the minimap shows: the HUD check reads
+        // engine A's sprites, so with engine A moved to the screen not shown it finds no HUD there and takes any such
+        // scene for a cutscene, as Phantom Hourglass's fishing log did. A cutscene drawn on that screen is better shown
+        // small than not at all.)
+        // (dual_still_: engine A has stayed there. Two-screen 3D moves it every frame, and without widescreen dual_3d_
+        // does not see that: the minimap would flicker.)
+        const int map_layer = v.top_shown == v.bottom_shown ? -1 : v.top_shown ? 1 : 0;
+        const bool a_on_map = !dual_3d_ && dual_still_ >= 4 && map_layer >= 0 && frame.wide_layer == map_layer;
+        const bool map_off = frame.hud_absent >= 30 && map_input_quiet_ >= 60 && !map_editing && !a_on_map;
         ntr::pad::map_hidden.store(map_off || dual_3d_ || two_displays || flute_single || single);  // (two displays: each shows its screen)  // (two-screen 3D: both screens are shown, joined)
         if (single && single_.mini_shown) {
             // The Single layout's minimap: the top screen's map (without its margin), framed, at the picture's top
@@ -1947,6 +1987,7 @@ private:
             ms.hd_text = view.hd_text;
             ms.subtitles = view.subtitles;
             ms.button_text = view.button_text;
+            ms.action_prompt = view.action_prompt;
             ms.zelda_move = view.zelda_move, ms.zelda_ok = s_.zelda_ok.load();
             ms.minimap = view.minimap;
             ms.buttons = view.buttons;
@@ -2111,6 +2152,8 @@ private:
     ntr::ChoiceSelect::Out choice_;  // ... this frame
     ntr::ShopSelect shop_sel_;       // the selector for a shop's wares (shop_select.hpp)
     ntr::ShopSelect::Out shop_;      // ... this frame
+    st::prompt::Chooser prompt_chooser_;  // the Action prompt's target (st_prompt.hpp)
+    st::prompt::Shown prompt_;            // ... shown this frame
     bool last_shop_ = false;
     size_t last_choice_boxes_ = 0, last_choice_lines_ = 0, last_choice_answers_ = 0;  // (the debug log's: log_choices)
     ntr::MenuSelect menu_sel_;   // the selector for the touch screen's menu bars (menu_select.hpp, st_menus.hpp)
@@ -2396,7 +2439,8 @@ TextControls text_controls(const ntr::ButtonMap& m, bool pad_play, bool stick, i
     if (!pad_play) return t;
     static constexpr std::pair<const char*, int> kTokens[] = {{"A", ntr::kDsA}, {"B", ntr::kDsB}, {"X", ntr::kDsX}};
 #ifdef __ANDROID__
-    const bool use_pad = pad_mode != 2;  // (a controller, or the phone's own on-screen buttons)
+    if (pad_mode == 2) return t;  // (Touch: the phone's touch screen keeps the DS's own text)
+    const bool use_pad = true;    // (a controller, or the phone's own on-screen buttons)
 #else
     const bool use_pad = pad && pad_mode != 2;
 #endif
@@ -3136,6 +3180,7 @@ int main(int argc, char** argv) {
                          "Europe: Rev 0 or Rev 1).\nSHA-1 " +
                          rom_sha1), 1;
     st::train::set_release(known->game_code, known->revision);
+    st::prompt::set_release(known->game_code, known->revision);
     const bool zelda_ok = st::zelda::usable(known->game_code, known->revision);  // (Phantom Zelda: the USA release's)
     st::set_ptbr_glyph_remap(known->region && std::strstr(known->region, "PT-BR") != nullptr);
     ntr::GameCode code;
@@ -3455,6 +3500,7 @@ int main(int argc, char** argv) {
         ms.hd_text = settings.hd_text;
         ms.subtitles = settings.subtitles;
         ms.button_text = settings.button_text;
+        ms.action_prompt = settings.action_prompt;
         ms.minimap = settings.minimap;
         ms.buttons = settings.buttons;
         ms.pad_play = settings.pad_play;
@@ -3546,6 +3592,7 @@ int main(int argc, char** argv) {
         ntr::pad::unpaced = ms.unpaced;  // (not saved: every start is paced again)
         settings.minimap = ms.minimap;
         settings.button_text = ms.button_text;
+        settings.action_prompt = ms.action_prompt;
         if (r == ntr::MenuResult::PulseLid) {  // "Close and open": back to the game, the DS shut for a moment
             menu.open = false;
             ntr::pulse_lid_close();
@@ -4038,6 +4085,7 @@ int main(int argc, char** argv) {
         shared.stick_on = settings.stick && !menu_open;
         shared.pad_play = settings.pad_play && !rom_patched && !menu_open;
         shared.train = settings.train;
+        shared.action_prompt = settings.action_prompt;
         {  // "Button names in text": the controls the game's text names (st_dialogue.hpp)
             st::dialogue::set_enabled(settings.button_text && !rom_patched);
             TextControls tc = text_controls(settings.buttons, settings.pad_play && !rom_patched, settings.stick,
@@ -4156,6 +4204,8 @@ int main(int argc, char** argv) {
         if (const int want = ntr::pad::pad_play.exchange(-1); want >= 0) settings.pad_play = want != 0, changed = true;
         if (const int want = ntr::pad::button_text.exchange(-1); want >= 0 && (want != 0) != settings.button_text)
             settings.button_text = want != 0, changed = true;
+        if (const int want = ntr::pad::action_prompt.exchange(-1); want >= 0 && (want != 0) != settings.action_prompt)
+            settings.action_prompt = want != 0, changed = true;
         if (const int want = ntr::pad::train_opts.exchange(-1); want >= 0) settings.train = want & 7, changed = true;
         if (const int want = ntr::pad::pad_mode.exchange(-1); want >= 0) settings.pad_mode = want, changed = true;
         if (const int want = ntr::pad::aim_mode.exchange(-1); want >= 0 && want <= 1) settings.aim_mode = want, changed = true;

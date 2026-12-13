@@ -354,21 +354,23 @@ final class GameMenu {
                             prefs.edit().putBoolean("rumble", on).apply();
                             NativeInput.nativeSetRumble(on);
                         });
-                toggle(list, "Action prompt", eur ? "USA release only: off on this Europe ROM."
-                                                  : "Speak / Read / Lift / Open above what is in front of Link.",
-                        prefs.getBoolean("action_prompt", false), on -> {
-                            prefs.edit().putBoolean("action_prompt", on).apply();
-                            NativeInput.nativeSetActionPrompt(on);
-                        });
-                toggle(list, "Button names in text", "With Button actions, the game's instructions for the stylus "
-                        + "name the buttons that do it instead.",
-                        prefs.getBoolean("button_text", false), on -> {
-                            prefs.edit().putBoolean("button_text", on).apply();
-                            NativeInput.nativeSetButtonText(on);
-                        });
-            }
-            if (cfg.trainControls) {  // Spirit Tracks: Phantom Zelda (st_zelda.hpp), the same row as the PC's menu
+            } else {
                 section(list, "Enhancements");
+            }
+            // (both games: the same rows, as on the PC's menu; Phantom Hourglass's prompt is its USA release's only)
+            toggle(list, "Action prompt", cfg.boatControls && eur ? "USA release only: off on this Europe ROM."
+                                                                 : "Speak / Read / Lift / Open above what is in front of Link.",
+                    prefs.getBoolean("action_prompt", false), on -> {
+                        prefs.edit().putBoolean("action_prompt", on).apply();
+                        NativeInput.nativeSetActionPrompt(on);
+                    });
+            toggle(list, "Button names in text", "With Button actions, the game's instructions for the stylus "
+                    + "name the buttons that do it instead.",
+                    prefs.getBoolean("button_text", false), on -> {
+                        prefs.edit().putBoolean("button_text", on).apply();
+                        NativeInput.nativeSetButtonText(on);
+                    });
+            if (cfg.trainControls) {  // Spirit Tracks: Phantom Zelda (st_zelda.hpp), the same row as the PC's menu
                 list.addView(label("Phantom Zelda", eur ? "USA release only: the DS's stylus on this Europe ROM."
                         : "The ZELDA button (or a controller's D-pad Up) with the stick: Drawn path draws her path, "
                         + "Free move hands her the stick. A tap turns the view; held, it calls her."));

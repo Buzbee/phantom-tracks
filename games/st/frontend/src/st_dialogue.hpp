@@ -16,10 +16,9 @@
 // hle_st_bmg_entry; recomp/hle_st.txt's hook on ov000 02067548), commit 4797c2a. Differences: rewritten at the lookup
 // instead of by a scan of main RAM, and files named by group instead of by the ROM's file names.
 //
-// The rules: none yet. PH-PC-Recomp has no Spirit Tracks rules, and a rule needs the CRC of the game's own page, which
-// is not taken from the ROM here. With --dev, every message the game looks up is logged with each page's CRC
-// ("text: <group> <message> page <n> crc <crc32>: ..."), on the player's own machine, to write them from. Until
-// st_dialogue_rules.cpp has some, has_rules() is false and the setting's rows are not shown.
+// The rules: st_dialogue_rules.cpp, their pages and CRCs from LinkFarore's ST-PC-Recomp (runtime/data/dialogue.txt,
+// commit 3c9ab82), the wording this program's own. With --dev, every message the game looks up is logged with each
+// page's CRC ("text: <group> <message> page <n> crc <crc32>: ..."), on the player's own machine, to write more from.
 #pragma once
 
 #include <cstdint>
