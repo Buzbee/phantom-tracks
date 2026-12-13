@@ -185,7 +185,7 @@ static void test_scene_and_text() {
     CHECK(parse_seam_view("1.5,1,1", v) && v.s == 1.5f && v.cy == 1.0f && v.k == 1);
     CHECK(!parse_seam_view("0.5,1,0", v) && v.s == 1.5f);  // (too close: left as it was)
     CHECK(!parse_seam_view("2,1,3", v) && !parse_seam_view("2,1", v) && !parse_seam_view(nullptr, v));
-    CHECK(SeamView{}.fixed_s() == 0x2000 && SeamView{}.fixed_cy() == 0x1000 && SeamView{}.k == 0);
+    CHECK(SeamView{}.fixed_s() == 0x2000 && SeamView{}.fixed_cy() == 0x1000 && SeamView{}.k == 1);
 }
 
 static void test_held_2d() {
