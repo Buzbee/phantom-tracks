@@ -28,7 +28,7 @@ std::vector<const AchievementView*> filtered_achievements(const AchievementsSnap
 
 // The Settings page shows one category at a time (kCategory, the line of chips at its top); the buttons at the end
 // (Continue, Report a bug, Quit) are on every one.
-enum RowId { kCategory, kScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kWide, kFps, kFullscreen, kMinimap, kMinimapEdit, kStick, kLanguage, kLid, kTrain, kTrainDetent, kTrainQueue, kAutoDuet, kFluteSong, kButtonText,
+enum RowId { kCategory, kScreen, kTwoScreen, kRenderer, kResolution, kTextures, kFixes, kFrameRate, kPicture, kHdText, kSubtitles, kWide, kFps, kFullscreen, kMinimap, kMinimapEdit, kStick, kLanguage, kLid, kTrain, kTrainDetent, kTrainQueue, kAutoDuet, kFluteSong, kButtonText,
              kPadPlay, kPadMode, kPointerSpeed, kChoiceSelect, kAimMode, kAimSpeed, kItemHold, kPadLayout, kBindFace, kBindMove, kBindReset,
              kKeyLayout, kKeyFace, kKeyMove, kKeyExtra, kKeyReset,
              kDev, kDevFirst, kDevLast = kDevFirst + ntr::dev::kRowCount - 1,  // (the shared rows, dev_menu.hpp)
@@ -47,7 +47,7 @@ constexpr int kCaptureBlow = ntr::kDsButtons, kCaptureLid = ntr::kDsButtons + 1,
 // The category a Settings row is in (-1: on every one).
 int row_category(int row) {
     switch (row) {
-        case kScreen: case kPicture: case kHdText: case kSubtitles: case kFps: case kFullscreen: case kMinimap: case kMinimapEdit: return 0;
+        case kScreen: case kTwoScreen: case kPicture: case kHdText: case kSubtitles: case kFps: case kFullscreen: case kMinimap: case kMinimapEdit: return 0;
         case kRenderer: case kResolution: case kTextures: case kFixes: case kFrameRate: case kWide: return 1;
         case kStick: case kLanguage: case kLid: case kTrain: case kTrainDetent: case kTrainQueue: case kAutoDuet: case kFluteSong: case kButtonText: return 2;
         case kPadPlay: case kPadMode: case kPointerSpeed: case kChoiceSelect: case kAimMode: case kAimSpeed: case kItemHold: case kPadLayout: case kBindFace: case kBindMove: case kBindReset: return kButtonsCategory;
@@ -108,6 +108,9 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h, floa
     r.resize(kRowCount);
     r[kCategory] = {"", {kCategoryNames, kCategoryNames + kCategories}, category, std::vector<bool>(kCategories, true), {}, {}};
     r[kScreen] = {"Screen", {"Touch", "Top", "Both", "Single"}, int(s.layout), {true, true, true, true}, {}, {}};
+    // (Single: a scene the DS splits over both screens, a boss fight, as its two halves one above the other or as one
+    // picture from one camera taking in both: single_screen.hpp, ntr/seam_camera.h. One camera needs a GPU renderer.)
+    r[kTwoScreen] = {"Two-screen scenes", {"Two halves", "One camera"}, s.one_camera ? 1 : 0, {true, true}, {}, {}};
     r[kRenderer] = {"Renderer", {"Software", "OpenGL", "Compute"}, !s.gpu ? 0 : s.compute ? 2 : 1,
                     {true, !s.gpu_failed, !s.gpu_failed}, {}, {}};
     {
@@ -380,6 +383,7 @@ MenuResult Menu::choose(int row, int choice, MenuState& s) {
         case kPicture: s.smooth = choice == 1; break;
         case kHdText: s.hd_text = choice == 1; break;
         case kSubtitles: s.subtitles = choice == 1; break;
+        case kTwoScreen: s.one_camera = choice == 1; break;
         case kButtonText: s.button_text = choice == 1; break;
         case kWide:
             if (choice != 0 && !s.gpu) return MenuResult::None;

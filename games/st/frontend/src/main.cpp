@@ -139,6 +139,7 @@ namespace fs = std::filesystem;
 using ntr::Layout;
 
 extern "C" int ffcc_join_screens;  // (melonDS, third_party/CMakeLists.txt: two-screen 3D shown joined)
+#include "ntr/seam_camera.h"  // (the seam camera: ffcc_seam_k, _s, _cy, read by melonDS)
 
 namespace {
 
@@ -339,6 +340,7 @@ struct Settings {
     bool interp = false;  // 3D at 60 fps: the game's 30 fps 3D blended (synced with frame_rate > 0)
     bool perf_log = false;  // developer option: the frame timing log in log.txt too (perf_log.hpp)
     bool minimap = true;      // PC: the screen not shown, small in a corner (minimap.hpp; the phone has its own)
+    bool one_camera = false;  // Single: two-screen scenes as one picture ("Two-screen scenes", single_screen.hpp)
     ntr::MapPlace map_place;  // ...where, and how big (minimap_place=side,mx,my,scale; absent: the default place)
     bool dev = false;       // developer only, by hand (dev=1) or the launcher: the Dev rows on the menu (--dev for one run)
 };
@@ -402,6 +404,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "train_map") ntr::parse_vehicle_binds(v, ntr::VehicleSet::Train, s.train_binds);
 #ifndef __ANDROID__
         else if (k == "minimap") s.minimap = v == "1";
+        else if (k == "one_camera") s.one_camera = v == "1";
         else if (k == "minimap_place") ntr::minimap::parse(v, s.map_place);
 #endif
         else if (k == "blow_key") {
@@ -469,6 +472,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "language=" << language_name(s.language) << "\n";
 #ifndef __ANDROID__
     f << "minimap=" << (s.minimap ? 1 : 0) << "\n";
+    f << "one_camera=" << (s.one_camera ? 1 : 0) << "\n";
     if (s.map_place.custom) f << "minimap_place=" << ntr::minimap::format(s.map_place) << "\n";
 #endif
     if (s.dev) f << "dev=1\n";  // (developer only: written back only when set)
@@ -1570,6 +1574,7 @@ private:
         const int extra = view.wide ? frame.wide_extra : 0;  // (0 until the renderer has made the change)
         // (Once per emulated frame: the pictures between frames at 120-240 Hz show the same screens.)
         const bool moved = count_game_frame && last_wide_layer_ >= 0 && frame.wide_layer != last_wide_layer_;
+        const int before_wide_layer = last_wide_layer_;  // (the screen engine A was on in the frame before this one)
         if (count_game_frame) {
             last_wide_layer_ = frame.wide_layer;
             dual_run_ = moved ? std::min(dual_run_ + 1, 1000) : 0;
@@ -1659,6 +1664,15 @@ private:
                     else title_banner_.reset();
                 }
                 if (title_mode && title_banner_.on(4)) sf.title = 2;
+                // Two-screen 3D as one picture (the "Two-screen scenes" setting: One camera; LinkFarore's seam camera,
+                // ntr/seam_camera.h): in play, with a GPU renderer (layer renders). (His also frames the title so;
+                // here the title keeps its joined view, TitleJoined, which comes first.)
+                {
+                    const bool one_cam = view.one_camera && dual_3d_ && frame.gl_texture && sf.playing == 1;
+                    one_cam_.want(layer_want_, one_cam);
+                    one_cam_.judge(frame, before_wide_layer, count_game_frame);
+                    sf.one_camera = one_cam;
+                }
                 sf.peek = s_.single_peek.load();
                 if (ntr::single_scene_of(sf) != ntr::SingleScene::Field) s_.single_peek = false;  // (the field's)
                 const ntr::SingleScene scene = ntr::single_scene(sf);
@@ -1685,6 +1699,10 @@ private:
             }
         }
         const bool single = view.layout == Layout::Single && !two_displays && !flute_single;
+        // The seam camera's view for the geometry engine (melonDS; from the next 3D on): only in the one-camera scene.
+        const bool seam = single && single_.scene == ntr::SingleScene::OneCamera;
+        if (seam) ffcc_seam_s = ntr::seam_view().fixed_s(), ffcc_seam_cy = ntr::seam_view().fixed_cy();
+        ffcc_seam_k = seam ? ntr::seam_view().k : -1;
         // The layer renders the scene draws from (single_layers.hpp), asked for the next frame, once a game frame; none
         // outside Single or with the software renderer.
         if (count_game_frame) {
@@ -1701,6 +1719,13 @@ private:
         ntr::MovedPieces board_moved;  // (the menu board's corner buttons)
         if (single && single_.custom)  // (the menu board, the file select: drawn from layer renders)
             boards_.draw(*gl_, frame, single_, view.smooth, board_moved);
+        if (seam) {  // (two-screen 3D as one picture; its first frame, before the 3D's layer render: the view's screen)
+            if (!one_cam_.draw(*gl_, frame, single_, view.smooth))
+                gl_->screen(frame, ntr::seam_view().k, single_.picture, view.smooth, extra > 0,
+                            layer_held(ntr::seam_view().k));
+        } else {
+            one_cam_.not_drawn();
+        }
         if (single && single_.framed) {  // (the panes' frames: a border a little outside each)
             const float b = std::max(2.0f, float(h) * 0.006f);
             for (const ntr::Rect* r : {&v.top, &v.bottom})
@@ -1939,6 +1964,7 @@ private:
             ms.subtitles = view.subtitles;
             ms.button_text = view.button_text;
             ms.minimap = view.minimap;
+            ms.one_camera = view.one_camera;
             ms.buttons = view.buttons;
             ms.pad_play = view.pad_play;
             ms.train = view.train;
@@ -2245,6 +2271,7 @@ private:
     ntr::SingleMessage message_;     // the other screen's message box, over the field (single_draw.hpp)
     bool single_hints_ = false;      // the field's key hints are shown (with the HUD, no message)
     ntr::SingleBoards boards_;       // the menu board and the file select (single_draw.hpp)
+    ntr::SingleOneCamera one_cam_;   // two-screen 3D as one picture (single_draw.hpp, ntr/seam_camera.h)
     int last_wide_layer_ = -1;    // two-screen 3D: the screen engine A was on last frame,
     int dual_run_ = 0;            // frames in a row it changed screens,
     int dual_still_ = 0;          // frames since it last did,
@@ -3178,6 +3205,9 @@ int main(int argc, char** argv) {
     if (!script_path.empty() && !load_script(script_path, script, error)) return error_box(error), 1;
 
     Settings settings = testing ? Settings{} : load_settings(settings_path);
+    // (the Single layout's seam camera, another framing to try in game: PT_SEAM="s,cy,k", single_screen.hpp)
+    if (const char* seam = std::getenv("PT_SEAM"); seam && !ntr::parse_seam_view(seam, ntr::seam_view()))
+        std::fprintf(stderr, "PT_SEAM=%s: not s,cy,k (s 1-4, cy 0-2, k 0 or 1); left as it was\n", seam);
     int flute_song_pick = 0;  // (the menu's "play a song" row: the song chosen)
 #ifndef __ANDROID__
     ntr::pad::flute_auto_duet.store(settings.auto_duet);  // (the menu's Auto Duet; the phone has its own switch)
@@ -3465,6 +3495,7 @@ int main(int argc, char** argv) {
         ms.subtitles = settings.subtitles;
         ms.button_text = settings.button_text;
         ms.minimap = settings.minimap;
+        ms.one_camera = settings.one_camera;
         ms.buttons = settings.buttons;
         ms.pad_play = settings.pad_play;
         ms.train = settings.train;
@@ -3551,6 +3582,7 @@ int main(int argc, char** argv) {
         settings.language = ms.language;
         ntr::pad::unpaced = ms.unpaced;  // (not saved: every start is paced again)
         settings.minimap = ms.minimap;
+        settings.one_camera = ms.one_camera;
         settings.button_text = ms.button_text;
         if (r == ntr::MenuResult::PulseLid) {  // "Close and open": back to the game, the DS shut for a moment
             menu.open = false;
@@ -4177,6 +4209,7 @@ int main(int argc, char** argv) {
             st::set_hd_text_enabled(settings.hd_text || settings.subtitles);
             changed = true;
         }
+        if (const int want = ntr::pad::one_camera.exchange(-1); want >= 0) settings.one_camera = want != 0, changed = true;
         if (const int want = ntr::pad::subtitles.exchange(-1); want >= 0) {
             settings.subtitles = want != 0;
             st::set_hd_text_enabled(settings.hd_text || settings.subtitles);

@@ -46,6 +46,10 @@ public final class NativeInput {
     /** Top text on touch: with only the touch screen shown, the top screen's dialogue as subtitles on it. */
     public static native void nativeSetSubtitles(boolean on);
 
+    /** The Single screen's two-screen scenes (a boss fight on both screens): one picture from one camera (on), or the
+     *  two halves one above the other (off). */
+    public static native void nativeSetOneCamera(boolean on);
+
     /** The pad editor's controller map (PadMap's text: the gamepad button each DS button is). */
     public static native void nativeSetPadMap(String map);
     /** A vehicle's buttons (VehicleMap's text: the DS button each action is); set: 0 the train, 1 the ship. */

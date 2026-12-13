@@ -54,6 +54,11 @@ add_test(NAME single_screen COMMAND test_single_screen)
 add_executable(test_single_layers ${NTR_ENGINE_DIR}/tests/test_single_layers.cpp)
 target_include_directories(test_single_layers PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME single_layers COMMAND test_single_layers)
+# The seam camera (runtime/include/ntr/seam_camera.h, frontend/src/single_screen.hpp, header only): the clip matrix's
+# move to the one wide view, which 3D renders are made, touches on the one picture.
+add_executable(test_seam_camera ${NTR_ENGINE_DIR}/tests/test_seam_camera.cpp)
+target_include_directories(test_seam_camera PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME seam_camera COMMAND test_seam_camera)
 
 # The 3D texture filters (third_party/texfilter): sizes, the RGB6A5 range, on / off transparency, the soft
 # see-through fallback.

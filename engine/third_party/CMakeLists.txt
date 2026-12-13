@@ -76,6 +76,14 @@ ffcc_patch(gpu3d_src GPU3D.cpp "                        MatrixLoad4x4(ProjMatrix
   "                        MatrixLoad4x4(ProjMatrix, (s32*)ExecParams);\n                        if (ffcc_join_screens && ProjMatrix[9] > 8192 && ProjMatrix[9] < 12288) ProjMatrix[9] = 8192; // ffcc patch (ffcc_join_screens)\n                        else if (ffcc_join_screens && ProjMatrix[9] < -8192 && ProjMatrix[9] > -12288) ProjMatrix[9] = -8192;\n")
 ffcc_patch(gpu3d_src GPU3D.cpp "bool FfccGxReplaying = false;\n"
   "bool FfccGxReplaying = false;\nextern \"C\" int ffcc_join_screens = 0; // the two screens are shown joined (frontend: Spirit Tracks)\nint FfccWideFollowScene = 0; // the full-screen viewport follows the scene each frame (VBlank; the game sets it: Spirit Tracks)\n")
+# The seam camera (runtime/include/ntr/seam_camera.h; the Single layout's one picture of a two-screen scene, after
+# LinkFarore's PH-PC-Recomp gpu3d.c update_clip): while the game thread sets ffcc_seam_k, the clip matrix is moved to
+# the one wide view. Rebuilt when the view changes too, not only the matrices. Vertices, BoxTest, PosTest and the
+# matrix read back by the game all see it, as on his, so the game's own culling follows the wider view.
+ffcc_patch(gpu3d_src GPU3D.cpp "void GPU3D::UpdateClipMatrix() noexcept\n{\n    if (!ClipMatrixDirty) return;\n    ClipMatrixDirty = false;\n\n    memcpy(ClipMatrix, ProjMatrix, 16*4);\n    MatrixMult4x4(ClipMatrix, PosMatrix);\n}\n"
+  "void GPU3D::UpdateClipMatrix() noexcept\n{\n    static int ffcc_seam_was[3] = {-1, 0x1000, 0}; // ffcc patch: the seam camera's view the matrix was made for\n    const bool ffcc_seam_moved = ffcc_seam_was[0] != ffcc_seam_k || ffcc_seam_was[1] != ffcc_seam_s || ffcc_seam_was[2] != ffcc_seam_cy;\n    if (!ClipMatrixDirty && !ffcc_seam_moved) return;\n    ClipMatrixDirty = false;\n    ffcc_seam_was[0] = ffcc_seam_k; ffcc_seam_was[1] = ffcc_seam_s; ffcc_seam_was[2] = ffcc_seam_cy;\n\n    memcpy(ClipMatrix, ProjMatrix, 16*4);\n    MatrixMult4x4(ClipMatrix, PosMatrix);\n    if (ffcc_seam_k >= 0) ffcc_seam_clip(ClipMatrix, ffcc_seam_s, ffcc_seam_cy, ffcc_seam_k); // ffcc patch\n}\n")
+ffcc_patch(gpu3d_src GPU3D.cpp "bool FfccGxReplaying = false;\n"
+  "bool FfccGxReplaying = false;\n}\n#include \"ntr/seam_camera.h\" // ffcc patch: the seam camera\nextern \"C\" { int ffcc_seam_k = -1; int32_t ffcc_seam_s = 0x1000, ffcc_seam_cy = 0; }\nnamespace melonDS\n{\n")
 ffcc_write_patched(gpu3d_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D.cpp)
 
 # GPU3D_OpenGL.cpp: with FfccWideExtra set, the 3D texture is (256 + 2 * extra) pixels wide (a widescreen picture; the
@@ -113,6 +121,9 @@ ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "    glDrawElements(primtype, numindice
   "    glDrawElements(primtype, numindices, GL_UNSIGNED_SHORT, (void*)(uintptr_t)(rp->IndicesOffset * 2));\n    ph_unbind_wrap_samplers(); // ph patch\n")
 ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "    glDrawElements(GL_LINES, numindices, GL_UNSIGNED_SHORT, (void*)(uintptr_t)(rp->EdgeIndicesOffset * 2));\n"
   "    glDrawElements(GL_LINES, numindices, GL_UNSIGNED_SHORT, (void*)(uintptr_t)(rp->EdgeIndicesOffset * 2));\n    ph_unbind_wrap_samplers(); // ph patch\n")
+# The seam camera: a frame whose 3D render GPU.cpp skips keeps the last picture (FfccSeamSkip3D, patched there).
+ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "void GLRenderer3D::RenderFrame()\n{\n"
+  "extern bool FfccSeamSkip3D; // ffcc patch\nvoid GLRenderer3D::RenderFrame()\n{\n    if (FfccSeamSkip3D) return; // ffcc patch: the seam camera shows the other screen's view\n")
 ffcc_write_patched(gpu3d_gl_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_OpenGL.cpp)
 
 # GPU_OpenGL.cpp: with FfccWideExtra set, the final output (both screens' layers) is (256 + 2 * extra) pixels wide: engine
@@ -402,6 +413,8 @@ ffcc_patch(gpu3d_compute_src GPU3D_Compute.cpp "            GLuint prevShader = 
   "            GLuint prevShader = 0;\n            GLuint prevTexture = 0;\n            GLuint prevSamplers[3] = {0, 0, 0};\n            for (int i = 0; i < numVariants; i++)\n            {\n                GLuint shader = 0;\n                if (variants[i].Texture == 0)\n                {\n                    shader = shadersNoTexture[variants[i].BlendMode];\n                }\n                else\n                {\n                    shader = shadersUseTexture[variants[i].BlendMode];\n\n                    // ph patch: track sampler per texture unit and compute texunit unconditionally for repeated capture variants\n                    GLuint texunit = (variants[i].Texture == (GLuint)-1) ? 1 : (variants[i].Texture == (GLuint)-2) ? 2 : 0;\n                    if (variants[i].Texture != prevTexture)\n                    {\n                        if (texunit == 0)\n                            glBindTexture(GL_TEXTURE_2D_ARRAY, variants[i].Texture);\n                        prevTexture = variants[i].Texture;\n                    }\n                    if (variants[i].Sampler != prevSamplers[texunit])\n                    {\n                        glBindSampler(texunit, variants[i].Sampler);\n                        prevSamplers[texunit] = variants[i].Sampler;\n                    }\n                }\n")
 ffcc_patch(gpu3d_compute_src GPU3D_Compute.cpp "    glBindSampler(0, 0);\n    glBindSampler(1, 0);\n"
   "    glBindSampler(0, 0);\n    glBindSampler(1, 0);\n    glBindSampler(2, 0); // ph patch\n")
+ffcc_patch(gpu3d_compute_src GPU3D_Compute.cpp "void ComputeRenderer3D::RenderFrame()\n{\n"
+  "extern bool FfccSeamSkip3D; // ffcc patch\nvoid ComputeRenderer3D::RenderFrame()\n{\n    if (FfccSeamSkip3D) return; // ffcc patch: the seam camera (GPU.cpp)\n")
 ffcc_write_patched(gpu3d_compute_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_Compute.cpp)
 file(READ ${MS}/GPU3D_Compute_shaders.h gpu3d_compute_sh)
 string(REPLACE "\r\n" "\n" gpu3d_compute_sh "${gpu3d_compute_sh}")
@@ -428,6 +441,19 @@ ffcc_patch(gpu_src GPU.cpp "        Rend->Start3DRendering();\n" "        { Ffcc
 ffcc_patch(gpu_src GPU.cpp "        Rend->DrawSprites(0);\n" "        { FfccRenderTimer ffcc_t; Rend->DrawSprites(0); }\n")
 ffcc_patch(gpu_src GPU.cpp "    Rend->SwapBuffers();\n" "    { FfccRenderTimer ffcc_t; Rend->SwapBuffers(); }\n")
 ffcc_patch(gpu_src GPU.cpp "        Rend->Finish3DRendering();\n" "        { FfccRenderTimer ffcc_t; Rend->Finish3DRendering(); }\n")
+# The seam camera (runtime/include/ntr/seam_camera.h): only the chosen screen's 3D is drawn, the other screen's renders
+# are skipped (his g_3d_skip_parity), so engine A's 3D keeps the one view whichever screen engine A is on. The GL and
+# Compute renderers leave their last picture when told to skip (FfccSeamSkip3D); the software one, whose render thread
+# must be started for each frame it waits on, always renders (the Single layout has no layer renders there and does not
+# ask for the seam camera).
+ffcc_patch(gpu_src GPU.cpp "        { FfccRenderTimer ffcc_t; Rend->Start3DRendering(); }\n"
+  "        static FfccSeamSkip ffcc_seam_st = {0, -1, 0}; // ffcc patch: the seam camera\n        FfccSeamSkip3D = !ffcc_seam_render(&ffcc_seam_st, ffcc_seam_k, ScreenSwap ? 1 : 0, ffcc_seam_drawn_swap);\n        { FfccRenderTimer ffcc_t; Rend->Start3DRendering(); }\n")
+ffcc_patch(gpu_src GPU.cpp "        if (line < 191)\n            { FfccRenderTimer ffcc_t; Rend->DrawSprites(line+1); }\n"
+  "        if (line < 191)\n            { FfccRenderTimer ffcc_t; Rend->DrawSprites(line+1); }\n        if (line == 191) ffcc_seam_drawn_swap = ScreenSwap ? 1 : 0; // ffcc patch: the seam camera\n")
+ffcc_patch(gpu_src GPU.cpp "#include <chrono> // ffcc patch\n"
+  "#include <chrono> // ffcc patch\n#include \"ntr/seam_camera.h\" // ffcc patch: the seam camera\n")
+ffcc_patch(gpu_src GPU.cpp "int FfccRenderTiming = 0;\n"
+  "int FfccRenderTiming = 0;\nbool FfccSeamSkip3D = false; // ffcc patch: the seam camera skips this frame's 3D render (GL and Compute renderers)\nstatic int ffcc_seam_drawn_swap = 0;\n")
 ffcc_write_patched(gpu_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU.cpp)
 
 set(melonDS_HOMEPAGE_URL "https://melonds.kuribo64.net")
@@ -627,7 +653,9 @@ set_target_properties(melonds_core PROPERTIES CXX_STANDARD 17)
 target_include_directories(melonds_core SYSTEM PUBLIC ${MS} ${CMAKE_CURRENT_BINARY_DIR}/melonds_gen)
 # (melonds_patched first: its texture cache headers replace melonDS's everywhere, see the texture filters above)
 target_include_directories(melonds_core SYSTEM BEFORE PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched)
-target_link_libraries(melonds_core PUBLIC ntr_texfilter)  # (engine/third_party/texfilter; its header is in the cache's)
+target_link_libraries(melonds_core PUBLIC ntr_texfilter)
+# (the seam camera's clip transform and render choice: runtime/include/ntr/seam_camera.h, in GPU3D.cpp and GPU.cpp)
+target_include_directories(melonds_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../runtime/include)  # (engine/third_party/texfilter; its header is in the cache's)
 # (PlatformOGL.h's fallback for MELONDS_GL_HEADER is double-quoted, so define it as melonDS's frontend does.)
 target_compile_definitions(melonds_core PUBLIC OGLRENDERER_ENABLED MELONDS_GL_HEADER=\"frontend/glad/glad.h\")
 
