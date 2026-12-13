@@ -2710,10 +2710,10 @@ TextControls text_controls(const ntr::ButtonMap& m, bool pad_play, bool stick, i
         return n.empty() ? std::string("?") : n;
     };
     for (const auto& [tok, ds] : kTokens) t.names[tok] = key(ds);
-    if (m.key[ntr::kDsUp] == SDL_SCANCODE_UP && m.key[ntr::kDsDown] == SDL_SCANCODE_DOWN &&
+    if (!icons && m.key[ntr::kDsUp] == SDL_SCANCODE_UP && m.key[ntr::kDsDown] == SDL_SCANCODE_DOWN &&
         m.key[ntr::kDsLeft] == SDL_SCANCODE_LEFT && m.key[ntr::kDsRight] == SDL_SCANCODE_RIGHT)
-        t.names["MOVE"] = icons ? ntr::icons::arrow_keys_icon() : "the arrow keys";
-    else {  // ("WASD"; "I/J/K/Numpad 5" when a name is longer than a letter)
+        t.names["MOVE"] = "the arrow keys";
+    else {  // ("WASD", or the four keys' icons; "I/J/K/Numpad 5" when a name is longer than a letter)
         const std::string k[4] = {key(ntr::kDsUp), key(ntr::kDsLeft), key(ntr::kDsDown), key(ntr::kDsRight)};
         const bool letters = std::all_of(std::begin(k), std::end(k), [](const std::string& s) {
             return s.size() == 1 || ntr::icons::starts_with_icon(s);

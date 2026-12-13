@@ -89,8 +89,6 @@ std::string key_icon(int scancode) {
     return "";
 }
 
-std::string arrow_keys_icon() { return utf8(kArrowKeys); }
-
 std::string spaced(const std::string& name) {
     std::string out;
     for (size_t i = 0; i < name.size();) {

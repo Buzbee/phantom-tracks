@@ -32,7 +32,7 @@ ICONS = (
     + [(KB, n) for n in ["return", "escape", "backspace_icon_alternative", "tab_icon", "space_icon", "minus", "equals",
                          "bracket_open", "bracket_close", "slash_back", "semicolon", "apostrophe", "comma", "period",
                          "slash_forward", "insert", "delete", "end", "arrow_right", "arrow_left", "arrow_down",
-                         "arrow_up", "arrows_none"]]
+                         "arrow_up"]]
 )
 
 

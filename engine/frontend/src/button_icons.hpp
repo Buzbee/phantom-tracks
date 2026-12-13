@@ -26,8 +26,7 @@ enum PadIcon {
 enum class Family { Xbox, PlayStation, Nintendo };
 constexpr uint32_t kKeys = kFirst + 3 * kPadIcons;  // A-Z, 1-9, 0, F1-F12, then button_icons.cpp's kOtherKeys
 constexpr uint32_t kLetters = 26, kDigits = 10, kFunctionKeys = 12, kOtherKeyCount = 22;
-constexpr uint32_t kArrowKeys = kKeys + kLetters + kDigits + kFunctionKeys + kOtherKeyCount;  // (the four together)
-constexpr uint32_t kLast = kArrowKeys;
+constexpr uint32_t kLast = kKeys + kLetters + kDigits + kFunctionKeys + kOtherKeyCount - 1;
 
 constexpr bool is_icon(uint32_t codepoint) { return codepoint >= kFirst && codepoint <= kLast; }
 // The text is an icon, or begins with one.
@@ -41,7 +40,6 @@ std::string button_icon(Family family, int pad_button, int face);
 // One of the phone's on-screen DS buttons (ntr::DsButton).
 std::string ds_button_icon(int ds);
 std::string key_icon(int scancode);
-std::string arrow_keys_icon();
 // The name for the game's messages: a space after each icon. The game steps past a character its font lacks by its
 // replacement character's width, too little for an icon; the space is the rest (<game>_text.cpp centres it in both).
 std::string spaced(const std::string& name);

@@ -54,14 +54,13 @@ static void keys() {
     for (int k = 0; k < 512; k++) {
         const std::string s = key_icon(k);
         if (s.empty()) continue;
-        CHECK(code(s) >= kKeys && code(s) < kArrowKeys);
+        CHECK(code(s) >= kKeys && code(s) <= kLast);
         seen.insert(code(s));
         count++;
     }
     CHECK(count == int(kLetters + kDigits + kFunctionKeys + kOtherKeyCount) && int(seen.size()) == count);
     CHECK(code(key_icon(4)) == kKeys && code(key_icon(29)) == kKeys + 25);  // (A, Z)
     for (int k : {-1, 0, 75, 78, 74, 88, 225, 229}) CHECK(key_icon(k).empty());  // (Page Up, the numpad, Shift...)
-    CHECK(code(arrow_keys_icon()) == kArrowKeys);
 }
 
 static void text() {
