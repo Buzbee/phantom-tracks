@@ -60,6 +60,10 @@ struct ModeAddresses {
 const ModeAddresses& mode_addresses();
 // 1 the adventure (in play), 0 the title or the file select, -1 anything else (a mode changing, the start-up).
 int game_mode_playing(const std::function<uint32_t(uint32_t)>& peek32);
+// The title (GameModeTitleScreen, its attract scenes too).
+bool game_mode_title(const std::function<uint32_t(uint32_t)>& peek32);
+// The file select's GameMode is up (its vtable, ModeAddresses::vt_file_select): the Single layout's file select board.
+bool game_mode_file_select(const std::function<uint32_t(uint32_t)>& peek32);
 // The touch-screen UI shown (ModeAddresses::ui), or -2 when its state is not there.
 int ui_mode(const std::function<uint32_t(uint32_t)>& peek32);
 

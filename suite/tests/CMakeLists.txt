@@ -30,6 +30,11 @@ find_package(Threads REQUIRED)
 target_link_libraries(test_lid_pulse PRIVATE Threads::Threads)
 add_test(NAME lid_pulse COMMAND test_lid_pulse)
 
+# Whether the built game is this program's (frontend/src/game_id.hpp): Play builds it again when it is not.
+add_executable(test_game_id ${NTR_ENGINE_DIR}/tests/test_game_id.cpp)
+target_include_directories(test_game_id PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME game_id COMMAND test_game_id)
+
 add_executable(test_suite_launcher
   ${NTR_ENGINE_DIR}/tests/test_suite_launcher.cpp
   ${NTR_ENGINE_DIR}/frontend/src/pc_updater.cpp
@@ -45,6 +50,10 @@ add_test(NAME suite_launcher COMMAND test_suite_launcher)
 add_executable(test_single_screen ${NTR_ENGINE_DIR}/tests/test_single_screen.cpp)
 target_include_directories(test_single_screen PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME single_screen COMMAND test_single_screen)
+# The Single layout's layer renders (frontend/src/single_layers.hpp, header only): the jobs asked for, finding them.
+add_executable(test_single_layers ${NTR_ENGINE_DIR}/tests/test_single_layers.cpp)
+target_include_directories(test_single_layers PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME single_layers COMMAND test_single_layers)
 
 # The 3D texture filters (third_party/texfilter): sizes, the RGB6A5 range, on / off transparency, the soft
 # see-through fallback.

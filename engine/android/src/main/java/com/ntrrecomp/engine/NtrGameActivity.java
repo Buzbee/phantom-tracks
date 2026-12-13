@@ -246,8 +246,8 @@ public class NtrGameActivity extends SDLActivity {
             NativeInput.nativeSetFreeCam(prefs.getBoolean("free_cam", false));
             NativeInput.nativeSetRumble(prefs.getBoolean("rumble", false));
             NativeInput.nativeSetActionPrompt(prefs.getBoolean("action_prompt", false));
-            NativeInput.nativeSetButtonText(prefs.getBoolean("button_text", false));
         }
+        NativeInput.nativeSetButtonText(prefs.getBoolean("button_text", false));  // (both games)
         NativeInput.nativeSetFixes(Math.max(0, Math.min(3, prefs.getInt("fixes", 0))));
         NativeInput.nativeSetFps(false);  // (the phone's counter is the FpsBadge, not drawn in the picture)
         setFpsShown(prefs.getBoolean("fps", false));

@@ -7,6 +7,7 @@ add_library(ntr_runtime STATIC
   src/gl_between.cpp
   src/gx_match.cpp
   src/gx_stream.cpp
+  src/layer_jobs.cpp
   src/melon_platform.cpp
   src/savestate.cpp)
 target_include_directories(ntr_runtime PUBLIC include PRIVATE src)

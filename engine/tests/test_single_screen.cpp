@@ -159,7 +159,140 @@ static void test_layout_single_is_touch() {
     CHECK(inside(p.views.bottom, 2400, 1080) && close_to(p.views.bottom.x, (2400 - p.views.bottom.w) / 2));
 }
 
+static void test_title() {
+    // The title's scene comes first: the logo on the top screen, or over both.
+    SingleFrame f;
+    f.dual_3d = true, f.playing = 0, f.title = 1;
+    CHECK(single_scene(f) == SingleScene::Title);
+    f.title = 2;
+    CHECK(single_scene(f) == SingleScene::TitleJoined);
+    f.title = 0;
+    CHECK(single_scene(f) == SingleScene::Stitched);
+    // The top screen's wide picture covers a 16:9 window; the touch screen, unseen, the same place (taps anywhere).
+    const float W = 1920, H = 1080;
+    SingleViews s = compute_single_views(W, H, SingleScene::Title, k169, 2);
+    CHECK(s.views.top_shown && s.views.bottom_shown && s.touch_unseen && s.title_words);
+    CHECK(s.views.top.w >= W - 0.5f && s.views.top.h >= H - 0.5f);
+    CHECK(close_to(s.views.top.x + s.views.top.w / 2, W / 2) && close_to(s.views.top.y + s.views.top.h / 2, H / 2));
+    CHECK(s.views.bottom.x == s.views.top.x && s.views.bottom.w == s.views.top.w);
+    CHECK(s.words_y > H * 0.6f && s.copyright_y > s.words_y && s.copyright_y < H);
+    int x = 0, y = 0;
+    to_ds(s.views.bottom, k169, W / 2, H / 2, x, y);
+    CHECK(x >= 126 && x <= 130 && y >= 94 && y <= 98);  // (the middle of the window: the middle of the DS screen)
+    // A 4:3 picture in a wide window is fitted to the height (the logo kept whole), not cropped.
+    s = compute_single_views(W, H, SingleScene::Title, 0, 2);
+    CHECK(close_to(s.views.top.h, H) && close_to(s.views.top.w, H * 256 / 192) && inside(s.views.top, W, H));
+    // Joined: as stitched, the words over the lower screen.
+    s = compute_single_views(W, H, SingleScene::TitleJoined, k169, 2);
+    const SingleViews st = compute_single_views(W, H, SingleScene::Stitched, k169, 2);
+    CHECK(s.views.top.y == st.views.top.y && s.views.bottom.h == st.views.bottom.h && !s.touch_unseen);
+    CHECK(s.title_words && s.words_y > s.views.bottom.y && s.copyright_y < s.views.bottom.y + s.views.bottom.h);
+    CHECK(std::string_view(single_scene_name(SingleScene::Title)) == "title");
+}
+
+static void test_message_place() {
+    // The message box over the field: at the top, 0.8 of the picture's DS scale, centred; at most 62% of the width.
+    const Rect p{0, 0, 1920, 1080};
+    Rect r = place_message_box(p, 224, 77);
+    const float s = 1080.0f / 192.0f * 0.8f;
+    CHECK(close_to(r.w, 224 * s) && close_to(r.h, 77 * s) && close_to(r.y, 108) && close_to(r.x + r.w / 2, 960));
+    r = place_message_box({0, 0, 800, 1080}, 224, 77);  // (a narrow picture: kept to 62% of its width)
+    CHECK(close_to(r.w, 800 * 0.62f) && close_to(r.x, 400 - 800 * 0.31f));
+    r = place_message_box(p, 0, 10);
+    CHECK(r.w == 0 && r.h == 0);
+}
+
+static void test_hints() {
+    // The map peek: Field only; the top screen alone (no touch screen).
+    SingleFrame f;
+    f.playing = 1, f.wide_layer = 1, f.peek = true;
+    CHECK(single_scene(f) == SingleScene::Peek);
+    f.playing = 0;
+    CHECK(single_scene(f) == SingleScene::Panels);
+    f.playing = 1, f.dual_3d = true;
+    CHECK(single_scene(f) == SingleScene::Stitched);
+    const float W = 1920, H = 1080;
+    SingleViews p = compute_single_views(W, H, SingleScene::Peek, k169, 1);
+    CHECK(p.views.top_shown && !p.views.bottom_shown && p.views.top.h > H * 0.9f);
+    // The minimap's place is kept when it is not shown (the hints go beside it).
+    SingleViews s = compute_single_views(W, H, SingleScene::Field, k169, 1, false);
+    CHECK(!s.mini_shown && s.mini.w > 0);
+    // Hints right-aligned left of the minimap, stacked; off: in the corner.
+    const float h = 0.062f * H;
+    MiniHintRects r = place_mini_hints(s, true, 200, 150, h);
+    CHECK(close_to(r.map.x + r.map.w, s.mini.x - h * 0.22f) && close_to(r.hide.x + r.hide.w, r.map.x + r.map.w));
+    CHECK(close_to(r.map.y, s.mini.y) && r.hide.y > r.map.y + h);
+    r = place_mini_hints(s, false, 200, 150, h);
+    CHECK(close_to(r.map.x + r.map.w, s.picture.x + s.picture.w - H * 0.025f));
+    // The train's minimap on the left: the hints to its right, left-aligned.
+    const SingleViews t = compute_single_views(W, H, SingleScene::Field, k169, 1, true, false, true);
+    r = place_mini_hints(t, true, 200, 150, h);
+    CHECK(close_to(r.map.x, t.mini.x + t.mini.w + h * 0.22f) && close_to(r.hide.x, r.map.x));
+    // Hits: the last added on top; outside, none.
+    HintHits hits;
+    hits.add(r.map, HintAction::Map);
+    hits.add(r.hide, HintAction::Hide);
+    hits.add({0, 0, 0, 10}, HintAction::Map);  // (empty: not added)
+    CHECK(hits.count == 2);
+    CHECK(hits.at(r.map.x + 1, r.map.y + 1) == HintAction::Map && hits.at(r.hide.x + 1, r.hide.y + 1) == HintAction::Hide);
+    CHECK(hits.at(W - 1, H - 1) == HintAction::None);
+    CHECK(std::string_view(single_scene_name(SingleScene::Peek)) == "map peek");
+}
+
+static void test_boards() {
+    SingleFrame f;
+    f.playing = 1, f.wide_layer = 0, f.board = true;
+    CHECK(single_scene(f) == SingleScene::Board);
+    f.playing = 0;
+    CHECK(single_scene(f) == SingleScene::Panels);  // (not in play: not a menu board)
+    f.file_select = true;
+    CHECK(single_scene(f) == SingleScene::FileSelect);
+    const float W = 1920, H = 1080;
+    // The board: 544 x 224 DS pixels at least; the panels in the middle of each half, the same height.
+    SingleViews s = compute_single_views(W, H, SingleScene::Board, k169, 0);
+    const float sc = std::min(W / 544.0f, H / 224.0f);
+    CHECK(s.custom && close_to(s.board_scale, sc) && s.board_w >= 544 && s.board_h >= 224);
+    CHECK(close_to(s.views.top.w, 256 * sc) && close_to(s.views.top.y, s.views.bottom.y) && s.views.top.x < s.views.bottom.x);
+    CHECK(close_to(s.views.top.x + s.views.top.w / 2, s.board_w * 0.25f * sc, 1.0f) && inside(s.views.bottom, W, H));
+    // The file select: the list at the right in a wide window, at 80% of the height; else at the bottom.
+    s = compute_single_views(W, H, SingleScene::FileSelect, k169, 1);
+    CHECK(s.custom && s.side && close_to(s.views.bottom.h, H * 0.80f) && close_to(s.views.bottom.x + s.views.bottom.w, W - H * 0.04f) && !s.views.top_shown);
+    CHECK(s.views.top.x + s.views.top.w < s.views.bottom.x);
+    s = compute_single_views(1200, 1000, SingleScene::FileSelect, 0, 1);
+    CHECK(!s.side && close_to(s.views.bottom.h, 660) && s.views.top.y + s.views.top.h < s.views.bottom.y);
+    // A corner button drawn elsewhere: a press on it is on its place on the touch screen.
+    MovedPieces m;
+    m.add(220, 160, 256, 192, {1800, 960, 72, 64});
+    int x = 0, y = 0;
+    CHECK(m.to_ds(1800, 960, x, y) && x == 220 && y == 160);
+    CHECK(m.to_ds(1871, 1023, x, y) && x == 255 && y == 191);
+    CHECK(!m.to_ds(10, 10, x, y));
+    CHECK(std::string_view(single_scene_name(SingleScene::Board)) == "menu board");
+}
+
+static void test_shop() {
+    SingleFrame f;
+    f.playing = 1, f.dual_3d = true, f.shop = true;
+    CHECK(single_scene(f) == SingleScene::Shop);
+    f.shop = false;
+    CHECK(single_scene(f) == SingleScene::Stitched);
+    const SingleViews s = compute_single_views(1920, 1080, SingleScene::Shop, k169, 2);
+    CHECK(s.custom && !s.views.top_shown && !s.views.bottom_shown);  // (presses: the monitor's own)
+    // 1280 x 720 units, fitted and centred.
+    ShopGeo g = shop_geo(1920, 1080);
+    CHECK(close_to(g.u, 1.5f) && close_to(g.ox, 0) && close_to(g.oy, 0));
+    g = shop_geo(2560, 1080);
+    CHECK(close_to(g.u, 1.5f) && close_to(g.ox, 320) && close_to(g.at(100, 10, 20, 30).x, 470));
+    CHECK(close_to(shop_row_height(5), 92) && close_to(shop_row_height(8), 460.0f / 8) && close_to(shop_row_height(0), 80));
+    CHECK(std::string_view(single_scene_name(SingleScene::Shop)) == "shop");
+}
+
 int main() {
+    test_title();
+    test_shop();
+    test_boards();
+    test_hints();
+    test_message_place();
     test_scenes();
     test_field();
     test_map();
