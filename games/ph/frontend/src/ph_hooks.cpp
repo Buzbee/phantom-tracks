@@ -7,6 +7,8 @@
 
 extern "C" int ph_find_exit(NtrCpu* c);  // ph_temple.cpp
 extern "C" void ph_camera_update(NtrCpu* c, const uint32_t* args);  // ph_freecam.cpp
+extern "C" int ph_freecam_restore(NtrCpu* c);  // ph_freecam.cpp
+extern "C" void ph_freecam_aim(NtrCpu* c, const uint32_t* args);  // ph_freecam.cpp
 extern "C" int ph_freecam_touch_angle(NtrCpu* c);  // ph_freecam.cpp
 extern "C" int ph_freecam_point_angle(NtrCpu* c);  // ph_freecam.cpp
 
@@ -89,6 +91,8 @@ void* find_hook(const char* name) {
         {"ph_perspective_aspect", reinterpret_cast<void*>(&ph_perspective_aspect)},
         {"ph_camera_planes", reinterpret_cast<void*>(&ph_camera_planes)},
         {"ph_camera_update", reinterpret_cast<void*>(&ph_camera_update)},
+        {"ph_freecam_restore", reinterpret_cast<void*>(&ph_freecam_restore)},
+        {"ph_freecam_aim", reinterpret_cast<void*>(&ph_freecam_aim)},
         {"ph_freecam_touch_angle", reinterpret_cast<void*>(&ph_freecam_touch_angle)},
         {"ph_freecam_point_angle", reinterpret_cast<void*>(&ph_freecam_point_angle)},
         {"ntr_nitro_save_context", reinterpret_cast<void*>(&ntr_nitro_save_context)},

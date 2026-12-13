@@ -11,6 +11,10 @@ namespace {
 FreeCam g_state;
 bool g_enabled = false;
 float g_applied = 0;  // the turn on the active camera (applied_yaw)
+// The last camera swung: the position the game gave it, and the one put in its place.
+struct Swung {
+    uint32_t cam = 0, game[3] = {}, placed[3] = {};
+} g_swung;
 }  // namespace
 
 FreeCam& state() { return g_state; }
@@ -20,6 +24,20 @@ float applied_yaw() { return g_enabled ? g_applied : 0.0f; }
 
 }  // namespace ph::freecam
 
+// The game's own camera code on entry (r0: the camera; AZEE, overlay 0): its step (0x02086D48), its update (0x02087040)
+// and another controller starting (0x02087B18, 0x0208765C, 0x020877F0). The position the game gave it goes back in: a
+// controller takes its angle from where the camera is (13, when an item comes out), so it would else start at the swung
+// position, and the turn would be added to itself, again at each change.
+extern "C" int ph_freecam_restore(NtrCpu* c) {
+    using ph::freecam::g_swung;
+    const uint32_t cam = c->r[0];
+    if (!g_swung.cam || cam != g_swung.cam) return 0;
+    bool ours = true;  // (not when the game, or a loaded state, has moved it since)
+    for (int i = 0; i < 3; i++) ours = ours && ntr_rd32(c, cam + 0x260 + 4 * i) == g_swung.placed[i];
+    for (int i = 0; ours && i < 3; i++) ntr_wr32(c, cam + 0x260 + 4 * i, g_swung.game[i]);
+    return 0;
+}
+
 // Overlay 0 0x02087040 (AZEE): the camera's update, after it ran (args[0]: the camera).
 extern "C" void ph_camera_update(NtrCpu* c, const uint32_t* args) {
     using namespace ph::freecam;
@@ -28,11 +46,11 @@ extern "C" void ph_camera_update(NtrCpu* c, const uint32_t* args) {
     if (!g_enabled || !detail::in_ram(cam)) return;
     const Peek peek = [c](uint32_t a) { return ntr_rd32(c, a); };
     if (cam != active_camera(peek)) return;
-    g_applied = 0;
+    g_applied = 0, g_swung.cam = 0;
     if (fc.weight() < 0.002f) return;
-    // only the controller that ran in play (a scene that hands the camera to another, a cutscene's, is left as the
+    // only the controllers that ran in play (a scene that hands the camera to another, a cutscene's, is left as the
     // game frames it)
-    if (fc.has_ctrl() && ntr_rd32(c, cam + 0x160) != fc.ctrl()) return;
+    if (!fc.of_play(ntr_rd32(c, cam + 0x160))) return;
     float p[3], l[3], np[3];
     for (int i = 0; i < 3; i++)
         p[i] = detail::q12(ntr_rd32(c, cam + 0x260 + 4 * i)), l[i] = detail::q12(ntr_rd32(c, cam + 0x26C + 4 * i));
@@ -41,7 +59,11 @@ extern "C" void ph_camera_update(NtrCpu* c, const uint32_t* args) {
     if (!orbit(p, l, yaw, fc.height() * fc.weight(), np, m)) return;
     g_applied = yaw;
     for (int k = 0; k < 12; k++) ntr_wr32(c, cam + 0x1C + 4 * k, uint32_t(m[k]));
-    for (int i = 0; i < 3; i++) ntr_wr32(c, cam + 0x260 + 4 * i, uint32_t(detail::to_q12(np[i])));
+    g_swung.cam = cam;
+    for (int i = 0; i < 3; i++) {
+        g_swung.game[i] = ntr_rd32(c, cam + 0x260 + 4 * i), g_swung.placed[i] = uint32_t(detail::to_q12(np[i]));
+        ntr_wr32(c, cam + 0x260 + 4 * i, g_swung.placed[i]);
+    }
 }
 
 // ldrsh rN, [r0, #0x26] (r0: the camera + 0x200), the camera's angle: the free camera's turn goes with it.
@@ -59,3 +81,15 @@ extern "C" int ph_freecam_touch_angle(NtrCpu* c) { return load_camera_angle(c, 5
 // Main 0x0202B988 and 0x0202B998 (AZEE), a touch on a point of the world (someone to talk to, a thing to lift)? The area
 // it takes is laid out square to the camera: without the turn it shrinks to nothing a quarter turn round.
 extern "C" int ph_freecam_point_angle(NtrCpu* c) { return load_camera_angle(c, 0); }
+
+// Overlay 0 0x020B0D88 (AZEE), PlayerControl's aim with an item held ready, after it ran (args[1]: where it wrote it; r0:
+// it did): the stylus's way from the middle of the screen, taken for the world's as it is. The view moves that way, and
+// the bow, the grappling hook and the boomerang use it: with the camera turned it has to turn too.
+extern "C" void ph_freecam_aim(NtrCpu* c, const uint32_t* args) {
+    const float yaw = ph::freecam::applied_yaw();
+    if (yaw == 0 || c->r[0] == 0) return;
+    float x = ph::freecam::detail::q12(ntr_rd32(c, args[1])), z = ph::freecam::detail::q12(ntr_rd32(c, args[1] + 8));
+    ph::freecam::turn_stick(x, z, yaw);
+    ntr_wr32(c, args[1], uint32_t(ph::freecam::detail::to_q12(x)));
+    ntr_wr32(c, args[1] + 8, uint32_t(ph::freecam::detail::to_q12(z)));
+}

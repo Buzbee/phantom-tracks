@@ -1094,7 +1094,7 @@ public:
                                : 0;
             ph::freecam::set_enabled(enabled);
             ph::freecam::state().frame(enabled, on, cam != 0, float(s_.right_x.load()) / 1000.0f,
-                                       float(s_.right_y.load()) / 1000.0f, cam ? rt_->peek32(cam + 0x160) : 0);
+                                       float(s_.right_y.load()) / 1000.0f, cam ? rt_->peek32(cam + 0x160) : 0, message || cutscene);
         }
         // The action prompt and the Mercay number sign's "Read" (ph_prompt.hpp, ph_mapobj.hpp): the USA release's
         // addresses, so nothing on the Europe one. The number sign is read whatever the setting; its drawing panel

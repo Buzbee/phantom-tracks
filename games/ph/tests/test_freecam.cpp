@@ -138,12 +138,28 @@ static void test_dead_zone() {
     CHECK(near(y / x, 4.0f / 3.0f) && near(std::sqrt(x * x + y * y), (0.5f - kStickDead) / (1 - kStickDead)));
 }
 
+// The controllers the camera is turned under: play's own, the item view's too, and not a cutscene's.
+static void test_controllers() {
+    FreeCam fc;
+    CHECK(fc.of_play(3));  // (none noted yet)
+    fc.frame(true, true, true, 0, 0, 0);
+    CHECK(fc.of_play(0) && fc.of_play(kItemCtrl) && !fc.of_play(3));
+    fc.frame(true, true, true, 0, 0, 5);
+    fc.frame(true, true, false, 0, 0, 0);  // (Link busy: a throw)
+    CHECK(fc.of_play(0) && fc.of_play(5) && fc.of_play(kItemCtrl));
+    fc.frame(true, true, false, 0, 0, 0, true);  // (a cutscene: only the one that ran last)
+    CHECK(fc.of_play(5) && !fc.of_play(0) && !fc.of_play(kItemCtrl));
+    fc.frame(true, true, true, 0, 0, 0);
+    CHECK(fc.of_play(0) && fc.of_play(kItemCtrl) && !fc.of_play(40));
+}
+
 int main() {
     test_active_camera();
     test_orbit();
     test_frame();
     test_directions();
     test_dead_zone();
+    test_controllers();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     else std::printf("freecam: all tests passed\n");
     return failures ? 1 : 0;
