@@ -1,0 +1,194 @@
+// Phantom Zelda's controls (the "Phantom Zelda" setting: Drawn path (DS), the default, or Free move). In the Tower of
+// Spirits, and the castle before it, Zelda's spirit takes over a Phantom. On the DS the player touches the swirl at her
+// feet and draws a path; she walks it when the stylus lifts. A round icon at the bottom left of the touch screen turns
+// the view to her and back, and "Call", above it while she is away, brings her back.
+//
+// The Zelda key (keyboard R; a controller's D-pad Up while she is there; the phone's ZELDA button):
+// - Drawn path (DS): the stylus works as on the DS. Hold the key and steer: a path leaves her swirl the way the stick
+//   points, written into her own path list as it grows, so the game draws its line; let go and she walks it while
+//   the stick is Link's again. Ended on a Warp Phantom's eyes or a Torch Phantom's unlit torch, the line to it is
+//   drawn instead (as the stylus would). A quick press turns the view to her and back; held while "Call" shows, it
+//   calls her. With the key unused nothing changes.
+// - Free move: a press hands the stick to her and back (the view goes with it). While she has it, the stick walks her
+//   the way it walks Link and A draws the line to a Warp eye or a torch in view. Held while "Call" shows, it calls her.
+// - Riding her shield: A with the stick pushed hops off that way (the DS's double tap).
+//
+// How: her path record (P) holds her points (VecFx32, +0x880 begin, end, room 100; storage at +0x3D0), an offset for
+// each (s16 x3, +0xAE8; storage +0x890) and the point she walks to (+0xAF8). Her standing state walks any path it
+// finds; her walk's step (ov093 func_ov093_0216b060, hooked before and after) heads for the current point. Free move
+// keeps that point two units ahead of her the way the stick points while it is pushed; let go, her own spot is the
+// last point, so the game ends the walk where she stands. The DS's path line (func_ov093_0216b60c) and its end marker
+// (func_ov093_021691e0) are skipped while she has the stick.
+//
+// Ported from LinkFarore's ST-PC-Recomp (commit 3c9ab82): runtime/src/assist_st.c zelda_icons, zelda_world,
+// zelda_path_ok, zelda_path, zelda_npts, zelda_point, zelda_stick, hle_st_zelda_step, hle_st_zelda_pathdraw,
+// hle_st_zelda_pathmark, zelda_tap_view, zelda_kind, zelda_line_targets, zelda_line_to, zelda_pen_seen, zelda_drawn,
+// zelda_riding, zelda_hop_off and zelda_frame. Not ported: the "Ride" target of the action prompt (zelda_ride), and
+// the camera chain (st_cam_chain: its base address is not certain on any release). The camera here is NitroSystem's
+// (NNS_G3dGlb), noted while Link's touch movement runs (st_pad.cpp).
+//
+// Addresses: the land player record data_027e0478 (+0x328 her actor: its position +0, its facing +0x24), data_027e0ce0
+// (+0x3C a cutscene's records; +0x40 -> +0x32C Link's actor), gpActorManager 0x027E0CE4, gpMapObjManager 0x027E0CE8 and
+// NNS_G3dGlb 0x027E0208 are in DTCM, the same in every release. The record's offsets, the step's arguments (r1 P, r2
+// her position, r3 her speed) and the actors' IDs are ST-PC-Recomp's measurements on the USA release: the controls
+// are the USA release's only (usable()), Europe keeps the DS's (its hooks are there, inert).
+//
+// Pure: the game's memory through Mem (tests/test_st_zelda.cpp).
+#pragma once
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "obj_rect.hpp"
+#include "touch_seq.hpp"
+
+namespace st::zelda {
+
+constexpr uint32_t kLand = 0x027E0478;       // data_027e0478: the land player record (+0x328 her actor)
+constexpr uint32_t kPlayers = 0x027E0CE0;    // data_027e0ce0 (+0x3C a cutscene's records, +0x40 -> +0x32C Link)
+constexpr uint32_t kActors = 0x027E0CE4;     // gpActorManager
+constexpr uint32_t kMapObjs = 0x027E0CE8;    // gpMapObjManager
+constexpr uint32_t kG3dGlb = 0x027E0208;     // NNS_G3dGlb: +0x08 the projection, +0x4C the camera
+
+// The controls are the USA release's (the offsets above were measured there).
+bool usable(const std::string& game_code, int revision);
+
+// The game's memory: words, and halfwords made of them.
+struct Mem {
+    std::function<uint32_t(uint32_t)> rd;
+    std::function<void(uint32_t, uint32_t)> wr;
+    uint32_t r32(uint32_t a) const { return rd(a & ~3u); }
+    uint16_t r16(uint32_t a) const { return uint16_t(rd(a & ~3u) >> (8 * (a & 2))); }
+    void w32(uint32_t a, uint32_t v) const { wr(a & ~3u, v); }
+    void w16(uint32_t a, uint16_t v) const;
+};
+
+constexpr uint32_t fcc(char a, char b, char c, char d) {
+    return uint32_t(uint8_t(a)) << 24 | uint32_t(uint8_t(b)) << 16 | uint32_t(uint8_t(c)) << 8 | uint32_t(uint8_t(d));
+}
+
+// Her path record.
+bool path_ok(const Mem& m, uint32_t p);
+uint32_t find_path(const Mem& m, uint32_t hint);  // (hint: the last one found; 0 none)
+int points(const Mem& m, uint32_t p);
+void set_point(const Mem& m, uint32_t p, int i, float x, float y, float z);
+void set_points(const Mem& m, uint32_t p, int n);  // the lists' ends: n points
+
+bool her_world(const Mem& m, float& x, float& y, float& z);
+bool link_world(const Mem& m, float& x, float& y, float& z);  // (false in a cutscene)
+bool riding(float lx, float ly, float lz, float hx, float hy, float hz);  // Link on her shield
+
+// Which Phantom she is in (PHTM, PMTB Torch, PMTC Warp, PMTD Wrecker), 0 none known.
+uint32_t kind(const Mem& m);
+// What her line can be drawn to: a Warp Phantom's eyes ("Warp"), a Torch Phantom's unlit torches ("Light").
+struct Target {
+    float x = 0, y = 0, z = 0;
+};
+constexpr int kMaxTargets = 32;
+int line_targets(const Mem& m, uint32_t kind, Target* out, const char** verb);
+
+// The camera (NNS_G3dGlb's, 4x3 and 4x4 as floats); false when it is the identity (a screen-space pass left it).
+struct Camera {
+    float c[12] = {}, p[16] = {};
+    bool ok = false;
+};
+bool read_camera(const Mem& m, Camera& cam);
+bool project(const Camera& cam, float x, float y, float z, float& sx, float& sy);  // (touch-screen pixels)
+// The stick's way on the ground as the camera shows it (as Link walks): a unit world direction.
+void stick_dir(const Camera& cam, float sx, float sy, float& dx, float& dz);
+
+// The round view icon and "Call", from the touch screen's sprites (bottom left).
+struct Box {
+    float x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    float cx() const { return (x0 + x1) * 0.5f; }
+    float cy() const { return (y0 + y1) * 0.5f; }
+};
+struct Icons {
+    bool view = false, call = false;
+    bool on_her = false;  // the view is on her (the icon shows Link's face)
+    Box view_box, call_box;
+};
+Icons find_icons(const std::vector<ntr::ObjRect>& objs);
+
+// What the frontend steers and the step hook reads (the game thread: on_frame and the hooks).
+struct Steer {
+    bool on = false;      // the controls usable (the release, a field)
+    bool mode = false;    // Free move: the stick is hers
+    int halt = 0;         // handed back: she stops at her next step
+    int warp = 0;         // a line to a thing is being followed (hands off)
+    bool push = false;    // the stick pushed (for her)
+    float dx = 0, dz = 1, tilt = 0;
+    uint32_t kind = 0;
+    bool drawing = false;  // a path is being drawn: she waits
+    uint32_t path = 0;
+    int steps = 0;
+};
+Steer& steer();
+
+// The walk step's hooks: before it (r3 her speed, maybe changed) and after it (the facing put back while drawing).
+struct StepHold {
+    bool hold = false;
+    uint32_t pos = 0;
+    uint16_t face = 0;
+};
+StepHold step_pre(const Mem& m, Steer& s, uint32_t path, uint32_t pos, uint32_t& r3);
+void step_post(const Mem& m, const StepHold& h);
+bool skip_path_line(const Steer& s);  // the DS's path line and marker are not drawn
+
+// One frame of the controls.
+struct In {
+    bool on = false;       // usable now: the release, the setting known, a field (no train, aiming, cutscene, talk)
+    bool free_move = false;  // the setting: Free move (else Drawn path)
+    Icons icons;
+    Camera cam;
+    float sx = 0, sy = 0;  // the stick (screen right / down, -1..1)
+    bool link_screen = false;  // where Link is on the touch screen (a hop off her shield lands from there)
+    float link_x = 128, link_y = 96;
+    bool key = false;      // the Zelda key held
+    bool action = false;   // A held
+    bool slash = false;    // B held
+    bool touching = false;  // the player touches the screen (a finger, the mouse)
+};
+struct Out {
+    bool active = false;      // she is there (her icons, or aboard)
+    bool link_stands = false;  // the stick and A are hers this frame: Link's are at rest
+    bool marker = false;      // a thing her line can be drawn to: its word above it
+    const char* verb = nullptr;
+    float mx = 0, my = 0;
+    int steering = -1;  // for the HUD: -1 not there, 0 Link has the stick, 1 Zelda, 2 Drawn path, 3 drawing, 4 aboard
+    bool viewed = false;  // the view is on her
+    Icons icons;
+    const char* toast = nullptr;
+};
+
+class Controller {
+public:
+    // The frame's taps and lines go into `seq` (when it is idle). Steer() is updated for the step hook.
+    Out frame(const Mem& m, const In& in, ntr::TouchSeq& seq);
+    void reset();  // (a state loaded, the game restarted)
+
+    static constexpr int kHold = 20, kCool = 40, kHalt = 8, kWarp = 90, kGone = 90, kHopWait = 90, kHopStill = 40;
+
+private:
+    void tap_view(ntr::TouchSeq& seq);
+    void line_to(ntr::TouchSeq& seq, float zx, float zy, float bx, float by);
+    bool pen_seen(const In& in, float x, float y, float z, float hx, float hz) const;
+    bool drawn(const Mem& m, const In& in, ntr::TouchSeq& seq, float mag, float wx, float wy, float wz, Out& out);
+
+    Icons icons_;
+    int hold_ = 0, cool_ = 0, gone_ = 0, lwait_ = 0, hop_wait_ = 0, hop_still_ = 0;
+    bool called_ = false, view_ours_ = false;
+    bool link_ok_ = false;  // (Link's place this frame, for pen_seen)
+    float link_wx_ = 0, link_wz_ = 0;
+    float hop_x_ = 0, hop_z_ = 0;
+    struct Pen {
+        bool on = false, back = false;
+        int n = 0, target = -1;
+        float cx = 0, cy = 0, cz = 0, lx = 0, lz = 0, tx = 0, ty = 0;
+    } pen_;
+    bool prev_key_ = false, prev_action_ = false, prev_slash_ = false;
+};
+
+}  // namespace st::zelda

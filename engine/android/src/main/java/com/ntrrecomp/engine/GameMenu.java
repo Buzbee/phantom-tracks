@@ -367,6 +367,19 @@ final class GameMenu {
                             NativeInput.nativeSetButtonText(on);
                         });
             }
+            if (cfg.trainControls) {  // Spirit Tracks: Phantom Zelda (st_zelda.hpp), the same row as the PC's menu
+                section(list, "Enhancements");
+                list.addView(label("Phantom Zelda", eur ? "USA release only: the DS's stylus on this Europe ROM."
+                        : "The ZELDA button (or a controller's D-pad Up) with the stick: Drawn path draws her path, "
+                        + "Free move hands her the stick. A tap turns the view; held, it calls her."));
+                final int zm = eur ? 0 : Math.max(0, Math.min(1, prefs.getInt("zelda_move", 0)));
+                chips(list, new String[] {"Drawn path (DS)", "Free move"}, zm, i -> {
+                    if (eur) return;
+                    prefs.edit().putInt("zelda_move", i).apply();
+                    NativeInput.nativeSetZeldaMove(i);
+                    refresh();
+                }, null);
+            }
             if (cfg.achievementsHandler != null) {
                 final File achFile = new File(gameFilesDir(), "saves/achievements.txt");
                 row(list, cfg.achievementsHandler.menuLabel(achFile, true), () ->

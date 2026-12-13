@@ -187,7 +187,7 @@ private:
         int option = -1;        // index into view.options
         int option_delta = 0;   // -1 / +1 for stepper or toggle
         int control_ds = -1;    // 0..11 DsButton
-        int control_extra = -1; // 0 = blow_key, 1 = lid_key
+        int control_extra = -1; // 0 = blow_key, 1 = lid_key, 2 = zelda_key
         int control_preset = -1; // 0=Nintendo, 1=Xbox, 2=DefaultKeys, 3=WasdKeys, 4=the vehicle's defaults
         int test_state = -1;    // index into view.test_states
         std::string text;

@@ -89,6 +89,12 @@ uint32_t pad_held();
 bool link_on_screen(int& x, int& y);
 // The way Link faced on the touch screen then (a unit vector, y down; st_pad_a_tap); false: not known yet.
 bool link_facing(float& x, float& y);
+namespace zelda {
+struct Camera;
+}
+// The game's camera (NNS_G3dGlb) as Link's touch movement last saw it, at most a few frames ago (st_zelda.hpp: when
+// the frontend finds the state between frames left by a screen-space pass).
+bool zelda_camera(zelda::Camera& out);
 // Whether the player could move Link in the frame just run (st_pad_field); call once a frame, before the next runs.
 bool link_free_frame();
 // The pad's debug log (the pointer on / off, the blow): ST_PAD_DEBUG, or pad-debug.txt in the data folder.

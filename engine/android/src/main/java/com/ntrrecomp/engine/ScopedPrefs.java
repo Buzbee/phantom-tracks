@@ -184,6 +184,7 @@ final class ScopedPrefs {
                 putBoolean(ctx, registry, 0, "rumble", false);
                 putBoolean(ctx, registry, 0, "action_prompt", false);
                 putBoolean(ctx, registry, 0, "button_text", false);
+                putInt(ctx, registry, 0, "zelda_move", 0);
             } else {
                 final List<GameConfig> games = registry.games();
                 final int idx = Math.max(0, Math.min(games.size() - 1, scope - 1));
@@ -197,6 +198,7 @@ final class ScopedPrefs {
                     e.putBoolean("action_prompt", sh.getBoolean("action_prompt", false));
                     e.putBoolean("button_text", sh.getBoolean("button_text", false));
                 }
+                if (games.get(idx).trainControls) e.putInt("zelda_move", sh.getInt("zelda_move", 0));
                 e.apply();
             }
         } else if (category == 4) { // Launcher

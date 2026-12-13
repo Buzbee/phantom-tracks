@@ -1,0 +1,502 @@
+// Phantom Zelda's controls (st_zelda.hpp). Ported from LinkFarore's ST-PC-Recomp (commit 3c9ab82),
+// runtime/src/assist_st.c.
+#include "st_zelda.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace st::zelda {
+
+namespace {
+bool in_ram(uint32_t a) { return (a >= 0x02000000u && a < 0x02400000u) || (a >= 0x027E0000u && a < 0x027E4000u); }
+bool main_ram(uint32_t a) { return a >= 0x02000000u && a < 0x02400000u; }
+float q12(uint32_t v) { return float(int32_t(v)) / 4096.0f; }
+uint32_t fx(float v) { return uint32_t(int32_t(std::lround(v * 4096.0f))); }
+constexpr uint32_t kTableMax = 1024;  // (entries walked at most in a manager's table)
+
+// Path record offsets.
+constexpr uint32_t kBack = 0x10, kPts = 0x880, kPtsEnd = 0x884, kPtsRoom = 0x888, kPtsStore = 0x3D0;
+constexpr uint32_t kOffs = 0xAE8, kOffsEnd = 0xAEC, kOffsRoom = 0xAF0, kOffsStore = 0x890, kIndex = 0xAF8;
+constexpr uint32_t kHer = 0x328;   // (land record: her actor)
+constexpr uint32_t kFace = 0x24;   // (her actor: the facing, u16)
+}  // namespace
+
+void Mem::w16(uint32_t a, uint16_t v) const {
+    const uint32_t w = rd(a & ~3u);
+    const int sh = int(8 * (a & 2));
+    wr(a & ~3u, (w & ~(0xFFFFu << sh)) | uint32_t(v) << sh);
+}
+
+bool usable(const std::string& game_code, int revision) { return game_code == "BKIE" && revision == 0; }
+
+bool path_ok(const Mem& m, uint32_t p) {
+    return main_ram(p) && m.r32(p + kBack) == kLand && m.r32(p + kPtsRoom) == 100 && m.r32(p + kOffsRoom) == 100 &&
+           m.r32(p + kPts) == p + kPtsStore && m.r32(p + kOffs) == p + kOffsStore;
+}
+
+uint32_t find_path(const Mem& m, uint32_t hint) {
+    if (path_ok(m, hint)) return hint;
+    const uint32_t a = m.r32(kLand + kHer);
+    if (!main_ram(a)) return 0;
+    const uint32_t base = a & ~3u, from = base >= 0x02004000u ? base - 0x2000 : base;
+    for (uint32_t p = from; p < base + 0x6000 && p < 0x023FF000u; p += 4)
+        if (path_ok(m, p)) return p;
+    return 0;
+}
+
+int points(const Mem& m, uint32_t p) { return int(m.r32(p + kPtsEnd) - m.r32(p + kPts)) / 12; }
+
+void set_point(const Mem& m, uint32_t p, int i, float x, float y, float z) {
+    const uint32_t q = m.r32(p + kPts) + 12u * uint32_t(i), o = m.r32(p + kOffs) + 6u * uint32_t(i);
+    m.w32(q, fx(x)), m.w32(q + 4, fx(y)), m.w32(q + 8, fx(z));
+    m.w16(o, 0), m.w16(o + 2, 0), m.w16(o + 4, 0);
+}
+
+void set_points(const Mem& m, uint32_t p, int n) {
+    m.w32(p + kPtsEnd, m.r32(p + kPts) + 12u * uint32_t(n));
+    m.w32(p + kOffsEnd, m.r32(p + kOffs) + 6u * uint32_t(n));
+}
+
+bool her_world(const Mem& m, float& x, float& y, float& z) {
+    const uint32_t a = m.r32(kLand + kHer);
+    if (!main_ram(a)) return false;
+    x = q12(m.r32(a)), y = q12(m.r32(a + 4)), z = q12(m.r32(a + 8));
+    return true;
+}
+
+bool link_world(const Mem& m, float& x, float& y, float& z) {
+    const uint32_t r = m.r32(kPlayers);
+    if (!in_ram(r) || in_ram(m.r32(r + 0x3C))) return false;
+    const uint32_t l = m.r32(r + 0x40);
+    if (!in_ram(l)) return false;
+    const uint32_t p = m.r32(l + 0x32C);
+    if (!in_ram(p)) return false;
+    x = q12(m.r32(p)), y = q12(m.r32(p + 4)), z = q12(m.r32(p + 8));
+    return true;
+}
+
+bool riding(float lx, float ly, float lz, float hx, float hy, float hz) {
+    const float dx = lx - hx, dz = lz - hz, dy = ly - hy;
+    return dx * dx + dz * dz < 0.9f * 0.9f && dy > 0.9f && dy < 3.0f;
+}
+
+uint32_t kind(const Mem& m) {
+    const uint32_t mgr = m.r32(kActors);
+    if (!in_ram(mgr)) return 0;
+    const uint32_t t = m.r32(mgr), e = m.r32(mgr + 4);
+    for (uint32_t q = t; in_ram(q) && q < e && q < t + 4 * kTableMax; q += 4) {
+        const uint32_t a = m.r32(q), pr = in_ram(a) ? m.r32(a + 0x90) : 0;
+        if (!in_ram(pr)) continue;
+        const uint32_t id = m.r32(pr + 0x20);
+        if (id != fcc('P', 'H', 'T', 'M') && id != fcc('P', 'M', 'T', 'B') && id != fcc('P', 'M', 'T', 'C') &&
+            id != fcc('P', 'M', 'T', 'D'))
+            continue;
+        if ((m.r32(a + 0x58) & 3) == 1) return id;  // (alive, not shown: the one she is in)
+    }
+    return 0;
+}
+
+int line_targets(const Mem& m, uint32_t k, Target* out, const char** verb) {
+    int n = 0;
+    *verb = nullptr;
+    if (k == fcc('P', 'M', 'T', 'C')) {  // a Warp Phantom: its eyes
+        *verb = "Warp";
+        const uint32_t mgr = m.r32(kActors);
+        if (!in_ram(mgr)) return 0;
+        const uint32_t t = m.r32(mgr), e = m.r32(mgr + 4);
+        for (uint32_t q = t; in_ram(q) && q < e && q < t + 4 * kTableMax && n < kMaxTargets; q += 4) {
+            const uint32_t a = m.r32(q), pr = in_ram(a) ? m.r32(a + 0x90) : 0;
+            if (!in_ram(pr) || m.r32(pr + 0x20) != fcc('P', 'H', 'E', 'Y') || (m.r32(a + 0x58) & 3) != 3) continue;
+            out[n++] = {q12(m.r32(a + 4)), q12(m.r32(a + 8)) + 0.5f, q12(m.r32(a + 12))};
+        }
+    } else if (k == fcc('P', 'M', 'T', 'B')) {  // a Torch Phantom: unlit torches
+        *verb = "Light";
+        const uint32_t mgr = m.r32(kMapObjs);
+        if (!in_ram(mgr)) return 0;
+        const uint32_t t = m.r32(mgr), e = m.r32(mgr + 4);
+        for (uint32_t q = t; in_ram(q) && q < e && q < t + 4 * kTableMax && n < kMaxTargets; q += 4) {
+            const uint32_t a = m.r32(q), pr = in_ram(a) ? m.r32(a + 0x3C) : 0;
+            if (!in_ram(pr) || m.r32(pr + 0x10) != fcc('S', 'K', 'D', 'I') || int16_t(m.r16(a + 0x16)) == 1 ||
+                !(m.r16(a + 0x1C) & 1))
+                continue;
+            out[n++] = {q12(m.r32(a + 4)), q12(m.r32(a + 8)) + 0.6f, q12(m.r32(a + 12))};
+        }
+    }
+    return n;
+}
+
+bool read_camera(const Mem& m, Camera& cam) {
+    for (uint32_t i = 0; i < 12; i++) cam.c[i] = q12(m.r32(kG3dGlb + 0x4C + 4 * i));
+    for (uint32_t i = 0; i < 16; i++) cam.p[i] = q12(m.r32(kG3dGlb + 0x08 + 4 * i));
+    const bool identity = std::fabs(cam.c[0] - 1) < 0.01f && std::fabs(cam.c[4] - 1) < 0.01f &&
+                          std::fabs(cam.c[8] - 1) < 0.01f &&
+                          std::fabs(cam.c[9]) + std::fabs(cam.c[10]) + std::fabs(cam.c[11]) < 0.01f;
+    cam.ok = !identity;
+    return cam.ok;
+}
+
+bool project(const Camera& cam, float x, float y, float z, float& sx, float& sy) {
+    if (!cam.ok) return false;
+    float v[3], cl[4];
+    for (int j = 0; j < 3; j++) v[j] = x * cam.c[j] + y * cam.c[3 + j] + z * cam.c[6 + j] + cam.c[9 + j];
+    for (int j = 0; j < 4; j++) cl[j] = v[0] * cam.p[j] + v[1] * cam.p[4 + j] + v[2] * cam.p[8 + j] + cam.p[12 + j];
+    if (cl[3] < 0.01f) return false;
+    sx = (cl[0] / cl[3] + 1.0f) * 128.0f;
+    sy = (1.0f - cl[1] / cl[3]) * 96.0f;
+    return sx > -512 && sx < 768 && sy > -512 && sy < 704;
+}
+
+void stick_dir(const Camera& cam, float sx, float sy, float& dx, float& dz) {
+    float c0 = 1, c1 = 0, c6 = 0, c7 = 0;
+    if (cam.ok) c0 = cam.c[0], c1 = cam.c[1], c6 = cam.c[6], c7 = cam.c[7];
+    const float det = c0 * c7 - c6 * c1, vx = sx, vy = -sy;
+    float x, z;
+    if (std::fabs(det) < 1e-4f) x = sx, z = sy;
+    else x = (vx * c7 - c6 * vy) / det, z = (c0 * vy - c1 * vx) / det;
+    float mag = std::sqrt(x * x + z * z);
+    if (mag < 1e-4f) x = 0, z = 1, mag = 1;
+    dx = x / mag, dz = z / mag;
+}
+
+Icons find_icons(const std::vector<ntr::ObjRect>& objs) {
+    Icons out;
+    Box v{999, 999, -999, -999}, c{999, 999, -999, -999};
+    int nv = 0, nc = 0, face = -1, ring = -2;
+    for (const ntr::ObjRect& o : objs) {
+        if (o.x1 <= 6 || o.x0 >= 56 || o.y1 <= 112 || o.y0 >= 192) continue;  // (the bottom left)
+        const bool lower = o.y0 >= 144;
+        if (lower) {  // (the view icon: a 32x32 face in a ring of arrows; the face takes the ring's palette while it
+                      // shows Link, i.e. while the view is on her)
+            const int shape = (o.a0 >> 14) & 3, size = (o.a1 >> 14) & 3;
+            if (shape == 0 && size == 2) face = o.palette;
+            else ring = o.palette;
+        }
+        Box& u = lower ? v : c;
+        (lower ? nv : nc)++;
+        u.x0 = std::min(u.x0, o.x0), u.y0 = std::min(u.y0, o.y0);
+        u.x1 = std::max(u.x1, o.x1), u.y1 = std::max(u.y1, o.y1);
+    }
+    // (a face in a ring, not a message box; whole boxes, not the opaque pixels ST-PC-Recomp measured: a little room)
+    out.view = nv && face >= 0 && ring >= 0 && v.x0 >= -4 && v.x1 <= 64 && v.x1 - v.x0 >= 20 && v.y1 - v.y0 >= 20;
+    out.call = out.view && nc && c.x0 >= -4 && c.x1 - c.x0 >= 20 && c.y1 - c.y0 >= 12;
+    if (out.view) out.view_box = v, out.call_box = c, out.on_her = face == ring;
+    return out;
+}
+
+Steer& steer() {
+    static Steer s;
+    return s;
+}
+
+StepHold step_pre(const Mem& m, Steer& s, uint32_t p, uint32_t pos, uint32_t& r3) {
+    StepHold h;
+    if (!s.on) return h;
+    const uint32_t her = m.r32(kLand + kHer);
+    const bool hers = main_ram(pos) && pos == her && path_ok(m, p);
+    if (s.drawing && hers) {  // (her path is being drawn: she waits, as on the DS, unturned)
+        h.hold = true, h.pos = pos, h.face = m.r16(pos + kFace);
+        m.w16(p + kIndex, 0);
+        r3 = 0;
+    }
+    if ((s.mode || s.halt) && !s.warp && hers) {
+        if (!s.mode) s.push = false;  // (just handed back to Link: she stops where she is)
+        s.halt = 0;
+        const int n = points(m, p);
+        int i = m.r16(p + kIndex);
+        s.path = p, s.steps++;
+        const float x = q12(m.r32(pos)), y = q12(m.r32(pos + 4)), z = q12(m.r32(pos + 8));
+        if (n >= 2 && i < n) {
+            if (s.push) {  // the point she heads for stays ahead of her, the way the stick points
+                if (i > n - 2) i = n - 2, m.w16(p + kIndex, uint16_t(i));
+                const float lead = s.kind == fcc('P', 'M', 'T', 'D') ? 6.0f : 2.0f;  // (a Wrecker rolls on)
+                set_point(m, p, i, x + s.dx * lead, y, z + s.dz * lead);
+                if (s.tilt < 0.55f) r3 = uint32_t(int32_t(r3) / 2);  // (a light tilt: half her pace)
+            } else {  // let go: her own spot is the last point, and the game ends the walk there
+                m.w16(p + kIndex, uint16_t(n - 1));
+                set_point(m, p, n - 1, x, y, z);
+            }
+        }
+    }
+    return h;
+}
+
+void step_post(const Mem& m, const StepHold& h) {
+    if (h.hold) m.w16(h.pos + kFace, h.face);
+}
+
+bool skip_path_line(const Steer& s) { return s.on && s.mode; }
+
+void Controller::reset() {
+    *this = Controller{};
+    steer() = Steer{};
+}
+
+void Controller::tap_view(ntr::TouchSeq& seq) {
+    if (!icons_.view) return;  // (no icon: Link rides her shield)
+    seq.tap(int(std::lround(icons_.view_box.cx())), int(std::lround(icons_.view_box.cy())));
+    cool_ = kCool;
+}
+
+void Controller::line_to(ntr::TouchSeq& seq, float zx, float zy, float bx, float by) {
+    const int x0 = int(std::lround(zx)), y0 = int(std::lround(zy)), x1 = int(std::lround(bx)), y1 = int(std::lround(by));
+    seq.wait(2);
+    seq.press(x0, y0 + 2, 4);
+    seq.drag(x0, y0 + 2, x1, y1, 16);
+    seq.press(x1, y1, 4);
+    seq.wait(3);
+}
+
+bool Controller::pen_seen(const In& in, float x, float y, float z, float hx, float hz) const {
+    float sx, sy;
+    // (the view on her while the camera at hand is still Link's: she is off the screen in it, and the view follows
+    // her as it does him, so the point goes as far from Link as it is from her)
+    if (icons_.on_her && !(project(in.cam, hx, y, hz, sx, sy) && sx >= 0 && sx <= 256 && sy >= 0 && sy <= 192)) {
+        if (!link_ok_) return true;
+        x += link_wx_ - hx, z += link_wz_ - hz;
+    }
+    return project(in.cam, x, y, z, sx, sy) && sx >= 10 && sx <= 246 && sy >= 10 && sy <= 182;
+}
+
+bool Controller::drawn(const Mem& m, const In& in, ntr::TouchSeq& seq, float mag, float wx, float wy, float wz,
+                       Out& out) {
+    Steer& s = steer();
+    s.mode = false, s.push = false;
+    const uint32_t p = s.path = find_path(m, s.path);
+    if (in.key) {
+        hold_++;
+        if (!pen_.on && mag > 0.3f && p && !called_ && !seq.busy()) {  // the pen goes down on her swirl
+            pen_.on = true, pen_.n = 1, pen_.target = -1;
+            pen_.cx = pen_.lx = wx, pen_.cy = wy, pen_.cz = pen_.lz = wz;
+            set_point(m, p, 0, wx, wy, wz);
+            m.w16(p + kIndex, 0);
+            set_points(m, p, 1);
+            // (off the screen: the view goes to her while it is drawn, and back after)
+            if (!icons_.on_her && !cool_ && !pen_seen(in, wx, wy, wz, wx, wz)) tap_view(seq), pen_.back = true;
+        }
+        if (pen_.on && p) {
+            if (mag > 0.3f) {
+                float dx, dz;
+                stick_dir(in.cam, in.sx / mag, in.sy / mag, dx, dz);
+                const float t = (mag - 0.3f) / 0.7f, step = 0.03f + 0.09f * t * t;  // (about 7 units a second)
+                // (the pen stays on the screen, as the stylus does: a way off it is kept only along the edge)
+                for (int k = 0; k < 3; k++) {
+                    const float nx = pen_.cx + (k != 2 ? dx * step : 0), nz = pen_.cz + (k != 1 ? dz * step : 0);
+                    if (pen_seen(in, nx, pen_.cy, nz, wx, wz)) {
+                        pen_.cx = nx, pen_.cz = nz;
+                        break;
+                    }
+                }
+                const float ex = pen_.cx - pen_.lx, ez = pen_.cz - pen_.lz;
+                if (ex * ex + ez * ez >= 0.25f && pen_.n < 99) {  // (a point every half unit, as the DS lays them)
+                    set_point(m, p, pen_.n, pen_.cx, pen_.cy, pen_.cz);
+                    pen_.n++;
+                    pen_.lx = pen_.cx, pen_.lz = pen_.cz;
+                    m.w16(p + kIndex, 0);
+                    set_points(m, p, pen_.n);
+                }
+            }
+            // (the pen on a thing her line can be drawn to: its word, and letting go draws the line to it)
+            Target tg[kMaxTargets];
+            const char* verb = nullptr;
+            const int nt = line_targets(m, s.kind, tg, &verb);
+            pen_.target = -1;
+            for (int i = 0; i < nt; i++) {
+                const float dx = tg[i].x - pen_.cx, dz = tg[i].z - pen_.cz;
+                float sx, sy;
+                if (dx * dx + dz * dz < 1.2f * 1.2f && project(in.cam, tg[i].x, tg[i].y, tg[i].z, sx, sy)) {
+                    pen_.target = i, pen_.tx = sx, pen_.ty = sy;
+                    out.marker = true, out.verb = verb, out.mx = sx, out.my = sy - 12;
+                    break;
+                }
+            }
+            s.drawing = true;
+            return true;  // (the stick is the pen: Link stands)
+        }
+        if (hold_ == kHold && icons_.call && !icons_.on_her && !seq.busy()) {
+            seq.tap(int(std::lround(icons_.call_box.cx())), int(std::lround(icons_.call_box.cy())));
+            called_ = true;
+        }
+        return true;
+    }
+    s.drawing = false;
+    if (prev_key_) {
+        const bool drew = pen_.on;
+        pen_.on = false;  // let go: she walks what was drawn
+        float zx, zy;
+        if (drew && pen_.target >= 0 && project(in.cam, wx, wy, wz, zx, zy)) {  // (ended on a thing: the line to it)
+            if (const uint32_t p0 = find_path(m, s.path)) set_points(m, p0, 0);
+            line_to(seq, zx, zy, pen_.tx, pen_.ty);
+            pen_.target = -1;
+        }
+        if (!drew && !called_ && hold_ < kHold && !seq.busy()) {  // a press: the view to her and back
+            view_ours_ = !icons_.on_her;
+            tap_view(seq);
+        }
+        hold_ = 0, called_ = false;
+        if (!drew) return true;
+    }
+    if (pen_.back && icons_.on_her && !cool_ && !seq.busy() && !in.touching) {  // (then back to Link)
+        pen_.back = false;
+        tap_view(seq);
+        return true;
+    }
+    if (pen_.back && !icons_.on_her && !cool_) pen_.back = false;
+    // (Link moves while the view is hers by the key: it comes back to him first; the view the player turned by the
+    // icon itself is left as on the DS)
+    const bool act = (in.action && !prev_action_) || (in.slash && !prev_slash_);
+    if (view_ours_ && icons_.on_her && !cool_ && !seq.busy() && !in.touching && (mag > 0.3f || act)) {
+        view_ours_ = false;
+        tap_view(seq);
+        return true;
+    }
+    if (!icons_.on_her && !cool_) view_ours_ = false;
+    return false;
+}
+
+Out Controller::frame(const Mem& m, const In& in, ntr::TouchSeq& seq) {
+    Out out;
+    Steer& s = steer();
+    const bool key_up = !in.key && prev_key_;
+    auto finish = [&]() {
+        prev_key_ = in.key, prev_action_ = in.action, prev_slash_ = in.slash;
+        return out;
+    };
+    if (!in.on) {  // (not a field now: her mode is kept through a message or a menu)
+        icons_ = {}, s.push = false, s.drawing = false, pen_.on = false;
+        return finish();
+    }
+    if (in.icons.view) icons_ = in.icons;
+    else icons_.view = icons_.call = false;
+    gone_ = in.icons.view ? 0 : gone_ + 1;
+    float wx = 0, wy = 0, wz = 0;
+    const bool her = her_world(m, wx, wy, wz);
+    bool up = (in.icons.view || ((s.mode || pen_.on || pen_.back) && gone_ < kGone)) && her;
+    float lx = 0, ly = 0, lz = 0;
+    const bool link = link_world(m, lx, ly, lz);
+    link_ok_ = link, link_wx_ = lx, link_wz_ = lz;
+    if (hop_wait_ > 0) {  // a hop asked for: he jumps, or he stays aboard (the game jumps only right at a ledge)
+        const bool on = link && her && riding(lx, ly, lz, wx, wy, wz);
+        if (!on) hop_wait_ = 0, s.mode = false, s.push = false;
+        else if (--hop_wait_ == 0 && std::fabs(lx - hop_x_) + std::fabs(lz - hop_z_) < 0.3f)
+            out.toast = "No jump from here: bring Zelda right up to a ledge";
+    }
+    bool aboard = false;
+    if (!up && her && link && riding(lx, ly, lz, wx, wy, wz)) up = aboard = true;  // (aboard: no icons, she still moves)
+    else if (up) aboard = link && riding(lx, ly, lz, wx, wy, wz);
+    if (!up) {
+        const bool pk = prev_key_, pa = prev_action_, ps = prev_slash_;
+        *this = Controller{};
+        prev_key_ = pk, prev_action_ = pa, prev_slash_ = ps;
+        s.mode = false, s.push = false, s.drawing = false, s.halt = 0, s.warp = 0;
+        return finish();
+    }
+    out.active = true;
+    if (cool_ > 0) cool_--;
+    if (s.halt > 0) s.halt--;
+    const float mag = std::sqrt(in.sx * in.sx + in.sy * in.sy);
+    s.kind = kind(m);
+    out.viewed = icons_.on_her;
+    out.icons = icons_;
+    // Aboard: A with the stick pushed hops off that way (the DS's double tap where he should land).
+    if (aboard && in.action && !prev_action_ && mag > 0.3f && !seq.busy() && !in.key && in.link_screen) {
+        float hx = in.sx / mag, hy = in.sy / mag;
+        hop_x_ = lx, hop_z_ = lz, hop_wait_ = kHopWait, hop_still_ = kHopStill;
+        const int px = int(std::lround(std::clamp(in.link_x + hx * 56, 6.0f, 249.0f)));
+        const int py = int(std::lround(std::clamp(in.link_y + hy * 56, 6.0f, 185.0f)));
+        seq.wait(2), seq.press(px, py, 3), seq.wait(3), seq.press(px, py, 3), seq.wait(4);
+        s.push = false, s.halt = kHalt;
+        out.link_stands = true, out.steering = 4;
+        return finish();
+    }
+    if (hop_still_ > 0) {
+        hop_still_--;
+        if (aboard) {
+            s.push = false, out.link_stands = true, out.steering = 4;
+            return finish();
+        }
+    }
+    if (!in.free_move) {
+        out.link_stands = drawn(m, in, seq, mag, wx, wy, wz, out);
+        out.steering = aboard && !icons_.view ? 4 : pen_.on ? 3 : 2;
+        return finish();
+    }
+    // Free move: a press hands the stick over (Zelda <-> Link); held while "Call" shows, it calls her.
+    if (in.key) {
+        hold_++;
+        if (hold_ == kHold && !s.mode && icons_.call && !icons_.on_her && !seq.busy()) {
+            seq.tap(int(std::lround(icons_.call_box.cx())), int(std::lround(icons_.call_box.cy())));
+            called_ = true;
+        }
+    } else if (key_up) {
+        if (!called_ && hold_ < kHold) {
+            s.mode = !s.mode, s.push = false, s.halt = s.mode ? 0 : kHalt;  // (handed back: she stops at her next step)
+            if (s.mode != icons_.on_her && !seq.busy()) tap_view(seq);  // the view goes with the stick
+        }
+        hold_ = 0, called_ = false;
+    }
+    const bool act = (in.action && !prev_action_) || (in.slash && !prev_slash_);
+    if (!s.mode) {
+        s.push = false;
+        out.steering = aboard && !icons_.view ? 4 : 0;
+        if (icons_.on_her && !cool_ && !seq.busy() && !in.touching && (mag > 0.3f || act)) {
+            tap_view(seq);  // (Link moved while the view was hers: it comes back to him first)
+            out.link_stands = true;
+            return finish();
+        }
+        out.link_stands = in.key;
+        return finish();
+    }
+    // Zelda has the stick.
+    out.link_stands = true;
+    out.steering = aboard && !icons_.view ? 4 : 1;
+    if (!icons_.on_her && !cool_ && !seq.busy()) tap_view(seq);
+    if (s.warp > 0) {  // (a line to a thing followed: hands off while she walks to it; the stick takes her back)
+        const uint32_t p = find_path(m, s.path);
+        if (--s.warp == 0 && p && points(m, p) > 0 && mag <= 0.3f && lwait_ < 600) s.warp = 1, lwait_++;
+        if (s.warp > 0 && !(mag > 0.3f && lwait_ > 0)) {
+            s.push = false;
+            return finish();
+        }
+        s.warp = 0;
+    }
+    lwait_ = 0;
+    {  // a thing in view her line can be drawn to: A draws it (the one the stick points to, else mid-view)
+        Target tg[kMaxTargets];
+        const char* verb = nullptr;
+        float zx = 0, zy = 0, bx = 0, by = 0, best_s = 1e9f;
+        int best = -1;
+        const int nt = line_targets(m, s.kind, tg, &verb);
+        const bool seen = nt && project(in.cam, wx, wy, wz, zx, zy);
+        for (int i = 0; seen && i < nt; i++) {
+            float sx, sy;
+            if (!project(in.cam, tg[i].x, tg[i].y, tg[i].z, sx, sy) || sx < 4 || sx > 252 || sy < 4 || sy > 188) continue;
+            const float vx = sx - zx, vy = sy - zy, vm = std::sqrt(vx * vx + vy * vy);
+            float sc = (sx - 128) * (sx - 128) + (sy - 96) * (sy - 96);
+            if (mag > 0.3f && vm > 1) sc = vm * (1.8f - (vx * in.sx + vy * in.sy) / (vm * mag)) * 40;
+            if (sc < best_s) best_s = sc, best = i, bx = sx, by = sy;
+        }
+        if (best >= 0 && !seq.busy()) {
+            out.marker = true, out.verb = verb, out.mx = bx, out.my = by - 12;
+            if (in.action && !prev_action_) {
+                line_to(seq, zx, zy, bx, by);
+                s.warp = kWarp, s.push = false;
+                return finish();
+            }
+        }
+    }
+    s.push = mag > 0.3f;
+    if (s.push) {
+        stick_dir(in.cam, in.sx / mag, in.sy / mag, s.dx, s.dz);
+        s.tilt = mag;
+        const uint32_t p = s.path = find_path(m, s.path);
+        if (p && points(m, p) == 0) {  // standing: a short path ahead starts a walk (her standing state walks it)
+            for (int k = 0; k < 3; k++)
+                set_point(m, p, k, wx + s.dx * 0.5f * float(k + 1), wy, wz + s.dz * 0.5f * float(k + 1));
+            m.w16(p + kIndex, 0);
+            set_points(m, p, 3);
+        }
+    }
+    return finish();
+}
+
+}  // namespace st::zelda

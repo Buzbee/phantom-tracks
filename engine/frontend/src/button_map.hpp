@@ -36,6 +36,7 @@ struct ButtonMap {
     int select_key2 = 0;                 // a second key for Select (Backspace by default), dropped when Select is rebound
     int blow_key = 16;                   // mic blow key (SDL_SCANCODE_M by default)
     int lid_key = 6;                     // DS lid close key (SDL_SCANCODE_C by default)
+    int zelda_key = 21;                  // Spirit Tracks: the Phantom Zelda key (SDL_SCANCODE_R by default; st_zelda.hpp)
 
     bool operator==(const ButtonMap&) const = default;
 };

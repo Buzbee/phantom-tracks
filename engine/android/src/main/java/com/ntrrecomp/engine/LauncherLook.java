@@ -745,6 +745,19 @@ final class LauncherLook {
                     host.onRefresh();
                 });
             }
+            // Spirit Tracks: Phantom Zelda (st_zelda.hpp; the PC launcher's "Phantom Zelda"), the USA release's.
+            final boolean showSt = !registry.isSuite() ? cfg.trainControls
+                    : (settingsScope == 0 || registry.games().get(
+                            Math.max(0, Math.min(registry.games().size() - 1, settingsScope - 1))).trainControls);
+            if (showSt) {
+                final String[] zeldaNames = {"Drawn path (DS)", "Free move"};
+                final int zi = Math.max(0, Math.min(1, sp.getInt("zelda_move", 0)));
+                final Runnable flip = () -> {
+                    ScopedPrefs.putInt(a, registry, settingsScope, "zelda_move", 1 - zi);
+                    host.onRefresh();
+                };
+                stepperRow(rows, "Phantom Zelda (ST)", zeldaNames[zi], accent, flip, flip);
+            }
             if (cfg.achievementsHandler != null) {
                 final File achFile = new File(filesDir(), "saves/achievements.txt");
                 actionRow(rows, "Achievements", cfg.achievementsHandler.menuLabel(achFile, false), "View", accent,

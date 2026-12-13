@@ -125,6 +125,10 @@ extern "C" int st_pad_keys_select(NtrCpu* c);
 extern "C" int st_pad_keys_load93(NtrCpu* c);
 extern "C" int st_pad_keys_left(NtrCpu* c);
 extern "C" int st_train_speed(NtrCpu* c);
+extern "C" void st_zelda_step_pre(NtrCpu* c);  // (st_pad.cpp: Phantom Zelda, st_zelda.hpp)
+extern "C" void st_zelda_step_post(NtrCpu* c, const uint32_t* args);
+extern "C" int st_zelda_pathdraw(NtrCpu* c);
+extern "C" int st_zelda_pathmark(NtrCpu* c);
 
 // ITCM 0x01FFBD70: OS_IrqHandler.
 extern "C" void st_os_irq_handler(NtrCpu* c) { ntr::nitro::irq_handler(c, A->os_irq_table, A->os_irq_handler_thread_switch); }
@@ -335,6 +339,10 @@ void* find_hook(const char* name) {
         {"st_pad_keys_load93", reinterpret_cast<void*>(&st_pad_keys_load93)},
         {"st_pad_keys_left", reinterpret_cast<void*>(&st_pad_keys_left)},
         {"st_train_speed", reinterpret_cast<void*>(&st_train_speed)},
+        {"st_zelda_step_pre", reinterpret_cast<void*>(&st_zelda_step_pre)},
+        {"st_zelda_step_post", reinterpret_cast<void*>(&st_zelda_step_post)},
+        {"st_zelda_pathdraw", reinterpret_cast<void*>(&st_zelda_pathdraw)},
+        {"st_zelda_pathmark", reinterpret_cast<void*>(&st_zelda_pathmark)},
         {"st_dev_warp_request", reinterpret_cast<void*>(&st_dev_warp_request)},
         {"st_warp_scene_request", reinterpret_cast<void*>(&st_warp_scene_request)},
         {"st_warp_scene_load", reinterpret_cast<void*>(&st_warp_scene_load)},
