@@ -118,8 +118,9 @@ For anyone who wants to join.
   screens, hold it to move it, pinch it to resize it, or hide it with the MAP button. It moves above dialogue boxes and
   hides in cutscenes.
 - Movable on-screen controls, portrait mode with both screens like a DS held open
-- A joystick in place of the D-pad (≡ menu → Controls → Touch controls: *Move with*), fixed or starting wherever the thumb lands
-  (*Floating joystick*); the stylus works on the picture while the other thumb holds it
+- A joystick in place of the D-pad, fixed or starting wherever the thumb lands in an area you set by dragging its
+  edges, in widescreen too (≡ menu → Controls → Touch controls: *Move with*, *Joystick area*); the stylus works on the
+  picture while the other thumb holds it
 - Dual-screen handhelds (AYN Thor, Ayaneo Pocket DS, a dual-screen add-on) or a TV: one DS screen on each display
   (on by default when a second display exists; ≡ menu → Display or the start screen's Settings: *Dual screen*,
   *Second display shows*, *Touch screen* for the AYN Thor). Phones with one screen are unchanged. Not yet tried on such a device.

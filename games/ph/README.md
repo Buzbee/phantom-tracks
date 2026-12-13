@@ -92,8 +92,9 @@ For anyone who wants to join.
   launcher's Controls, *Ship: controller controls* in the game's menu (Game), the phone's ≡ menu (`ship_controls` in
   `settings.ini`).
 - Android: movable on-screen controls, portrait mode with both screens stacked
-- Android: a joystick in place of the D-pad (≡ menu → Controls → Touch controls: *Move with*), fixed or starting wherever the thumb lands
-  (*Floating joystick*); the stylus works on the picture while the other thumb holds it
+- Android: a joystick in place of the D-pad, fixed or starting wherever the thumb lands in an area you set by dragging its
+  edges, in widescreen too (≡ menu → Controls → Touch controls: *Move with*, *Joystick area*); the stylus works on the
+  picture while the other thumb holds it
 - Android: dual-screen handhelds (AYN Thor, Ayaneo Pocket DS, a dual-screen add-on) or a TV: one DS screen on each
   display (on by default when a second display exists; ≡ menu → Display or the start screen's Settings: *Dual screen*,
   *Second display shows*, *Touch screen* for the AYN Thor). Phones with one screen are unchanged. Not yet tried on such a device.

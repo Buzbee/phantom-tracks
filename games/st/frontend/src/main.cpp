@@ -1029,6 +1029,10 @@ public:
         if (dialogue != last_dialogue_ && st::pad_debug())
             std::fprintf(stderr, "pad: dialogue %s (frame %llu)\n", dialogue ? "on" : "off", (unsigned long long)f);
         last_dialogue_ = dialogue;
+        // (the phone's floating joystick: a drag over the picture is the stylus's anywhere but here)
+        const bool walking = link_free && !cutscene && !item && !train && !flute_active && !map_open();
+        if (walking != ntr::pad::walking.exchange(walking) && st::pad_debug())
+            std::fprintf(stderr, "pad: walking %s (frame %llu)\n", walking ? "on" : "off", (unsigned long long)f);
         st::prompt::camera().tick();  // (a frame went by: the camera the action prompt and Phantom Zelda place with)
         // Phantom Zelda (st_zelda.hpp): the Zelda key, her icons, her path. While she has the stick (Free move), or
         // the stick draws her path, Link's stick and A are at rest; a controller's D-pad Up is the key while she is

@@ -1051,6 +1051,11 @@ public:
         if (dialogue != last_dialogue_ && ph::padhooks::debug())
             std::fprintf(stderr, "pad: dialogue %s (frame %llu)\n", dialogue ? "on" : "off", (unsigned long long)f);
         last_dialogue_ = dialogue;
+        // (the phone's floating joystick: a drag over the picture is the stylus's anywhere but here)
+        const bool walking = link_free && !cutscene && !message && !item && boat_mode == ntr::VehicleMode::None &&
+                             !ph::aim::using_item();
+        if (walking != ntr::pad::walking.exchange(walking) && ph::padhooks::debug())
+            std::fprintf(stderr, "pad: walking %s (frame %llu)\n", walking ? "on" : "off", (unsigned long long)f);
         // A map the player opened in the conversation (ph_assist.hpp, MapInTalk): B or A taps its back arrow and the
         // talk goes on. Every input alike (a controller, the keyboard, the phone's on-screen buttons): the pointer
         // stays away in a conversation, so nothing else would. (The map key as the game sees it: Select + Down with

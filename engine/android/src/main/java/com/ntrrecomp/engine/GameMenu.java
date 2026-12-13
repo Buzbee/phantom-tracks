@@ -1340,6 +1340,11 @@ final class GameMenu {
                     pad.setStickMode(i > 0);
                     if (i > 0) pad.setStickFloat(i == 2);
                 });
+        if (pad.stickMode() && pad.stickFloat())
+            actionRow(list, "touch.stick_area", null, null, false, () -> {
+                close();
+                pad.startAreaEditing();
+            });
         actionRow(list, "touch.edit", null, null, false, () -> {
             close();
             pad.startEditing();

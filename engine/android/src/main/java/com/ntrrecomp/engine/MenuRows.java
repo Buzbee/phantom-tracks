@@ -241,6 +241,10 @@ final class MenuRows {
                 "The on-screen control that walks Link. Joystick: he walks the way you push it, running at the rim. "
                         + "Floating joystick: it starts wherever your thumb lands, and follows it. A controller's left "
                         + "stick changes with it (Left stick).", true, BOTH_GAMES, "PHONE");
+        add("touch.stick_area", CONTROLS, TOUCH, "", "Joystick area", ACTION,
+                "Closes this menu: drag the two edges, and the floating joystick starts anywhere between them, over the "
+                        + "picture too while Link walks. A quick tap there still reaches the game.", true, BOTH_GAMES,
+                "PHONE");
         add("touch.edit", CONTROLS, TOUCH, "", "Move and resize controls", ACTION,
                 "Closes this menu: drag a control to move it, pinch to size it, then tap Done.", true, BOTH_GAMES,
                 "PHONE");
