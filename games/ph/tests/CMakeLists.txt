@@ -160,3 +160,8 @@ add_test(NAME freecam COMMAND test_freecam)
 add_executable(test_prompt test_prompt.cpp ${NTR_GAME_DIR}/frontend/src/ph_prompt.cpp ${NTR_GAME_DIR}/frontend/src/ph_mapobj.cpp)
 target_include_directories(test_prompt PRIVATE ${NTR_GAME_DIR}/frontend/src)
 add_test(NAME prompt COMMAND test_prompt)
+
+# The RUB! prompt of a sword clash (frontend/src/ph_rub.hpp): the buttons' rub, through the game's own count.
+add_executable(test_rub test_rub.cpp)
+target_include_directories(test_rub PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME rub COMMAND test_rub)

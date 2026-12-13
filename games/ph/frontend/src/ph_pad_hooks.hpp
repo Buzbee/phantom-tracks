@@ -34,6 +34,9 @@ bool link_facing(float& x, float& y);
 // not (ph_pad_push, ph_pad_push_hold), so it counts with Button actions off too. The controller's needed pointer
 // stays away then (main.cpp), as the D-pad and the stick are the block's.
 bool holding_block();
+// A RUB! clash is on (Bellum's on the Ghost Ship, Jolene's): its own state ran in the last ticks (ph_rub_clash), whether
+// the buttons' hooks are on or not. Both releases.
+bool rub_clash();
 
 // A block held: what the buttons' way (the world's angle, 0x10000 a turn) asks of it, with Link facing `facing` (at
 // the block): towards it within 45 degrees a push, away from it a pull, 67.5 to 112.5 degrees off either side
@@ -104,6 +107,7 @@ extern "C" int ph_pad_spin(NtrCpu* c);      // TouchGesture::Update: strb r1, [r
 extern "C" int ph_pad_roll(NtrCpu* c);      // LinkStateRoll::vfunc_20: bl (the stylus asks for a roll)
 extern "C" int ph_pad_interact(NtrCpu* c);  // PlayerControl::func_020b7924: strh r1, [r4, #0x62]
 extern "C" int ph_pad_dialog(NtrCpu* c);    // UnkStruct_020397f8::vfunc_44: ldrh r1, [r0, #0x34] (a message)
+extern "C" void ph_rub_clash(NtrCpu* c);    // a RUB! clash's state (before): it counts the stylus's turns, each tick
 extern "C" void ph_shop_ware(NtrCpu* c);    // ActorShopItemBase::vfunc_14 (before): a shop's ware, each frame
 extern "C" int ph_pad_push(NtrCpu* c);      // LinkStateInteract (block held, ov005): bl PlayerControl::func_020b0778
 extern "C" int ph_pad_push_hold(NtrCpu* c); // LinkStateInteract (a push step, ov005): bl CheckNotTouching
