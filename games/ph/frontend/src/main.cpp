@@ -1786,7 +1786,16 @@ private:
         // (Two-screen 3D: both screens are shown, joined.)
         // (PC: the edit mode keeps it shown, map_hot 2: it cannot vanish while it is moved. The phone never sets it.)
         const bool map_editing = ntr::pad::map_hot.load() == 2;
-        const bool hud_gone = frame.hud_absent >= 30 && !map_editing;
+        // (Not while engine A - the screen with the 3D, wide_layer - is the one the minimap shows: the HUD check reads
+        // engine A's sprites, so with engine A moved to the screen not shown it finds no hearts there and takes any
+        // such scene for a cutscene. The fishing log's catches page does this: its list runs over both screens, engine
+        // A on the top one, and in the Touch layout the top half was gone with a GPU renderer (the software one has no
+        // HUD check). A cutscene drawn on that screen is better shown small than not at all.)
+        // (dual_still_: engine A has stayed there. Two-screen 3D moves it every frame, and without widescreen dual_3d_
+        // does not see that: the minimap would flicker.)
+        const int map_layer = v.top_shown == v.bottom_shown ? -1 : v.top_shown ? 1 : 0;
+        const bool a_on_map = !dual_3d_ && dual_still_ >= 4 && map_layer >= 0 && frame.wide_layer == map_layer;
+        const bool hud_gone = frame.hud_absent >= 30 && !map_editing && !a_on_map;
         // (Single: the phone's pad draws no minimap of its own; the layout's is drawn below.)
         ntr::pad::map_hidden.store(hud_gone || dual_3d_ || two_displays || story || single);  // (two displays: each shows its screen)
         if (single && single_.mini_shown) {
