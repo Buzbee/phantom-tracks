@@ -9,8 +9,9 @@
 // renders are skipped (melonDS GPU.cpp), so engine A's 3D always holds this view.
 //
 // The design is LinkFarore's (PH-PC-Recomp runtime/src/gpu3d.c `update_clip`, `g_3d_skip_parity`; single.c, the
-// SEAM CAMERA block; GPL-2.0-or-later); this is a re-implementation for melonDS. His "union" (both screens' lists
-// merged through a fitted 4x4 map) is not here: see games/ph/NOTICE.md.
+// SEAM CAMERA block; GPL-2.0-or-later); this is a re-implementation for melonDS. His "union" (Phantom Hourglass: what
+// only the top screen's list has, added through a fitted 4x4 map) is ntr/seam_union.h: there each list's view is moved
+// its own screen's way (ffcc_seam_build_half), the touch screen's list is drawn, and the top screen's is kept.
 //
 // Plain C (melonDS's patched sources include it; so do the frontends and tests/test_seam_camera.cpp).
 #pragma once
@@ -25,6 +26,15 @@ extern "C" {
 // whose list is drawn; `s` and `cy` in 20.12 fixed point. melonDS keeps them (GPU3D.cpp).
 extern int ffcc_seam_k;
 extern int32_t ffcc_seam_s, ffcc_seam_cy;
+// With the union (ntr/seam_union.h): the screen (0 top, 1 touch) whose list the geometry engine is filling, -1 not
+// known. Each list's view is then moved its own screen's way (the top's down, the touch screen's up): GPU.cpp sets it
+// when a render starts (the other screen's list is next), GPU3D.cpp turns it round at each buffer swap.
+extern int ffcc_seam_build_half;
+
+// The screen a list's view is moved for: the list being filled with the union, else the one the seam camera draws.
+static inline int ffcc_seam_half(int k, int union_on, int build_half) {
+    return union_on && build_half >= 0 ? build_half : k;
+}
 
 // The clip matrix (melonDS's layout: m[row * 4 + column], column 0 x, 1 y, 3 w; 20.12) moved to the seam camera's view.
 static inline void ffcc_seam_clip(int32_t* m, int32_t s, int32_t cy, int k) {
@@ -47,12 +57,9 @@ typedef struct {
     int misses;  // wrong guesses in a row
 } FfccSeamSkip;
 
-// `swap_now`: POWCNT1's swap bit now; `swap_drawn`: the one the frame just shown was drawn with. 1: make this render.
-static inline int ffcc_seam_render(FfccSeamSkip* st, int k, int swap_now, int swap_drawn) {
-    if (k < 0) {
-        st->last = -1, st->misses = 0;
-        return 1;
-    }
+// The screen the render starting now is for (0 top, 1 touch). `swap_now`: POWCNT1's swap bit now; `swap_drawn`: the
+// one the frame just shown was drawn with.
+static inline int ffcc_seam_screen(FfccSeamSkip* st, int swap_now, int swap_drawn) {
     if (st->last >= 0) {
         const int drawn = swap_drawn ? 0 : 1;
         st->misses = drawn != st->last ? st->misses + 1 : 0;
@@ -60,7 +67,17 @@ static inline int ffcc_seam_render(FfccSeamSkip* st, int k, int swap_now, int sw
     }
     const int screen = (swap_now ? 0 : 1) ^ st->flip;
     st->last = screen;
-    return screen == k;
+    return screen;
+}
+static inline void ffcc_seam_reset(FfccSeamSkip* st) { st->last = -1, st->misses = 0; }
+
+// 1: make this render (the seam camera on, `k` >= 0: only screen k's).
+static inline int ffcc_seam_render(FfccSeamSkip* st, int k, int swap_now, int swap_drawn) {
+    if (k < 0) {
+        ffcc_seam_reset(st);
+        return 1;
+    }
+    return ffcc_seam_screen(st, swap_now, swap_drawn) == k;
 }
 
 #ifdef __cplusplus
