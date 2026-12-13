@@ -900,7 +900,8 @@ const GlPresenter::HdAtlasGlyph* GlPresenter::ui_glyph(uint32_t codepoint, int p
     }
     const float scale = ui_font_scale(font, float(px));
     int w = 0, h = 0, xoff = 0, yoff = 0;
-    unsigned char* bmp = icons::is_icon(codepoint)  // (a button's icon, button_icons.hpp)
+    unsigned char* bmp = px & kCrisp ? crisp_bitmap(font, px & ~kCrisp, codepoint, &w, &h, &xoff, &yoff)
+                         : icons::is_icon(codepoint)  // (a button's icon, button_icons.hpp)
                              ? icons::bitmap(codepoint, ui_cap_height(font, float(px)), &w, &h, &xoff, &yoff)
                              : stbtt_GetCodepointBitmap(font, scale, scale, int(codepoint), &w, &h, &xoff, &yoff);
     HdAtlasGlyph g;
@@ -926,6 +927,40 @@ const GlPresenter::HdAtlasGlyph* GlPresenter::ui_glyph(uint32_t codepoint, int p
     }
     if (bmp) stbtt_FreeBitmap(bmp, nullptr);
     return &ui_glyphs_.emplace(key, g).first->second;
+}
+
+float GlPresenter::sharp_label(float x, float cy, float cap, const std::string& s, uint32_t fill, uint32_t outline,
+                               float outline_px, bool draw) {
+    const stbtt_fontinfo* font = game::hd_font_info();
+    if (!font) return 0;
+    const std::vector<uint32_t> cps = utf8_codepoints(s);
+    // (an icon alone is as high as asked; letters, the height that fits their stems)
+    const int rows = cps.size() == 1 && icons::is_icon(cps[0]) ? std::max(1, int(std::lround(cap))) : crisp_cap(font, cap);
+    const float left = std::round(x), baseline = std::round(cy - float(rows) / 2) + float(rows);
+    const auto pass = [&](float dx, float dy, uint32_t argb, bool show) {
+        float pen = 0;
+        for (size_t i = 0; i < cps.size(); i++) {
+            const HdAtlasGlyph* g = show ? ui_glyph(cps[i], rows | kCrisp) : nullptr;
+            if (g && !g->empty) {
+                glUniform1i(u_mode_, 2);
+                set_color(u_color_, argb);
+                glActiveTexture(GL_TEXTURE1);
+                glBindTexture(GL_TEXTURE_2D, ui_font_tex_);
+                glActiveTexture(GL_TEXTURE0);
+                quad({left + std::round(pen) + float(g->xoff) + dx, baseline + float(g->yoff) + dy, float(g->w), float(g->h)}, g->u0, g->v0,
+                     g->u1, g->v1);
+            }
+            pen += crisp_advance(font, rows, cps[i], i + 1 < cps.size() ? cps[i + 1] : 0);
+        }
+        return pen;
+    };
+    if (!draw) return pass(0, 0, 0, false);
+    if (const float o = std::round(outline_px); outline >> 24 && o > 0) {
+        const float d = std::max(1.0f, std::round(o * 0.7071f));
+        const float offs[8][2] = {{o, 0}, {-o, 0}, {0, o}, {0, -o}, {d, d}, {-d, d}, {d, -d}, {-d, -d}};
+        for (const auto& f : offs) pass(f[0], f[1], outline, true);
+    }
+    return pass(0, 0, fill, true);
 }
 
 float GlPresenter::ui_text(float x, float cy, float px, const std::string& s, uint32_t argb, int align) {

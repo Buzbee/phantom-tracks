@@ -992,6 +992,28 @@ void button_words() {
 
 }  // namespace
 
+// The action prompt's small letters (crisp_bitmap): a stem is solid from edge to edge, with nothing half covered beside it.
+void crisp_letters() {
+    for (int want = 9; want <= 60; want++) {
+        const int cap = crisp_cap(&g_font, float(want));
+        CHECK(cap >= want && cap <= want * 7 / 6 + 1);
+        int w = 0, h = 0, xoff = 0, yoff = 0;
+        unsigned char* stem = crisp_bitmap(&g_font, cap, 'L', &w, &h, &xoff, &yoff);
+        CHECK(stem && h == cap && yoff == -cap);  // (a capital: whole pixels, on the baseline)
+        for (int y = 0; stem && y < h; y++) CHECK(stem[y * w] >= 250);
+        stbtt_FreeBitmap(stem, nullptr);
+        int small_top = 0;
+        for (const char c : {'x', 'o', 'e'}) {  // (round and flat small letters: one height)
+            unsigned char* b = crisp_bitmap(&g_font, cap, uint32_t(c), &w, &h, &xoff, &yoff);
+            CHECK(b && yoff + h == 0);
+            if (c == 'x') small_top = yoff;
+            CHECK(yoff == small_top);
+            stbtt_FreeBitmap(b, nullptr);
+        }
+        CHECK(!crisp_bitmap(&g_font, cap, ' ', &w, &h, &xoff, &yoff) && crisp_advance(&g_font, cap, ' ', 0) > 1);
+    }
+}
+
 int main(int argc, char** argv) {
     load_font();
     if (argc == 3 && std::strcmp(argv[1], "--write") == 0) {
@@ -1015,6 +1037,7 @@ int main(int argc, char** argv) {
     MenuLayoutTest::run();
     fuzz();
     button_words();
+    crisp_letters();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

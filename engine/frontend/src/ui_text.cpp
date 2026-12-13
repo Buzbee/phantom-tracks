@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 
 #include "button_icons.hpp"
 #include "hd_text.hpp"
@@ -51,6 +52,92 @@ float ui_advance(const stbtt_fontinfo* font, float px, uint32_t codepoint) {
     int advance = 0, bearing = 0;
     stbtt_GetCodepointHMetrics(font, int(codepoint), &advance, &bearing);
     return float(advance) * ui_font_scale(font, px);
+}
+
+namespace {
+
+// The font's measures for the crisp letters, font units: a capital's and a small letter's height, a stem's width.
+struct CrispFit {
+    float capital = 1, small = 1, stem = 1;
+    explicit CrispFit(const stbtt_fontinfo* font) {
+        int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+        if (stbtt_GetCodepointBox(font, 'H', &x0, &y0, &x1, &y1) && y1 > 0) capital = float(y1);
+        small = capital * 0.75f, stem = capital * 0.2f;
+        if (stbtt_GetCodepointBox(font, 'x', &x0, &y0, &x1, &y1) && y1 > 0) small = float(y1);
+        if (stbtt_GetCodepointBox(font, 'l', &x0, &y0, &x1, &y1) && x1 > x0) stem = float(x1 - x0);
+    }
+    // Font units to pixels across: so that a stem is whole pixels, if that makes the letters at most a sixth wider or
+    // narrower.
+    float across(int cap) const {
+        const float scale = float(cap) / capital, px = stem * scale;
+        return scale * std::clamp(std::max(1.0f, std::round(px)) / px, 0.84f, 1.16f);
+    }
+};
+
+}  // namespace
+
+int crisp_cap(const stbtt_fontinfo* font, float cap) {
+    const CrispFit fit(font);
+    const int first = std::max(6, int(std::lround(cap))), last = std::max(first, int(cap * 7.0f / 6.0f));
+    int best = first;
+    float least = 1e9f;
+    for (int c = first; c <= last; c++) {
+        const float px = fit.stem * float(c) / fit.capital, off = std::fabs(std::max(1.0f, std::round(px)) / px - 1.0f);
+        if (off < least - 0.01f) least = off, best = c;
+    }
+    return best;
+}
+
+float crisp_advance(const stbtt_fontinfo* font, int cap, uint32_t codepoint, uint32_t next) {
+    if (icons::is_icon(codepoint)) return icons::advance(codepoint, float(cap));
+    int advance = 0, bearing = 0;
+    stbtt_GetCodepointHMetrics(font, int(codepoint), &advance, &bearing);
+    if (next) advance += stbtt_GetCodepointKernAdvance(font, int(codepoint), int(next));
+    return float(advance) * CrispFit(font).across(cap);
+}
+
+unsigned char* crisp_bitmap(const stbtt_fontinfo* font, int cap, uint32_t codepoint, int* w, int* h, int* xoff, int* yoff) {
+    *w = *h = *xoff = *yoff = 0;
+    if (icons::is_icon(codepoint)) return icons::bitmap(codepoint, float(cap), w, h, xoff, yoff);
+    stbtt_vertex* v = nullptr;
+    const int n = stbtt_GetCodepointShape(font, int(codepoint), &v);
+    if (n <= 0 || !v) return nullptr;
+    const CrispFit fit(font);
+    const float sx = fit.across(cap), sy = float(cap) / fit.capital;
+    const float small_px = std::round(fit.small * sy), round_over = fit.capital * 0.03f;
+    // (heights: the baseline, the small letters' and the capitals' tops on whole pixels, a round letter's overshoot
+    // gone, the rest between them)
+    const auto high = [&](float y) {
+        if (std::fabs(y) <= round_over) y = 0;
+        else if (std::fabs(y - fit.small) <= round_over) y = fit.small;
+        else if (std::fabs(y - fit.capital) <= round_over) y = fit.capital;
+        const float px = y <= 0             ? y * sy
+                         : y <= fit.small   ? y * small_px / fit.small
+                         : y <= fit.capital ? small_px + (y - fit.small) * (float(cap) - small_px) / (fit.capital - fit.small)
+                                            : y * sy;
+        return stbtt_vertex_type(std::lround(px / sy));
+    };
+    int x0 = 32767, x1 = -32768, y0 = 32767, y1 = -32768;
+    for (int i = 0; i < n; i++) {
+        v[i].y = high(v[i].y), v[i].cy = high(v[i].cy), v[i].cy1 = high(v[i].cy1);
+        x0 = std::min(x0, int(v[i].x)), x1 = std::max(x1, int(v[i].x));
+        y0 = std::min(y0, int(v[i].y)), y1 = std::max(y1, int(v[i].y));
+    }
+    const float left = float(x0) * sx, shift = std::round(left) - left;  // (the letter's left edge on a pixel)
+    *xoff = int(std::round(left));
+    *yoff = -int(std::ceil(float(y1) * sy - 0.01f));
+    *w = int(std::ceil(float(x1) * sx + shift - 0.01f)) - *xoff;
+    *h = -int(std::floor(float(y0) * sy + 0.01f)) - *yoff;
+    unsigned char* out = nullptr;
+    if (*w > 0 && *h > 0 && (out = static_cast<unsigned char*>(std::calloc(size_t(*w) * size_t(*h), 1)))) {
+        stbtt__bitmap bmp{};
+        bmp.w = *w, bmp.h = *h, bmp.stride = *w, bmp.pixels = out;
+        stbtt_Rasterize(&bmp, 0.2f, v, n, sx, sy, shift, 0, *xoff, *yoff, 1, nullptr);
+        // (the curves' half-covered pixels nearer to on or off: an edge one pixel wide, not two)
+        for (int i = 0; i < *w * *h; i++) out[i] = uint8_t(std::clamp((int(out[i]) - 128) * 2 + 128, 0, 255));
+    }
+    stbtt_FreeShape(font, v);
+    return out;
 }
 
 float ui_icon_px(float height) {

@@ -82,11 +82,11 @@ void draw_label(G& gl, const R& bottom, int extra, float ui, float x, float y, c
     const float want = std::max(20 * ui, bottom.h * 0.052f);
     const float dot = style == kGameBubble ? std::max(1.0f, std::round(want / 14.0f)) : 1.0f;
     const int rows = int(std::lround(want / dot));
-    const float h = float(rows) * dot, cap = h * 0.38f;
-    const float icap = h * (!icons::starts_with_icon(key) ? 0.38f : style == kNoBox ? 0.60f : 0.48f);
-    const float vw = gl.label(0, 0, cap, verb, 0, 0, 0, 0, 1, false);
+    const float h = float(rows) * dot, cap = h * 0.40f;
+    const float icap = h * (!icons::starts_with_icon(key) ? 0.40f : style == kNoBox ? 0.60f : 0.48f);
+    const float vw = gl.sharp_label(0, 0, cap, verb, 0, 0, 0, false);
     if (vw > 0) {
-        const float kw = key.empty() ? 0.0f : gl.label(0, 0, icap, key, 0, 0, 0, 0, 1, false) + h * 0.2f;
+        const float kw = key.empty() ? 0.0f : gl.sharp_label(0, 0, icap, key, 0, 0, 0, false) + h * 0.2f;
         const float inside = kw + vw;
         const int cols = std::max(4 * kCorner, int(std::ceil((inside + h * 0.7f) / dot)));
         const float w = float(cols) * dot, tip = style == kGameBubble ? float(kTip) * dot : style == kNoBox ? 0 : h * 0.28f;
@@ -120,8 +120,8 @@ void draw_label(G& gl, const R& bottom, int extra, float ui, float x, float y, c
             if (dark) ink = 0xFFF6F1E4u, key_ink = 0xFFFFFFFFu;
         }
         const float tx = bx + (w - inside) / 2, outline = edge ? std::max(1.2f, h * 0.07f) : 0.0f;
-        if (!key.empty()) gl.label(tx, by + (h - icap) / 2, icap, key, key_ink, 0, edge, outline);
-        gl.label(tx + kw, by + (h - cap) / 2, cap, verb, ink, 0, edge, outline);
+        if (!key.empty()) gl.sharp_label(tx, by + h / 2, icap, key, key_ink, edge, outline);
+        gl.sharp_label(tx + kw, by + h / 2, cap, verb, ink, edge, outline);
         return;
     }
     const std::string text = key.empty() ? verb : key + " " + verb;

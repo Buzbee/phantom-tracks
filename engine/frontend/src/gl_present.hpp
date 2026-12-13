@@ -70,6 +70,11 @@ public:
     // Returns the width (with `draw` false, only that). Nothing without an HD font.
     float label(float x, float y, float cap, const std::string& utf8, uint32_t fill, uint32_t fill_top = 0,
                 uint32_t outline = 0, float outline_px = 0.0f, float alpha = 1.0f, bool draw = true);
+    // The same for small words (the action prompt's): the letters made at just this size, fitted to the pixels
+    // (crisp_bitmap(), ui_text.hpp; `cap`: crisp_cap()), so they are sharp where label()'s are scaled. `cy`: the
+    // middle of the capitals; `outline_px` is rounded too.
+    float sharp_label(float x, float cy, float cap, const std::string& utf8, uint32_t fill, uint32_t outline = 0,
+                      float outline_px = 0.0f, bool draw = true);
     // A filled box with rounded corners (`radius` pixels; the key hints' pills).
     void round_box(const Rect& where, float radius, uint32_t argb);
     // 8x8 characters at `size` pixels each (a button's icon wider: icons::cells); returns the width drawn.
@@ -116,6 +121,7 @@ private:
     void reset_hd_atlas(float px_height);
     const HdAtlasGlyph* get_hd_glyph(uint16_t codepoint);
     const HdAtlasGlyph* ui_glyph(uint32_t codepoint, int px);  // (the menu's atlas: each size its own glyphs)
+    static constexpr int kCrisp = 1 << 20;  // (added to `px`, which is then the capitals' height: crisp_bitmap()'s)
     struct LabelGlyph {
         HdAtlasGlyph g;
         float advance = 0;  // at the atlas's size
