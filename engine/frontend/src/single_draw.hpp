@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <string>
 #include <vector>
 
 #include "gl_present.hpp"
@@ -74,6 +75,53 @@ inline bool draw_message_box(GlPresenter& gl, const Frame& frame, const LayerJob
     const Rect whole{where.x - (float(cut.x0) + e) * s, where.y - float(cut.y0) * s, (256.0f + 2 * e) * s, 192.0f * s};
     gl.draw_hd_text(0, whole, top_extra, nullptr, 0, &box);
     return true;
+}
+
+// A key hint (his pill): a dark rounded box `h` high with the control's keycap (`key`; none when empty: a tap on it)
+// and what it does. Returns the width (with `draw` false, only that).
+inline float hint_pill(GlPresenter& gl, float x, float y, float h, const std::string& key, const std::string& word,
+                       float alpha = 1.0f, bool draw = true) {
+    const float pad = h * 0.2f, cap = h * 0.36f, kcap = h * 0.30f, kh = h * 0.70f;
+    const float kw = key.empty() ? 0.0f : gl.label(0, 0, kcap, key, 0, 0, 0, 0, 1, false) + h * 0.36f;
+    const float ww = gl.label(0, 0, cap, word, 0, 0, 0, 0, 1, false);
+    const float w = pad + (kw > 0 ? kw + pad : 0.0f) + ww + pad;
+    if (!draw || ww <= 0) return ww > 0 ? w : 0.0f;
+    const auto a = [&](uint32_t argb) { return (uint32_t(float(argb >> 24) * alpha) << 24) | (argb & 0xFFFFFFu); };
+    gl.round_box({x, y, w, h}, h * 0.3f, a(0xC81B1D24u));
+    float cx = x + pad;
+    if (kw > 0) {
+        const float ky = y + (h - kh) / 2;
+        gl.round_box({cx, ky + kh * 0.08f, kw, kh}, kh * 0.22f, a(0xBE15130Fu));
+        gl.round_box({cx, ky, kw, kh * 0.92f}, kh * 0.22f, a(0xFFEDE6D2u));
+        gl.label(cx + h * 0.18f, ky + (kh * 0.92f - kcap) / 2, kcap, key, 0xFF2A241Au, 0, 0, 0, alpha);
+        cx += kw + pad;
+    }
+    gl.label(cx, y + (h - cap) / 2, cap, word, 0xFFF6F1E4u, 0, 0, 0, alpha);
+    return w;
+}
+
+// The controls the key hints name (the window's thread works them out, as the title's Start): "" for none (touch:
+// the hint is tapped). `act`: the A button's name with Button actions (the action prompt's "Space Read").
+struct HintKeys {
+    std::string map, hide, act;
+    bool operator==(const HintKeys&) const = default;
+};
+
+// The field's key hints beside its minimap: "Map" (look at the map) and "Hide" / "Show" (the minimap), their places
+// added to `hits`. `mini_on`: the player's minimap setting.
+inline void draw_mini_hints(GlPresenter& gl, const SingleViews& s, bool mini_on, const HintKeys& keys, HintHits& hits) {
+    const float h = s.picture.h * 0.062f;
+    if (h <= 0 || s.mini.w <= 0) return;
+    const char* word = mini_on ? "Hide" : "Show";
+    const float wm = hint_pill(gl, 0, 0, h, keys.map, "Map", 1, false);
+    const float wh = hint_pill(gl, 0, 0, h, keys.hide, word, 1, false);
+    if (wm <= 0) return;  // (no HD font)
+    const MiniHintRects r = place_mini_hints(s, mini_on && s.mini_shown, wm, wh, h);
+    const float alpha = mini_on && s.mini_shown ? 0.9f : 0.75f;
+    hint_pill(gl, r.map.x, r.map.y, h, keys.map, "Map", alpha);
+    hint_pill(gl, r.hide.x, r.hide.y, h, keys.hide, word, alpha);
+    hits.add(r.map, HintAction::Map);
+    hits.add(r.hide, HintAction::Hide);
 }
 
 }  // namespace ntr

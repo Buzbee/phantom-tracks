@@ -202,8 +202,46 @@ static void test_message_place() {
     CHECK(r.w == 0 && r.h == 0);
 }
 
+static void test_hints() {
+    // The map peek: Field only; the top screen alone (no touch screen).
+    SingleFrame f;
+    f.playing = 1, f.wide_layer = 1, f.peek = true;
+    CHECK(single_scene(f) == SingleScene::Peek);
+    f.playing = 0;
+    CHECK(single_scene(f) == SingleScene::Panels);
+    f.playing = 1, f.dual_3d = true;
+    CHECK(single_scene(f) == SingleScene::Stitched);
+    const float W = 1920, H = 1080;
+    SingleViews p = compute_single_views(W, H, SingleScene::Peek, k169, 1);
+    CHECK(p.views.top_shown && !p.views.bottom_shown && p.views.top.h > H * 0.9f);
+    // The minimap's place is kept when it is not shown (the hints go beside it).
+    SingleViews s = compute_single_views(W, H, SingleScene::Field, k169, 1, false);
+    CHECK(!s.mini_shown && s.mini.w > 0);
+    // Hints right-aligned left of the minimap, stacked; off: in the corner.
+    const float h = 0.062f * H;
+    MiniHintRects r = place_mini_hints(s, true, 200, 150, h);
+    CHECK(close_to(r.map.x + r.map.w, s.mini.x - h * 0.22f) && close_to(r.hide.x + r.hide.w, r.map.x + r.map.w));
+    CHECK(close_to(r.map.y, s.mini.y) && r.hide.y > r.map.y + h);
+    r = place_mini_hints(s, false, 200, 150, h);
+    CHECK(close_to(r.map.x + r.map.w, s.picture.x + s.picture.w - H * 0.025f));
+    // The train's minimap on the left: the hints to its right, left-aligned.
+    const SingleViews t = compute_single_views(W, H, SingleScene::Field, k169, 1, true, false, true);
+    r = place_mini_hints(t, true, 200, 150, h);
+    CHECK(close_to(r.map.x, t.mini.x + t.mini.w + h * 0.22f) && close_to(r.hide.x, r.map.x));
+    // Hits: the last added on top; outside, none.
+    HintHits hits;
+    hits.add(r.map, HintAction::Map);
+    hits.add(r.hide, HintAction::Hide);
+    hits.add({0, 0, 0, 10}, HintAction::Map);  // (empty: not added)
+    CHECK(hits.count == 2);
+    CHECK(hits.at(r.map.x + 1, r.map.y + 1) == HintAction::Map && hits.at(r.hide.x + 1, r.hide.y + 1) == HintAction::Hide);
+    CHECK(hits.at(W - 1, H - 1) == HintAction::None);
+    CHECK(std::string_view(single_scene_name(SingleScene::Peek)) == "map peek");
+}
+
 int main() {
     test_title();
+    test_hints();
     test_message_place();
     test_scenes();
     test_field();

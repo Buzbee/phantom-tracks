@@ -26,6 +26,7 @@ enum class SingleScene {
     Title,     // the title, its logo on the top screen: that screen alone over the whole window, the prompt lettered under
                // the logo; a tap anywhere is a tap on the (unseen) touch screen
     TitleJoined,  // the title over both screens (Spirit Tracks: the logo in the 3D): stitched, the prompt lettered
+    Peek,      // the field's map looked at (the Map key hint): the top screen alone, as the Top layout; no touch screen
 };
 
 // What the frame is. `playing`: 1 the game is in play (not the title or file select), 0 not, -1 not known (a
@@ -37,9 +38,17 @@ struct SingleFrame {
     bool dual_3d = false;   // engine A alternates between the screens (3D on both)
     int playing = -1;
     int wide_layer = 1;     // the screen engine A (the 3D) is on: 0 top, 1 touch
+    bool peek = false;      // the player asked to look at the map (Field only)
 };
 
+inline SingleScene single_scene_of(const SingleFrame& f);
+
 inline SingleScene single_scene(const SingleFrame& f) {
+    const SingleScene s = single_scene_of(f);
+    return s == SingleScene::Field && f.peek ? SingleScene::Peek : s;
+}
+
+inline SingleScene single_scene_of(const SingleFrame& f) {
     if (f.title == 1) return SingleScene::Title;
     if (f.title == 2) return SingleScene::TitleJoined;
     if (f.dual_3d) return SingleScene::Stitched;
@@ -61,6 +70,7 @@ inline const char* single_scene_name(SingleScene s) {
         case SingleScene::Story: return "story";
         case SingleScene::Title: return "title";
         case SingleScene::TitleJoined: return "title (joined)";
+        case SingleScene::Peek: return "map peek";
     }
     return "?";
 }
@@ -104,14 +114,18 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
         case SingleScene::Field: {
             s.views = compute_views(win_w, win_h, Layout::Bottom, false, wide_extra, wide_layer);
             s.picture = s.views.bottom;
-            if (map_allowed && s.picture.h > 0) {
+            if (s.picture.h > 0) {  // (its place even when it is not shown: the key hints go beside it)
                 const Rect& p = s.picture;
                 const float h = p.h * kSingleMapHeight, w = h * kSingleMapAspect, m = p.h * 0.025f;
                 s.mini = {map_left ? p.x + m : p.x + p.w - w - m, p.y + p.h * (at_sea ? 0.035f : 0.185f), w, h};
-                s.mini_shown = true;
+                s.mini_shown = map_allowed;
             }
             break;
         }
+        case SingleScene::Peek:
+            s.views = compute_views(win_w, win_h, Layout::Top, false, wide_extra, wide_layer);
+            s.picture = s.views.top;
+            break;
         case SingleScene::Stitched:
         case SingleScene::TitleJoined:
             s.views = compute_views(win_w, win_h, Layout::Both, false, wide_extra, 2);
@@ -186,5 +200,46 @@ inline Rect place_message_box(const Rect& picture, int w, int h) {
     if (float(w) * s > picture.w * 0.62f) s = picture.w * 0.62f / float(w);
     return {picture.x + (picture.w - float(w) * s) / 2, picture.y + picture.h * 0.10f, float(w) * s, float(h) * s};
 }
+
+// The key hints beside the field's minimap (his single.c, draw_field_hud): "Map" and "Hide" ("Show" when it is off),
+// stacked, `h` high, right-aligned just left of the minimap's top-left corner; with the minimap on the left (the train)
+// left-aligned to its right. Off, they go into the picture's corner instead. Widths `w_map`, `w_hide`.
+struct MiniHintRects {
+    Rect map, hide;
+};
+inline MiniHintRects place_mini_hints(const SingleViews& s, bool mini_on, float w_map, float w_hide, float h) {
+    MiniHintRects r;
+    const Rect& m = s.mini;
+    const Rect& p = s.picture;
+    if (m.w <= 0 || p.h <= 0) return r;
+    const float gap = h * 0.22f, wmax = std::max(w_map, w_hide), corner = p.h * 0.025f;
+    const bool left = m.x + m.w / 2 < p.x + p.w / 2;
+    float x;  // (the column's left edge, wmax wide)
+    if (left) x = mini_on ? m.x + m.w + gap : p.x + corner;
+    else x = mini_on ? m.x - gap - wmax : p.x + p.w - corner - wmax;
+    const float a = left ? x : x + wmax - w_map, b = left ? x : x + wmax - w_hide;
+    r.map = {a, m.y, w_map, h};
+    r.hide = {b, m.y + h + gap, w_hide, h};
+    return r;
+}
+
+// The key hints a click or a tap can press (his single_click's hit list): drawn by the game thread, read by the
+// window's thread before a press goes to the touch screen.
+enum class HintAction { None, Map, Hide };
+struct HintHits {
+    static constexpr int kMax = 8;
+    Rect rect[kMax];
+    HintAction action[kMax] = {};
+    int count = 0;
+    void clear() { count = 0; }
+    void add(const Rect& r, HintAction a) {
+        if (count < kMax && r.w > 0 && r.h > 0) rect[count] = r, action[count] = a, count++;
+    }
+    HintAction at(float x, float y) const {
+        for (int i = count - 1; i >= 0; i--)
+            if (rect[i].contains(x, y)) return action[i];
+        return HintAction::None;
+    }
+};
 
 }  // namespace ntr

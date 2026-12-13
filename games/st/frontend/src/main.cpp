@@ -642,6 +642,12 @@ struct Shared {
     std::atomic<int> single_scene{int(ntr::SingleScene::Field)};
     std::mutex title_mutex;  // the Single title's prompt: the Start control's name ("" on touch: "Tap to start")
     std::string title_key = "Start";
+    // The Single layout's key hints (single_draw.hpp): the controls they name (the window's thread), the places a press
+    // takes them (the game thread), and the map peek they open (Tab, L3, a press on "Map").
+    std::mutex hint_mutex;
+    ntr::HintKeys hint_keys;
+    ntr::HintHits hint_hits;
+    std::atomic<bool> single_peek{false};
     std::mutex hud_mutex;  // the HUD clusters moved to the edges in the frame shown (ntr::to_ds)
     std::array<ntr::HudMove, 32> hud{};
     int hud_count = 0;
@@ -1644,6 +1650,8 @@ private:
                     else title_banner_.reset();
                 }
                 if (title_mode && title_banner_.on(4)) sf.title = 2;
+                sf.peek = s_.single_peek.load();
+                if (ntr::single_scene_of(sf) != ntr::SingleScene::Field) s_.single_peek = false;  // (the field's)
                 const ntr::SingleScene scene = ntr::single_scene(sf);
                 if (scene != single_scene_ && std::getenv("NTR_SINGLE_LOG"))
                     std::fprintf(stderr, "single: %s (frame %llu)\n", ntr::single_scene_name(scene), (unsigned long long)frames_);
@@ -1656,8 +1664,10 @@ private:
                 // A message on the other screen (single_draw.hpp, his message_box): its box over the field, the
                 // minimap away.
                 message_.update(layer_want_, frame, scene == ntr::SingleScene::Field, count_game_frame);
-                const bool map_ok = !(frame.hud_absent >= 30 && map_input_quiet_ >= 60) &&
+                const bool hud_ok = !(frame.hud_absent >= 30 && map_input_quiet_ >= 60) &&
                                     (train || ui == 1 || ui == -2) && !message_.shown;
+                const bool map_ok = hud_ok && view.minimap;  // (the minimap setting: F6, the "Hide" key hint)
+                single_hints_ = hud_ok && scene == ntr::SingleScene::Field;
                 single_ = ntr::compute_single_views(float(w), float(h), scene, extra, dual_3d_ ? 2 : frame.wide_layer,
                                                     map_ok, false, train);
                 v = single_.views;
@@ -1673,6 +1683,12 @@ private:
             else layer_req_.stop(*rt_);
         }
         gl_->begin(w, h);
+        ntr::HintKeys hint_keys;  // (the key hints' controls, from the window's thread)
+        ntr::HintHits hint_hits;  // (where this frame's key hints are)
+        if (single) {
+            std::lock_guard<std::mutex> lock(s_.hint_mutex);
+            hint_keys = s_.hint_keys;
+        }
         if (single && single_.framed) {  // (the panes' frames: a border a little outside each)
             const float b = std::max(2.0f, float(h) * 0.006f);
             for (const ntr::Rect* r : {&v.top, &v.bottom})
@@ -1705,6 +1721,18 @@ private:
                 draw_pointer(v.bottom, layer_wide(1) ? extra : 0, hud_bot ? frame_hud.data() : nullptr,
                              hud_bot ? frame_hud_count : 0);
             if (!flute_single) draw_vehicle_zones();
+        }
+        if (single && single_hints_)  // (the key hints beside the minimap: "Map", "Hide")
+            ntr::draw_mini_hints(*gl_, single_, view.minimap, hint_keys, hint_hits);
+        if (single && single_.scene == ntr::SingleScene::Peek) {  // (the map peek: "Back", top right)
+            const float hh = single_.picture.h * 0.062f, m = single_.picture.h * 0.025f;
+            const float bw = ntr::hint_pill(*gl_, 0, 0, hh, hint_keys.map, "Back", 1, false);
+            const ntr::Rect r{single_.picture.x + single_.picture.w - bw - m, single_.picture.y + m, bw, hh};
+            if (bw > 0) ntr::hint_pill(*gl_, r.x, r.y, hh, hint_keys.map, "Back", 0.9f), hint_hits.add(r, ntr::HintAction::Map);
+        }
+        {
+            std::lock_guard<std::mutex> lock(s_.hint_mutex);
+            s_.hint_hits = hint_hits;
         }
         if (single && message_.shown && single_.scene == ntr::SingleScene::Field)  // (the other screen's message box)
             ntr::draw_message_box(*gl_, frame, message_.job, message_.cut, message_.place(single_.picture), view.smooth,
@@ -2193,6 +2221,7 @@ private:
     ntr::LayerRequester layer_req_;
     ntr::Recently title_banner_;     // the title's banner seen lately (the Single layout's title view)
     ntr::SingleMessage message_;     // the other screen's message box, over the field (single_draw.hpp)
+    bool single_hints_ = false;      // the field's key hints are shown (with the HUD, no message)
     int last_wide_layer_ = -1;    // two-screen 3D: the screen engine A was on last frame,
     int dual_run_ = 0;            // frames in a row it changed screens,
     int dual_still_ = 0;          // frames since it last did,
@@ -3311,6 +3340,8 @@ int main(int argc, char** argv) {
     std::vector<SDL_Gamepad*> pads;
     TextControls text_shown = {ntr::bmg::kPad, {{"", ""}}};  // (none yet: the first frame sets them)
     std::string title_key_shown = "Start";
+    ntr::HintKeys hint_keys_shown = {"?", "?", "?"};
+    bool hint_press = false, hint_was_down = false;  // a press on a Single key hint: not the touch screen's
     auto open_pad = [&](SDL_JoystickID id) {
         for (SDL_Gamepad* p : pads)
             if (SDL_GetGamepadID(p) == id) return;
@@ -3681,6 +3712,7 @@ int main(int argc, char** argv) {
     uint64_t start_closed_menu_at = 0;  // when a gamepad's Start (alone) last closed this menu
     Layout l3_before = Layout::Bottom;  // the screen shown before L3 last swapped it...
     bool l3_swapped = false;            // ...while that swap can still turn out to be half of L3 + R3 (a shout)
+    bool l3_peeked = false;             // (Single: L3 opened or closed the map peek instead)
     bool hold_back_start = false;        // the menu closed by Start: the game doesn't get it until it is let go
     int menu_tap = 0;  // a gamepad's Start: main-loop turns left of a tap on the game's Menu button
     float finger_x = 0, finger_y = 0;  // window pixels
@@ -3804,12 +3836,18 @@ int main(int argc, char** argv) {
                         SDL_GetGamepadButton(event_pad, SDL_GAMEPAD_BUTTON_LEFT_STICK)) {
                         const bool to_both = l3_before == Layout::Both;
                         settings.layout = l3_before, l3_swapped = false;
+                        if (l3_peeked) shared.single_peek = !shared.single_peek.load(), l3_peeked = false;
                         publish(settings.wide && to_both);
                     }
                     if (b == SDL_GAMEPAD_BUTTON_LEFT_STICK && !testing) {  // L3: swap the screen shown (issue #28)
                         // (not with R3 held: L3 + R3 is a shout)
                         if (event_pad && SDL_GetGamepadButton(event_pad, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) break;
                         l3_before = settings.layout, l3_swapped = true;
+                        if (settings.layout == Layout::Single) {  // (Single: the map peek, as Tab)
+                            shared.single_peek = !shared.single_peek.load(), l3_peeked = true;
+                            break;
+                        }
+                        l3_peeked = false;
                         const bool was_both = settings.layout == Layout::Both;
                         settings.layout = settings.layout == Layout::Top ? Layout::Bottom : Layout::Top;
                         publish(settings.wide && was_both);
@@ -3895,6 +3933,8 @@ int main(int argc, char** argv) {
                     bool layout_video = false;
                     if (k == SDL_SCANCODE_F11 || (k == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
                         set_fullscreen(!settings.fullscreen);
+                    } else if (k == SDL_SCANCODE_TAB && settings.layout == Layout::Single) {  // Single: the map peek
+                        shared.single_peek = !shared.single_peek.load();
                     } else if (k == SDL_SCANCODE_TAB) {  // swap the screen shown
                         const bool was_both = settings.layout == Layout::Both;
                         settings.layout = settings.layout == Layout::Bottom ? Layout::Top : Layout::Bottom;
@@ -3989,6 +4029,24 @@ int main(int argc, char** argv) {
             TextControls tc = text_controls(settings.buttons, settings.pad_play && !rom_patched, settings.stick,
                                             settings.pad_mode, pads.empty() ? nullptr : pads.front());
             if (!(tc == text_shown)) text_shown = tc, st::dialogue::set_controls(tc.scheme, tc.names);
+            {  // (the Single layout's key hints: the controls they name)
+                ntr::HintKeys hk;
+                SDL_Gamepad* pad = pads.empty() ? nullptr : pads.front();
+#ifdef __ANDROID__
+                (void)pad;
+                hk.map = hk.hide = "";  // (touch: the hints are tapped; L3 and F6 are the PC's)
+#else
+                const bool pad_used = pad && settings.pad_mode != 2;
+                hk.map = pad_used ? ntr::pad_short(ntr::kPadLeftStick) : "Tab";
+                hk.hide = pad_used ? "" : "F6";
+#endif
+                hk.act = tc.scheme == ntr::bmg::kTouch ? "" : tc.names["A"];
+                if (!(hk == hint_keys_shown)) {
+                    hint_keys_shown = hk;
+                    std::lock_guard<std::mutex> lock(shared.hint_mutex);
+                    shared.hint_keys = hk;
+                }
+            }
             // (the Single title's prompt: the Start control's name)
             if (std::string k = start_control_name(settings.buttons, settings.pad_mode,
                                                    pads.empty() ? nullptr : pads.front());
@@ -4413,6 +4471,29 @@ int main(int argc, char** argv) {
             shared.aim_mouse_l = mouse_here && (mouse_buttons & SDL_BUTTON_LMASK);
             shared.aim_mouse_r = mouse_here && (mouse_buttons & SDL_BUTTON_RMASK);
         }
+        // The Single layout's key hints (single_draw.hpp): a press that begins on one is the hint's (the mouse or a
+        // finger, PC and phone alike), not the touch screen's; in the map peek a press anywhere closes it.
+        if (settings.layout == Layout::Single && !menu_open && !ntr::second::active() && down && !hint_was_down) {
+            ntr::HintAction a;
+            {
+                std::lock_guard<std::mutex> lock(shared.hint_mutex);
+                a = shared.hint_hits.at(mx, my);
+            }
+            const bool peek = ntr::SingleScene(shared.single_scene.load()) == ntr::SingleScene::Peek;
+            if (a == ntr::HintAction::Map || (peek && a == ntr::HintAction::None)) {
+                shared.single_peek = !peek && !shared.single_peek.load();
+                hint_press = true;
+            } else if (a == ntr::HintAction::Hide) {
+                settings.minimap = !settings.minimap;
+                shared.say(settings.minimap ? "Minimap on" : "Minimap off");
+                save_settings(settings_path, settings);
+                publish(false);
+                hint_press = true;
+            }
+        }
+        hint_was_down = down;
+        if (!down) hint_press = false;
+        if (hint_press) down = false;
         if (!on_touch && down && views.bottom_shown && views.bottom.contains(mx, my) && views.bottom.w > 0)
             on_touch = true, touch_rect = views.bottom;
         bool touching = false;
