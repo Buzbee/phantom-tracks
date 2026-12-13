@@ -678,8 +678,8 @@ final class LauncherLook {
                 ScopedPrefs.putBoolean(a, registry, settingsScope, "pad_play", v);
                 host.onRefresh();
             });
-            toggleRow(rows, "Analog stick movement", sp.getBoolean("stick_mode", false), accent, v -> {
-                ScopedPrefs.putBoolean(a, registry, settingsScope, "stick_mode", v);
+            toggleRow(rows, "Analog stick movement", sp.getBoolean("stick", false), accent, v -> {
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "stick", v);
                 host.onRefresh();
             });
             final PadMap pmCur = PadMap.parse(sp.getString(PadMap.PREF, null));
