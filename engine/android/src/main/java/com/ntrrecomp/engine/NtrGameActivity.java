@@ -212,6 +212,7 @@ public class NtrGameActivity extends SDLActivity {
         NativeInput.nativeSetSubtitles(prefs.getBoolean("subtitles", false));
         NativeInput.nativeSetPadPlay(prefs.getBoolean("pad_play", true));
         if (c.trainControls) GameMenu.sendTrainOptions(prefs);
+        if (c.trainControls) NativeInput.nativeSetZeldaMove(prefs.getInt("zelda_move", 0));  // (Phantom Zelda)
         else if (c.boatControls) GameMenu.sendShipOptions(prefs);
         pad.sendVehicleOverlay();
         // The Controls setting, and the touch controls back when the last controller goes away (Auto).
@@ -245,8 +246,8 @@ public class NtrGameActivity extends SDLActivity {
             NativeInput.nativeSetSeaCamInvert(prefs.getBoolean("sea_cam_invert", false));
             NativeInput.nativeSetFreeCam(prefs.getBoolean("free_cam", false));
             NativeInput.nativeSetRumble(prefs.getBoolean("rumble", false));
-            NativeInput.nativeSetActionPrompt(prefs.getBoolean("action_prompt", false));
         }
+        NativeInput.nativeSetActionPrompt(prefs.getBoolean("action_prompt", false));  // (both games)
         NativeInput.nativeSetButtonText(prefs.getBoolean("button_text", false));  // (both games)
         NativeInput.nativeSetFixes(Math.max(0, Math.min(3, prefs.getInt("fixes", 0))));
         NativeInput.nativeSetFps(false);  // (the phone's counter is the FpsBadge, not drawn in the picture)

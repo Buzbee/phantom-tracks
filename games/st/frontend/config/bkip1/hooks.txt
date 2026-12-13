@@ -1,8 +1,9 @@
 # Recompiler hooks for BKIP (Spirit Tracks, Europe, Rev 1).
-# Format: <module> <address> replace|before|instead|at <c_function>
+# Format: <module> <address> replace|before|instead|after|at <c_function>
 #   replace: the recompiled body is replaced by a call to the C function.
 #   before:  the C function is called on entry, then the recompiled body runs.
 #   instead: the C function (returning int) is called on entry; the recompiled body runs if it returns 0.
+#   after:   the recompiled body runs, then the C function is called with the r0-r3 it was entered with.
 #   at:      the C function (returning int) is called before the instruction at <address> (anywhere in a
 #            function); the instruction is skipped if it returns nonzero (the hook did its work instead).
 # An optional "=<word>" after the function: the hook applies only where that instruction word is (else left out).
@@ -82,3 +83,11 @@ ov017 020bb6a0 before st_warp_adv_update     # UnkStruct_027e09a4::func_ov017_02
 # message (r0 the file's record, r1 the message), pointed at a rewritten copy while the setting is on. Nothing
 # otherwise (no rules yet: returns at once unless --dev logs the pages).
 ov000 02067568 before st_bmg_entry                # func_ov000_02067568
+
+# Phantom Zelda (frontend/src/st_zelda.hpp; ST-PC-Recomp's hle_st_zelda_*): her walk's step, before and after it (the
+# point she heads for, her wait while a path is drawn); the DS's path line and its end marker, left out while the
+# stick has her. The controls are the USA release's only (st::zelda::usable): elsewhere the hooks pass through.
+ov093 0216b1e0 before  st_zelda_step_pre          # func_ov093_0216b060
+ov093 0216b1e0 after   st_zelda_step_post         # ...the same function
+ov093 0216b78c instead st_zelda_pathdraw          # func_ov093_0216b60c
+ov093 02169360 instead st_zelda_pathmark          # func_ov093_021691e0

@@ -79,6 +79,10 @@ struct MenuState {
     // button_text_rules: the game has rules for it (Spirit Tracks: st::dialogue::has_rules()); without, no row.
     bool button_text = false;
     bool button_text_rules = true;
+    // Spirit Tracks: Phantom Zelda's controls (st_zelda.hpp): 0 Drawn path (the DS's), 1 Free move; zelda_ok: the USA
+    // release (else the row is greyed and stays on Drawn path).
+    int zelda_move = 0;
+    bool zelda_ok = false;
     int aim_mode = 0;  // Item aiming: 0 Item-aware (item_aim.hpp), 1 the Classic pointer for items too
     int aim_speed = 2;  // Aim speed: 0..4 (the stick drawing a path or moving the reticle; item_aim.hpp)
     int item_hold = 0;  // Item hold: 0 Hold (L / R held), 1 Toggle (a press holds the item ready until the next)
@@ -160,6 +164,7 @@ enum MenuRowId {
     kRowDev0, kRowDevLast = kRowDev0 + ntr::dev::kRowCount - 1,
     kRowInfoBuild, kRowInfoRom, kRowInfoFps, kRowInfoButtons, kRowInfoMenu, kRowUnpaced, kRowDevTab,
     kRowSailSpeed, kRowSeaCam, kRowFreeCam, kRowRumble, kRowActionPrompt, kRowButtonText,
+    kRowZeldaMove, kRowKeyZelda,
     kMenuRowCount
 };
 

@@ -701,6 +701,10 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
                         Kind::Toggle, int(Category::Controls), "The switch key picks the next fork's way ahead", "queued_switches"});
     }
     if (game_id.empty() || game_id == "st")
+        opts.push_back({"Phantom Zelda", {"Drawn path (DS)", "Free move"},
+                        std::clamp(std::atoi(get("zelda_move", "0").c_str()), 0, 1), {}, Kind::Stepper,
+                        int(Category::Game), "Zelda key + stick: draw her path, or walk her (USA release)", "zelda_move"});
+    if (game_id.empty() || game_id == "st")
         opts.push_back({"Spirit Flute Auto Duet", {"Off", "On"}, is_on(get("auto_duet", "0")) ? 1 : 0, {}, Kind::Toggle,
                         int(Category::Game), "Plays your part of the Lokomo duets", "auto_duet"});
     if (game_id.empty() || game_id == "ph") {
@@ -714,9 +718,10 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
                         {}, Kind::Toggle, int(Category::Game), "Right stick orbits camera on land (PH)", "free_cam"});
         opts.push_back({"Rumble", {"Off", "On"}, is_on(get("rumble", "0")) ? 1 : 0,
                         {}, Kind::Toggle, int(Category::Game), "Controller rumble feedback (PH)", "rumble"});
-        opts.push_back({"Action prompt", {"Off", "On"}, is_on(get("action_prompt", "0")) ? 1 : 0,
-                        {}, Kind::Toggle, int(Category::Game), "Context action prompt HUD (PH)", "action_prompt"});
     }
+    // (both games: the same rows; Phantom Hourglass's prompt on its USA release only)
+    opts.push_back({"Action prompt", {"Off", "On"}, is_on(get("action_prompt", "0")) ? 1 : 0, {}, Kind::Toggle,
+                    int(Category::Game), "Speak / Read / Lift / Open above what A acts on", "action_prompt"});
     opts.push_back({"Button names in text", {"Off", "On"}, is_on(get("button_text", "0")) ? 1 : 0, {}, Kind::Toggle,
                     int(Category::Game), "The game's stylus instructions name your keys and buttons", "button_text"});
     if (scope == 0 || scope == 1) {
@@ -739,17 +744,18 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
                     {"train_controls", "1"}, {"reverse_detent", "1"}, {"queued_switches", "1"}, {"ship_controls", "1"},
                     {"pad_map", ntr::pad_map_string(ntr::default_button_map())},
                     {"key_map", ntr::key_map_string(ntr::default_button_map())},
-                    {"blow_key", "16"}, {"lid_key", "6"}};
+                    {"blow_key", "16"}, {"lid_key", "6"}, {"zelda_key", "21"}};
         case Category::Game: {
             std::vector<std::pair<std::string, std::string>> defs = {
-                {"language", "auto"}, {"slot", "1"}, {"join_screens", "0"}, {"auto_duet", "0"}, {"button_text", "0"},
+                {"language", "auto"}, {"slot", "1"}, {"join_screens", "0"}, {"auto_duet", "0"}, {"action_prompt", "0"},
+                {"button_text", "0"},
             };
+            if (game_id.empty() || game_id == "st") defs.push_back({"zelda_move", "0"});
             if (game_id.empty() || game_id == "ph") {
                 defs.push_back({"sail_speed", "0"});
                 defs.push_back({"sea_cam_invert", "0"});
                 defs.push_back({"free_cam", "0"});
                 defs.push_back({"rumble", "0"});
-                defs.push_back({"action_prompt", "0"});
             }
             return defs;
         }
@@ -1049,6 +1055,10 @@ int main(int argc, char* argv[]) {
             const int sc = std::atoi(it->second.c_str());
             if (sc >= 0 && sc < 512) view.buttons.lid_key = sc;
         }
+        if (auto it = foot_cfg.find("zelda_key"); it != foot_cfg.end() && !it->second.empty()) {
+            const int sc = std::atoi(it->second.c_str());
+            if (sc >= 0 && sc < 512) view.buttons.zelda_key = sc;
+        }
 
         // The Controller Mapping page's Train / Boat: Spirit Tracks's and Phantom Hourglass's own settings.ini.
         view.vehicle_pages = false;
@@ -1223,7 +1233,8 @@ int main(int argc, char* argv[]) {
                     {"pad_map", ntr::pad_map_string(view.buttons)},
                     {"key_map", ntr::key_map_string(view.buttons)},
                     {"blow_key", std::to_string(view.buttons.blow_key)},
-                    {"lid_key", std::to_string(view.buttons.lid_key)}};
+                    {"lid_key", std::to_string(view.buttons.lid_key)},
+                    {"zelda_key", std::to_string(view.buttons.zelda_key)}};
                 auto sh = ntr::suite_cfg::load_ini(shared_ini_path);
                 for (const auto& [k, v] : foot) sh[k] = v;
                 ntr::suite_cfg::save_ini(shared_ini_path, sh);

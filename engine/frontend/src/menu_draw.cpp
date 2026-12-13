@@ -582,7 +582,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
         if (capture >= 0) {
             help_title = "Waiting for a " + std::string(page == MenuPage::KeyboardKeys ? "key" : "button");
             help_body = std::string("Press the ") + (page == MenuPage::KeyboardKeys ? "key" : "gamepad button or key") +
-                        " for " + (capture == kDsButtons ? "Blow" : capture == kDsButtons + 1 ? "the lid" : std::string("the DS's ") + kDsButtonNames[capture]) +
+                        " for " + (capture == kDsButtons ? "Blow" : capture == kDsButtons + 1 ? "the lid" : capture == kDsButtons + 2 ? "Phantom Zelda" : std::string("the DS's ") + kDsButtonNames[capture]) +
                         ". One already in use swaps places with it. Esc cancels.";
             help_reason.clear();
             help_applies = Applies::Nothing;

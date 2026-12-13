@@ -129,6 +129,9 @@ final class MenuRows {
         add("flute.song", GAME, MAIN, "", "Play a song", STEPPER,
                 "Left and Right pick a song; A plays it and closes the menu. Only while the flute is out.", false, ST,
                 "");
+        add("zelda.move", GAME, MAIN, "PHANTOM ZELDA", "Phantom Zelda", CHOICE,
+                "The Zelda key (or a controller's D-pad Up) with the stick: Drawn path draws her path, Free move hands "
+                        + "her the stick. A tap turns the view; held, it calls her.", false, ST, "");
 
         // ---- DISPLAY
         add("display.screen", DISPLAY, "SCREENS", "Screen", CHOICE,
@@ -150,8 +153,7 @@ final class MenuRows {
         add("display.subtitles", DISPLAY, "", "Top text on touch", TOGGLE,
                 "While the top screen is hidden, its dialogue is shown on the touch screen as subtitles.");
         add("display.action_prompt", DISPLAY, MAIN, "", "Action prompt", TOGGLE,
-                "Speak, Read, Lift or Open over what is in front of Link, as A would do it (USA release).", false, PH,
-                "");
+                "Speak, Read, Lift or Open over what is in front of Link, as A would do it.", false, BOTH_GAMES, "");
         add("display.minimap", DISPLAY, "MINIMAP", "Minimap", TOGGLE,
                 "The screen not shown, small in a corner; tap it to swap the screens. Move it with Move and resize "
                         + "controls (Controls, Touch controls).");
@@ -303,6 +305,7 @@ final class MenuRows {
             {"bind.key.", "keyboard keys: the PC launcher sets them for the phone"},
             {"bind.blow", "the phone has its microphone and the Blow button on the touch screen"},
             {"bind.lid", "the phone has the Lid button on the touch screen"},
+            {"bind.zelda", "the phone has the ZELDA button on the touch screen"},
             {"bind.key_reset", "keyboard keys: the PC launcher sets them for the phone"},
             {"dev.sandbox_file1", "the story save's files: the PC's file paths"},
             {"dev.sandbox_file2", "the story save's files: the PC's file paths"},

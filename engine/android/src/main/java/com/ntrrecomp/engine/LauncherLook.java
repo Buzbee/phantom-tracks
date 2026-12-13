@@ -736,16 +736,29 @@ final class LauncherLook {
                     ScopedPrefs.putBoolean(a, registry, settingsScope, "rumble", v);
                     host.onRefresh();
                 });
-                toggleRow(rows, "Action prompt (PH)", sp.getBoolean("action_prompt", false), accent, v -> {
-                    ScopedPrefs.putBoolean(a, registry, settingsScope, "action_prompt", v);
-                    host.onRefresh();
-                });
             }
             // (both games: the same row, as on the PC's launcher)
+            toggleRow(rows, "Action prompt", sp.getBoolean("action_prompt", false), accent, v -> {
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "action_prompt", v);
+                host.onRefresh();
+            });
             toggleRow(rows, "Button names in text", sp.getBoolean("button_text", false), accent, v -> {
                 ScopedPrefs.putBoolean(a, registry, settingsScope, "button_text", v);
                 host.onRefresh();
             });
+            // Spirit Tracks: Phantom Zelda (st_zelda.hpp; the PC launcher's "Phantom Zelda"), the USA release's.
+            final boolean showSt = !registry.isSuite() ? cfg.trainControls
+                    : (settingsScope == 0 || registry.games().get(
+                            Math.max(0, Math.min(registry.games().size() - 1, settingsScope - 1))).trainControls);
+            if (showSt) {
+                final String[] zeldaNames = {"Drawn path (DS)", "Free move"};
+                final int zi = Math.max(0, Math.min(1, sp.getInt("zelda_move", 0)));
+                final Runnable flip = () -> {
+                    ScopedPrefs.putInt(a, registry, settingsScope, "zelda_move", 1 - zi);
+                    host.onRefresh();
+                };
+                stepperRow(rows, "Phantom Zelda (ST)", zeldaNames[zi], accent, flip, flip);
+            }
             if (cfg.achievementsHandler != null) {
                 final File achFile = new File(filesDir(), "saves/achievements.txt");
                 actionRow(rows, "Achievements", cfg.achievementsHandler.menuLabel(achFile, false), "View", accent,

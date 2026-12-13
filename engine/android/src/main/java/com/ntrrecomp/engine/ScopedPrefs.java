@@ -184,19 +184,21 @@ final class ScopedPrefs {
                 putBoolean(ctx, registry, 0, "rumble", false);
                 putBoolean(ctx, registry, 0, "action_prompt", false);
                 putBoolean(ctx, registry, 0, "button_text", false);
+                putInt(ctx, registry, 0, "zelda_move", 0);
             } else {
                 final List<GameConfig> games = registry.games();
                 final int idx = Math.max(0, Math.min(games.size() - 1, scope - 1));
                 final SharedPreferences.Editor e = prefsForScope(ctx, registry, scope).edit();
                 e.putString("language", sh.getString("language", "auto"));
+                e.putBoolean("action_prompt", sh.getBoolean("action_prompt", false));  // (both games)
                 e.putBoolean("button_text", sh.getBoolean("button_text", false));  // (both games)
                 if (games.get(idx).boatControls) {
                     e.putInt("sail_speed", sh.getInt("sail_speed", 0));
                     e.putBoolean("sea_cam_invert", sh.getBoolean("sea_cam_invert", false));
                     e.putBoolean("free_cam", sh.getBoolean("free_cam", false));
                     e.putBoolean("rumble", sh.getBoolean("rumble", false));
-                    e.putBoolean("action_prompt", sh.getBoolean("action_prompt", false));
                 }
+                if (games.get(idx).trainControls) e.putInt("zelda_move", sh.getInt("zelda_move", 0));
                 e.apply();
             }
         } else if (category == 4) { // Launcher

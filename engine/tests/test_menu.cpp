@@ -377,12 +377,13 @@ void choices() {
 // text (both games, Spirit Tracks once it has rules) and Spirit Tracks' warp "Go now".
 void carried_rows() {
     const std::vector<std::string> m = all_manifest();
-    for (const char* k : {"ship.sail_speed", "ship.sea_camera", "controls.free_camera", "controls.rumble",
-                          "display.action_prompt"}) {
+    for (const char* k : {"ship.sail_speed", "ship.sea_camera", "controls.free_camera", "controls.rumble"}) {
         CHECK(has_key(m, "ph", k));
         CHECK(!has_key(m, "st", k));
     }
-    CHECK(has_key(m, "ph", "controls.button_text") && has_key(m, "st", "controls.button_text"));
+    for (const char* k : {"controls.button_text", "display.action_prompt"})
+        CHECK(has_key(m, "ph", k) && has_key(m, "st", k));
+    for (const char* k : {"zelda.move", "bind.zelda"}) CHECK(has_key(m, "st", k) && !has_key(m, "ph", k));
 
     // Every new option starts Off (a player who never opens the menu sees no change).
     for (MenuGame game : {MenuGame::PhantomHourglass, MenuGame::SpiritTracks}) {
@@ -390,13 +391,13 @@ void carried_rows() {
         d.game = game;
         d.gpu = true;
         for (int id : {int(kRowTextures), int(kRowFrameRate), int(kRowSailSpeed), int(kRowSeaCam), int(kRowFreeCam),
-                       int(kRowRumble), int(kRowActionPrompt), int(kRowButtonText)}) {
+                       int(kRowRumble), int(kRowActionPrompt), int(kRowButtonText), int(kRowZeldaMove)}) {
             const MenuRow* r = find(d, id);
             if (!r) continue;  // (a row the other game has)
             CHECK(r->chosen == 0);
         }
         CHECK(d.textures == 0 && d.frame_rate == 0 && !d.interp && d.sail_speed == 0 && !d.sea_cam_invert &&
-              !d.free_cam && !d.rumble && !d.action_prompt && !d.button_text);
+              !d.free_cam && !d.rumble && !d.action_prompt && !d.button_text && d.zelda_move == 0);
     }
 
     MenuState s;
@@ -486,14 +487,56 @@ void carried_rows() {
         CHECK(tab_of(kRowButtonText) == MenuTab::Controls && tab_of(kRowActionPrompt) == MenuTab::Display);
     }
 
-    // Spirit Tracks: Button names in text only once it has rules; no ship, camera, rumble or prompt rows.
+    // Spirit Tracks: Button names in text only once it has rules; no ship, camera or rumble rows. Phantom Hourglass
+    // has no Phantom Zelda.
+    CHECK(!find(s, kRowZeldaMove) && !find(s, kRowKeyZelda));
     s.game = MenuGame::SpiritTracks;
     s.button_text_rules = false;
     CHECK(!find(s, kRowButtonText));
     s.button_text_rules = true;
     CHECK(find(s, kRowButtonText) && find(s, kRowButtonText)->label == "Button names in text");
-    for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFreeCam), int(kRowRumble), int(kRowActionPrompt)})
-        CHECK(!find(s, id));
+    for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFreeCam), int(kRowRumble)}) CHECK(!find(s, id));
+
+    // Spirit Tracks' action prompt (st_prompt.hpp): on both of its releases.
+    {
+        MenuState d;
+        d.game = MenuGame::SpiritTracks;
+        d.europe = true;
+        const MenuRow* r = find(d, kRowActionPrompt);
+        CHECK(r && r->usable() && r->chosen == 0 && r->label == "Action prompt");
+        CHECK(choose_row(kRowActionPrompt, 1, d) == MenuResult::Changed && d.action_prompt);
+        CHECK(find(d, kRowActionPrompt)->chosen == 1);
+    }
+
+    // Phantom Zelda (st_zelda.hpp): in Game beside the flute; the USA release's only (zelda_ok).
+    {
+        MenuState d;
+        d.game = MenuGame::SpiritTracks;
+        d.zelda_ok = true;
+        const MenuRow* r = find(d, kRowZeldaMove);
+        CHECK(r && r->label == "Phantom Zelda" && r->section == "PHANTOM ZELDA" && r->usable() && r->chosen == 0);
+        CHECK(r->choices.size() == 2 && r->choices[0] == "Drawn path (DS)" && r->choices[1] == "Free move");
+        CHECK(row_of(build_rows(d, MenuTab::Game, MenuPage::Main), kRowZeldaMove));
+        CHECK(choose_row(kRowZeldaMove, 1, d) == MenuResult::Changed && d.zelda_move == 1);
+        CHECK(find(d, kRowZeldaMove)->chosen == 1);
+        d.zelda_ok = false;  // (Europe: the DS's stylus; the setting is kept for a USA ROM)
+        r = find(d, kRowZeldaMove);
+        CHECK(r && r->chosen == 0 && r->enabled[0] && !r->enabled[1] && !r->reason.empty());
+        CHECK(choose_row(kRowZeldaMove, 1, d) == MenuResult::None && d.zelda_move == 1);
+        // The Zelda key: the Keyboard keys page, after Blow and Lid; it swaps with a key already in use.
+        const std::vector<MenuRow> keys = build_rows(d, MenuTab::Controls, MenuPage::KeyboardKeys);
+        const MenuRow* k = row_of(keys, kRowKeyZelda);
+        CHECK(k && std::string(k->key) == "bind.zelda" && k->kind == RowKind::Capture);
+        CHECK(d.buttons.zelda_key == 21);  // (R)
+        CHECK(ntr::menu_detail::capture_of(kRowKeyZelda) == kDsButtons + 2);
+        Menu menu;
+        menu.open = true;
+        menu.page = MenuPage::KeyboardKeys;
+        menu.capture = kDsButtons + 2;
+        const int was_lid = d.buttons.lid_key;
+        CHECK(menu.bind_input(-1, was_lid, d) == MenuResult::Changed && menu.capture == -1);
+        CHECK(d.buttons.zelda_key == was_lid && d.buttons.lid_key == 21);
+    }
 
     // Spirit Tracks' warp: "Go now" beside Arm, the game's own warp at once.
     {

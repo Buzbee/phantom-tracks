@@ -191,6 +191,17 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
         song.applies = Applies::Action;
         song.kept = Kept::Session;
         out.push_back(std::move(song));
+        // Phantom Zelda (st_zelda.hpp; the Zelda key is on the Keyboard keys page): the USA release's only.
+        r = choice(kRowZeldaMove, "zelda.move", "Phantom Zelda", {"Drawn path (DS)", "Free move"},
+                   s.zelda_ok ? std::clamp(s.zelda_move, 0, 1) : 0,
+                   "The Zelda key (or a controller's D-pad Up) with the stick: Drawn path draws her path, Free move "
+                   "hands her the stick. A tap turns the view; held, it calls her.");
+        r.section = "PHANTOM ZELDA";
+        if (!s.zelda_ok) {
+            r.enabled = {true, false};
+            r.reason = "USA release only: the DS's stylus on this Europe ROM.";
+        }
+        out.push_back(std::move(r));
     }
 }
 
@@ -215,11 +226,12 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
                          "The game's dialogue drawn as sharp, smooth text at your screen's resolution."));
     out.push_back(toggle(kRowSubtitles, "display.subtitles", "Top text on touch", s.subtitles,
                          "While the top screen is hidden, its dialogue is shown on the touch screen as subtitles."));
-    if (s.game == MenuGame::PhantomHourglass) {
-        // (the USA release's addresses only, ph_prompt.hpp)
-        r = toggle(kRowActionPrompt, "display.action_prompt", "Action prompt", s.action_prompt && !s.europe,
+    {
+        // Both games (ph_prompt.hpp, st_prompt.hpp); Phantom Hourglass's is its USA release's only.
+        const bool eur_only = s.game == MenuGame::PhantomHourglass && s.europe;
+        r = toggle(kRowActionPrompt, "display.action_prompt", "Action prompt", s.action_prompt && !eur_only,
                    "Speak, Read, Lift or Open over what is in front of Link, as A would do it.");
-        if (s.europe) r.reason = "USA release only: off on this Europe ROM.";
+        if (eur_only) r.reason = "USA release only: off on this Europe ROM.";
         out.push_back(std::move(r));
     }
     r = toggle(kRowMinimap, "display.minimap", "Minimap", s.minimap,
@@ -444,14 +456,28 @@ void key_page_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
         if (ds == 0) r.section = "DS BUTTONS ON YOUR KEYBOARD";
         out.push_back(std::move(r));
     }
-    for (int extra = 0; extra < 2; extra++) {
+    const int extras = s.game == MenuGame::SpiritTracks ? 3 : 2;  // (Spirit Tracks: the Zelda key, st_zelda.hpp)
+    for (int extra = 0; extra < extras; extra++) {
         MenuRow r;
+        r.kind = RowKind::Capture;
+        const int me = kDsButtons + extra;
+        if (extra == 2) {
+            r.id = kRowKeyZelda;
+            r.key = "bind.zelda";
+            r.label = "Phantom Zelda";
+            r.value = capture == me ? "Press a key..." : menu_key_name(s.buttons.zelda_key);
+            r.verb = "Change";
+            r.choices = {"Change"};
+            r.enabled = {true};
+            r.help = "With Phantom Zelda: steer her path or walk her (Game: Phantom Zelda); a tap turns the view, "
+                     "held, it calls her. Press Enter, then the key.";
+            out.push_back(std::move(r));
+            continue;
+        }
         r.id = extra ? kRowKeyLid : kRowKeyBlow;
         r.key = extra ? "bind.lid" : "bind.blow";
         r.label = extra ? "Close the lid" : "Blow (microphone)";
-        r.kind = RowKind::Capture;
         const int sc = extra ? s.buttons.lid_key : s.buttons.blow_key;
-        const int me = kDsButtons + extra;
         r.value = capture == me ? "Press a key..." : menu_key_name(sc);
         if (!extra && s.buttons.blow_key == 16 /* M */) r.value += ", N shouts";
         r.verb = "Change";
@@ -777,10 +803,14 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             break;
         case kRowRumble: s.rumble = c == 1; break;
         case kRowActionPrompt:
-            if (c == 1 && s.europe) return MenuResult::None;
+            if (c == 1 && s.europe && s.game == MenuGame::PhantomHourglass) return MenuResult::None;
             s.action_prompt = c == 1;
             break;
         case kRowButtonText: s.button_text = c == 1; break;
+        case kRowZeldaMove:
+            if (!s.zelda_ok) return MenuResult::None;
+            s.zelda_move = c == 1 ? 1 : 0;
+            break;
         default: return MenuResult::None;
     }
     return MenuResult::Changed;

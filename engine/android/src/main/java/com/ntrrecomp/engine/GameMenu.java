@@ -1060,6 +1060,15 @@ final class GameMenu {
             if (!NativeInput.nativeFluteActive())
                 song.disable("Left and Right pick a song; A plays it and closes the menu. Only while the flute is out: "
                         + "take it out first.");
+            // Phantom Zelda (st_zelda.hpp; the ZELDA button on the touch screen): the USA release's only
+            final int zm = eur ? 0 : Math.max(0, Math.min(1, prefs.getInt("zelda_move", 0)));
+            final Item zelda = choiceRow(list, "zelda.move", null, new String[] {"Drawn path (DS)", "Free move"}, zm,
+                    new boolean[] {true, !eur}, i -> {
+                        if (eur) return;
+                        prefs.edit().putInt("zelda_move", i).apply();
+                        NativeInput.nativeSetZeldaMove(i);
+                    });
+            if (eur) zelda.disable("USA release only: the DS's stylus on this Europe ROM.");
         }
     }
 
@@ -1106,15 +1115,16 @@ final class GameMenu {
             prefs.edit().putBoolean("subtitles", on).apply();
             NativeInput.nativeSetSubtitles(on);
         });
-        if (ph) {
-            // (the USA release's addresses only, games/ph/frontend/src/ph_prompt.hpp)
-            final boolean eur = LauncherLook.isEuropeRom(gameFilesDir(), cfg.romRelPath, cfg.europeGameCode);
+        {
+            // (both games; Phantom Hourglass's is its USA release's only: games/ph/frontend/src/ph_prompt.hpp)
+            final boolean eurOnly = ph && LauncherLook.isEuropeRom(gameFilesDir(), cfg.romRelPath,
+                    cfg.europeGameCode);
             final Item prompt = toggleRow(list, "display.action_prompt", null,
-                    !eur && prefs.getBoolean("action_prompt", false), on -> {
+                    !eurOnly && prefs.getBoolean("action_prompt", false), on -> {
                         prefs.edit().putBoolean("action_prompt", on).apply();
                         NativeInput.nativeSetActionPrompt(on);
                     });
-            if (eur) prompt.disable("USA release only: off on this Europe ROM.");
+            if (eurOnly) prompt.disable("USA release only: off on this Europe ROM.");
         }
         toggleRow(list, "display.minimap", null, pad.groupOn("map"), on -> pad.setGroup("map", on));
         toggleRow(list, "display.fps", null, prefs.getBoolean("fps", false), on -> {

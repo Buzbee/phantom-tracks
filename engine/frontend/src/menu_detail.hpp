@@ -80,12 +80,13 @@ inline const char* dev_choice_question(int id) {
                                                   : "Load the debug state? Where you are now is lost.";
 }
 
-// What a binding row is waiting for: 0-11 a DS button, 12 Blow, 13 Lid.
+// What a binding row is waiting for: 0-11 a DS button, 12 Blow, 13 Lid, 14 the Zelda key (Spirit Tracks).
 inline int capture_of(int id) {
     if (is_pad_bind(id)) return id - kRowPadBind0;
     if (is_key_bind(id)) return id - kRowKeyBind0;
     if (id == kRowKeyBlow) return kDsButtons;
     if (id == kRowKeyLid) return kDsButtons + 1;
+    if (id == kRowKeyZelda) return kDsButtons + 2;
     return -1;
 }
 
