@@ -34,6 +34,8 @@ const Addresses* A = &kUsa;
 constexpr uint32_t kCameraHolder = 0x027E0F64;  // UnkStruct_027e0f64* (DTCM)
 constexpr uint32_t kPlayerAngle = 0x027E0FAC;   // gPlayerAngle (DTCM): the way Link faces, in the world
 constexpr uint32_t kPlayerPos = 0x027E0F94;     // gPlayerPos (DTCM): Link's Vec3p (x, y, z; 4096 = 1)
+constexpr uint32_t kControlData = 0x027E0FCC;   // gPlayerControlData (DTCM): the character played now
+constexpr uint32_t kControlDatas = 0x027E0FD8;  // gPlayerControlDatas (DTCM): -> {Link's, Gongoron's}
 constexpr uint32_t kActorManager = 0x027E0FE4;  // gActorManager (DTCM): ActorManager*
 // ActorManager: u16 mMaxActors +0, mMaxActorIndex +4, Actor** mActorTable +0x10. Actor: ActorTypeId mType +4,
 // Vec3p mPos +0x48 (include/Actor/ActorManager.hpp, Actor.hpp).
@@ -71,6 +73,8 @@ int g_link_x = -1, g_link_y = -1;  // Link on the touch screen, each frame he ca
 int g_facing = -1;                 // ... and the way he faces there (0 down the screen, 0x4000 right); -1 not known
 uint64_t g_pressed_at[16] = {};  // frame each button was last pressed
 uint64_t g_grab_frame = 0;       // the last frame Link held a block (A does not tap then: a tap away from it lets go)
+int g_goron_run = -1;            // Gongoron's run on the buttons: its touch duration (goron_touch_duration); -1 none
+uint64_t g_goron_frame = 0;      // ... and the frame it was given on
 bool g_pad_grip = false;         // the last push or pull was the buttons': Link keeps hold after the step
 
 // The shop's wares (ph_shop_ware), as each was last seen: the frame (g_frame) it was seen on.
@@ -205,6 +209,13 @@ uint32_t aim_actor(NtrCpu* c, int facing) {
     return best;
 }
 
+// Gongoron is the one played (not Link).
+bool gongoron_played(NtrCpu* c) {
+    const uint32_t data = ntr_rd32(c, kControlData), datas = ntr_rd32(c, kControlDatas);
+    if (!data || datas < 0x02000000 || datas >= 0x02400000) return false;
+    return data == ntr_rd32(c, datas + 4);
+}
+
 // The map's camera's angle around the vertical (the D-pad's directions are the screen's).
 int camera_angle(NtrCpu* c) {
     const uint32_t holder = ntr_rd32(c, kCameraHolder);
@@ -283,19 +294,32 @@ void set_buttons(uint32_t held, uint32_t pressed) {
 using namespace ph::padhooks;
 
 // The movement: after InitTouchMovement, the D-pad holds the stylus far that way (a run), or near with Y (a walk), as
-// the screen shows it (the camera's angle added). Select held: the D-pad is the screens'.
+// the screen shows it (the camera's angle added). Select held: the D-pad is the screens'. Gongoron's run also counts how
+// long it is held, which is what makes him roll; Link's touch stays a new one each frame.
 extern "C" int ph_pad_move(NtrCpu* c) {
     if (!g_active) return 0;
     bl(c, A->move_site, A->init_touch_movement);
     // The stick's exact way (0 down the screen, 0x4000 right), else the D-pad's.
     const bool stick = g_stick_x != 0 || g_stick_y != 0;
     const int angle = pad_angle();
-    if (angle < 0 || (g_held & ntr::KeySelect)) return 1;
+    if (angle < 0 || (g_held & ntr::KeySelect)) {
+        g_goron_run = -1;
+        return 1;
+    }
     const uint32_t pc = R(4);
     const bool walk = (g_held & ntr::KeyY) || (stick && std::hypot(g_stick_x, g_stick_y) < kStickWalk);
     ntr_wr32(c, pc + kTouchDist, walk ? kWalk : kRun);
     ntr_wr16(c, pc + kTouchAngle, uint32_t(angle + camera_angle(c)) & 0xFFFF);
-    ntr_wr16(c, pc + kTouchDuration, 0);
+    int duration = 0;
+    if (gongoron_played(c)) {
+        if (walk || g_frame - g_goron_frame > 3) g_goron_run = -1;  // (or a while since: the stylus, a scene)
+        duration = goron_touch_duration(g_goron_run, !walk);
+        g_goron_run = walk ? -1 : duration;
+        g_goron_frame = g_frame;
+    } else {
+        g_goron_run = -1;
+    }
+    ntr_wr16(c, pc + kTouchDuration, uint32_t(duration));
     ntr_wr16(c, pc + kTouchFastTime, 0);
     return 1;
 }
