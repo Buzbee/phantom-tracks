@@ -736,14 +736,14 @@ final class LauncherLook {
                     ScopedPrefs.putBoolean(a, registry, settingsScope, "rumble", v);
                     host.onRefresh();
                 });
-                toggleRow(rows, "Button names in text (PH)", sp.getBoolean("button_text", false), accent, v -> {
-                    ScopedPrefs.putBoolean(a, registry, settingsScope, "button_text", v);
-                    host.onRefresh();
-                });
             }
             // (both games: the same row, as on the PC's launcher)
             toggleRow(rows, "Action prompt", sp.getBoolean("action_prompt", false), accent, v -> {
                 ScopedPrefs.putBoolean(a, registry, settingsScope, "action_prompt", v);
+                host.onRefresh();
+            });
+            toggleRow(rows, "Button names in text", sp.getBoolean("button_text", false), accent, v -> {
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "button_text", v);
                 host.onRefresh();
             });
             if (cfg.achievementsHandler != null) {

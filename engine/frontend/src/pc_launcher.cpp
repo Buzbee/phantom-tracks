@@ -785,10 +785,11 @@ void Window::draw_sidebar(const View& view, const std::vector<Stop>& stops, uint
             const auto& g = view.games[size_t(s.rail_game)];
             text(s.at.x + 14.0f, s.at.y + 8.0f, fit(g.title, kBody, s.at.w - 30.0f), kBody,
                  active ? kText : kMuted);
-            const uint32_t dot = g.can_play ? kGood : g.installed ? kWarn : kDim;
+            const bool ready = g.can_play && !g.old_build;
+            const uint32_t dot = ready ? kGood : g.installed ? kWarn : kDim;
             round_rect({s.at.x + s.at.w - 14.0f, s.at.y + 19.0f, 7.0f, 7.0f}, 4, dot, 255);
-            text(s.at.x + 14.0f, s.at.y + 27.0f, g.can_play ? "Ready" : g.installed ? "Needs build" : "ROM required",
-                 kSmall, g.can_play ? kGood : kDim);
+            text(s.at.x + 14.0f, s.at.y + 27.0f, ready ? "Ready" : g.can_play ? "Old build" : g.installed ? "Needs build" : "ROM required",
+                 kSmall, ready ? kGood : kDim);
         } else if (s.rail_page == 0) {
             text(s.at.x + 14.0f, s.at.y + 13.0f, fit(view.title, kBody, s.at.w - 24.0f), kBody, active ? kText : kMuted);
         } else if (s.rail_page == 1) {
@@ -846,8 +847,9 @@ void Window::draw_hero(const View& view, const std::vector<Stop>& stops, uint32_
 
     // Bottom-left status pill + title + subtitle
     const float lx = cx + 32.0f;
-    const std::string status_txt = view.can_play ? "Ready" : !view.rom_line.empty() ? "Needs build" : "ROM required";
-    const uint32_t status_c = view.can_play ? kGood : !view.rom_line.empty() ? kWarn : kMuted;
+    const bool old_build = view.can_play && view.old_build;
+    const std::string status_txt = old_build ? "Old build: Play rebuilds it" : view.can_play ? "Ready" : !view.rom_line.empty() ? "Needs build" : "ROM required";
+    const uint32_t status_c = old_build ? kWarn : view.can_play ? kGood : !view.rom_line.empty() ? kWarn : kMuted;
     const float pill_w = text_width(status_txt, kSmall) + 28.0f;
     const SDL_FRect pill{lx, h_ - 156.0f, pill_w, 24.0f};
     round_rect(pill, 12, kCardBg, 235);

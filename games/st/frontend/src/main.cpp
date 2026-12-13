@@ -1725,7 +1725,15 @@ private:
         map_input_quiet_ = moving ? 0 : std::min(map_input_quiet_ + 1, 1000);
         // (PC: the edit mode keeps it shown, map_hot 2: it cannot vanish while it is moved. The phone never sets it.)
         const bool map_editing = ntr::pad::map_hot.load() == 2;
-        const bool map_off = frame.hud_absent >= 30 && map_input_quiet_ >= 60 && !map_editing;
+        // (Not while engine A - the screen with the 3D, wide_layer - is the one the minimap shows: the HUD check reads
+        // engine A's sprites, so with engine A moved to the screen not shown it finds no HUD there and takes any such
+        // scene for a cutscene, as Phantom Hourglass's fishing log did. A cutscene drawn on that screen is better shown
+        // small than not at all.)
+        // (dual_still_: engine A has stayed there. Two-screen 3D moves it every frame, and without widescreen dual_3d_
+        // does not see that: the minimap would flicker.)
+        const int map_layer = v.top_shown == v.bottom_shown ? -1 : v.top_shown ? 1 : 0;
+        const bool a_on_map = !dual_3d_ && dual_still_ >= 4 && map_layer >= 0 && frame.wide_layer == map_layer;
+        const bool map_off = frame.hud_absent >= 30 && map_input_quiet_ >= 60 && !map_editing && !a_on_map;
         ntr::pad::map_hidden.store(map_off || dual_3d_ || two_displays || flute_single || single);  // (two displays: each shows its screen)  // (two-screen 3D: both screens are shown, joined)
         if (single && single_.mini_shown) {
             // The Single layout's minimap: the top screen's map (without its margin), framed, at the picture's top
@@ -2326,7 +2334,8 @@ TextControls text_controls(const ntr::ButtonMap& m, bool pad_play, bool stick, i
     if (!pad_play) return t;
     static constexpr std::pair<const char*, int> kTokens[] = {{"A", ntr::kDsA}, {"B", ntr::kDsB}, {"X", ntr::kDsX}};
 #ifdef __ANDROID__
-    const bool use_pad = pad_mode != 2;  // (a controller, or the phone's own on-screen buttons)
+    if (pad_mode == 2) return t;  // (Touch: the phone's touch screen keeps the DS's own text)
+    const bool use_pad = true;    // (a controller, or the phone's own on-screen buttons)
 #else
     const bool use_pad = pad && pad_mode != 2;
 #endif

@@ -106,6 +106,7 @@
 #include "touch_zones.hpp"
 #include "choice_select.hpp"
 #include "shop_select.hpp"
+#include "ph_shop.hpp"
 #include "menu_select.hpp"
 #include "ph_menus.hpp"
 #include "vehicle_input.hpp"
@@ -115,6 +116,7 @@
 #include "ph_boat.hpp"
 #include "ph_assist.hpp"
 #include "ph_pad_hooks.hpp"
+#include "ph_rub.hpp"
 #ifndef __ANDROID__
 #include "bug_report.hpp"
 #include "menu.hpp"
@@ -857,6 +859,21 @@ public:
         const bool seq_busy = seq_.busy();
         const ntr::TouchPoint seq_touch = seq_.resolve({});
         if (seq_busy) touching = seq_touch.on, tx = seq_touch.x, ty = seq_touch.y;
+        // The RUB! prompt of a sword clash (ph_rub.hpp): mashing A or B rubs, and the game does not see the presses. It
+        // touches here, where the mouse does, so everything below knows of it.
+        {
+            const bool prompt = live && ph::padhooks::rub_clash();
+            if (prompt != rub_prompt_ && ph::padhooks::debug())
+                std::fprintf(stderr, "pad: rub prompt %s (frame %llu)\n", prompt ? "up" : "gone", (unsigned long long)f);
+            rub_prompt_ = prompt;
+            constexpr uint32_t kRubKeys = ntr::KeyA | ntr::KeyB;
+            // (a button going down counts too: the phone's controller gives buttons as held only, no press of their own)
+            const uint32_t down = held & kRubKeys;
+            rub_touch_ = rub_.step(prompt, ((pressed & kRubKeys) | (down & ~rub_keys_)) != 0);
+            rub_keys_ = down;
+            if (prompt) held &= ~kRubKeys, pressed &= ~kRubKeys;
+            if (rub_touch_.on) touching = true, tx = rub_touch_.x, ty = rub_touch_.y;  // (DS pixels)
+        }
         // The vehicle controls' input (vehicle_input.hpp), taken every frame: nothing uses it on foot, but the mouse's
         // motion would pile up.
         vraw_ = {};
@@ -879,12 +896,25 @@ public:
         // (dev_tools()->frame below reads the course; last frame's is used here)
         const ph::boat::Readback boat_rb =
             ph::boat::read(ph::boat::release_addresses(), [this](uint32_t a) { return rt_->peek32(a); });
-        ntr::VehicleMode boat_mode = (s_.boat.load() & 1) ? ph::boat::mode(ph::warp::current_course(), boat_rb)
+        ntr::VehicleMode boat_mode = (s_.boat.load() & 1) ? ph::boat::mode(ph::warp::current_course(), boat_rb,
+                                rt_->screen_swap() ? 0 : ph::boat::read_deck(ph::boat::release_addresses(), [this](uint32_t a) { return rt_->peek32(a); }))
                                                           : ntr::VehicleMode::None;
         // (a conversation's answers up: the buttons are the choice selector's, the game's)
         if (boat_mode == ntr::VehicleMode::Boat && boat_answers_) boat_mode = ntr::VehicleMode::Map;
         ntr::pad::vehicle_mode.store(int(boat_mode));
         const bool boat_on = boat_mode == ntr::VehicleMode::Boat;
+        // (the salvage arm: its slider is the stick's - ph_boat.hpp - and no pointer meanwhile)
+        const ph::boat::SalvageRead salvage_rd =
+            (s_.boat.load() & 1) && ph::warp::current_course() == 0
+                ? ph::boat::read_salvage(ph::boat::release_addresses(), [this](uint32_t a) { return rt_->peek32(a); })
+                : ph::boat::SalvageRead{};
+        if (int(boat_mode) != last_boat_mode_ && ph::padhooks::debug())
+            std::fprintf(stderr, "pad: ship mode %d -> %d (answers %d, frame %llu)\n", last_boat_mode_, int(boat_mode),
+                         int(boat_answers_), (unsigned long long)f);
+        last_boat_mode_ = int(boat_mode);
+        if (salvage_rd.on != salvage_on_ && ph::padhooks::debug())
+            std::fprintf(stderr, "pad: salvage slider %s (frame %llu)\n", salvage_rd.on ? "on" : "off", (unsigned long long)f);
+        salvage_on_ = salvage_rd.on;
         ntr::set_hud_edge_controls(boat_on);  // (widescreen: the lever goes to the edge with the HUD)
         // Button actions (ph_actions.hpp): the game's own code reads the player's buttons where it reads the stylus
         // (ph_pad_hooks.cpp); the game itself no longer sees them as buttons, but for Select's screens.
@@ -960,6 +990,7 @@ public:
             mi.map_key = ((pressed & ntr::KeyDown) && (!pad_play || (held & ntr::KeySelect))) ||
                          (!pad_play && (pressed & ntr::KeyB));
             mi.busy = touching || choice_.active || shop_.active;  // (the selectors as of last frame)
+            mi.map_ready = (rt_->peek32(ph::assist::MapInTalk::kTouchMode) & 0xFF) == ph::assist::MapInTalk::kMapOpen;
             mi.held = held, mi.pressed = pressed;
             const bool was_open = map_talk_.opened();
             map_talk_out_ = map_talk_.step(mi);
@@ -1142,14 +1173,18 @@ public:
         pin.needed = pointer_on && !scene && ((!link_free && !at_block && settled) || (item && !aiming) || boat_on);
         pin.can_summon = pointer_on && live && !aiming && !boat_on;  // (aiming: the right stick is the item's)
         if (menu_put_away) pin.can_summon = false;  // (the menu selector took the bar: the pointer goes)
+        if (salvage_rd.on) pin.needed = pin.can_summon = false;
         pin.held = held, pin.pressed = pressed, pin.item = item, pin.wide_extra = bot_extra;
         // (at sea A is the ship's: a short tap where the sight points - below - not the pointer's touch held with A,
         // which the game takes for the view's drag)
         // (A going down: the phone's controller gives A as held only, no press of its own)
+        // (only where the lever is read - USA so far, ph_boat.cpp: elsewhere boat_on cannot tell the chart from the
+        // deck, so A stays the pointer's plain touch - a quick press still fires, held it draws the route on the chart)
+        const bool sea_a = boat_on && boat_rb.valid;
         const bool a_down = (held & ntr::KeyA) != 0;
-        const bool sea_fire = boat_on && ((pressed & ntr::KeyA) || (a_down && !sea_a_held_));
+        const bool sea_fire = sea_a && ((pressed & ntr::KeyA) || (a_down && !sea_a_held_));
         sea_a_held_ = a_down;
-        if (boat_on) pin.held &= ~ntr::KeyA, pin.pressed &= ~ntr::KeyA;
+        if (sea_a) pin.held &= ~ntr::KeyA, pin.pressed &= ~ntr::KeyA;
         if (live) {
             if (!choice_.active && !shop_.active) pin.stick_x = stick_x, pin.stick_y = stick_y;
             if (!boat_on && !free_cam_steer)  // (the free camera's right stick is not the pointer's)
@@ -1162,8 +1197,9 @@ public:
         // (B put the pointer away: that B is not also the sword's)
         if (was_pointing && !pointing && (pressed & ntr::KeyB)) held &= ~ntr::KeyB, pressed &= ~ntr::KeyB;
         if (pointing != was_pointing && ph::padhooks::debug())
-            std::fprintf(stderr, "pad: pointer %s%s (frame %llu)\n", pointing ? "on" : "off",
-                         pointer_.summoned() ? " (right stick)" : "", (unsigned long long)f);
+            std::fprintf(stderr, "pad: pointer %s%s (link_free %d needed %d ship mode %d lever %d/%d, frame %llu)\n",
+                         pointing ? "on" : "off", pointer_.summoned() ? " (right stick)" : "", int(link_free),
+                         int(pin.needed), int(boat_mode), int(boat_rb.valid), int(boat_rb.lever), (unsigned long long)f);
         ph::padhooks::set_active(pad_play && !pointing);
         ph::padhooks::set_clean_keys(pad_play);  // (Layout below gives the game its buttons: a patch's own checks aside)
         // (aiming: Link walks while the pen is up, stands while it is down; A and B are the item's, not his)
@@ -1178,6 +1214,12 @@ public:
         s_.pointer_shown = pointer_.visible(pointer_on) || aiming;
         if (map_talk_out_.touch && !touching)  // (the map opened in a conversation: its back arrow, DS pixels)
             touching = true, tx = ph::assist::MapInTalk::kBackX, ty = ph::assist::MapInTalk::kBackY;
+        if (live) {
+            const float sx = std::clamp(stick_x + float(s_.right_x.load()) / 1000.0f, -1.0f, 1.0f);
+            const float sy = std::clamp(stick_y + float(s_.right_y.load()) / 1000.0f, -1.0f, 1.0f);
+            const ntr::TouchPoint slide = salvage_.step(salvage_rd, sx, sy);
+            if (slide.on && !touching) touching = true, tx = slide.x, ty = slide.y;  // (DS pixels)
+        }
         if (choice_.touch && !touching) touching = true, tx = choice_.x, ty = choice_.y;  // (DS pixels already)
         if (shop_.touch && !touching) touching = true, tx = shop_.x, ty = shop_.y;        // (the game's own pixels)
         if (menu_.touch && !touching) touching = true, tx = menu_.x, ty = menu_.y;        // (DS pixels already)
@@ -1228,6 +1270,18 @@ public:
             boat_.set_invert_view(s_.sea_cam_invert.load());
             boat_.step(in, boat_rb, seq_, look);
             if (boat_.fired()) pulse(ph::assist::kCannonPulse);  // (the Rumble setting: the cannon's shot)
+            // (debug: the right stick pushed at sea and the view not turning - why, once a second while it lasts)
+            if (ph::padhooks::debug() && std::hypot(vraw_.rx, vraw_.ry) > 0.5f && !(look.on && !touching)) {
+                if (look_miss_++ % 60 == 0)
+                    std::fprintf(stderr,
+                                 "pad: view stuck: cam %.2f,%.2f look %d touching %d (%d,%d) seq %d pointing %d "
+                                 "answers %d lever %d/%d (frame %llu)\n",
+                                 in.cam_dx, in.cam_dy, int(look.on), int(touching), tx, ty, int(seq_.busy()),
+                                 int(pointing), int(boat_answers_), int(boat_rb.valid), int(boat_rb.lever),
+                                 (unsigned long long)f);
+            } else {
+                look_miss_ = 0;
+            }
             if (look.on && !touching) touching = true, tx = look.x, ty = look.y;
             if ((boat_rb.going != boat_going_ || !on_boat_) && ph::padhooks::debug())
                 std::fprintf(stderr, "pad: ship %s, lever %s (frame %llu)\n", boat_rb.valid ? "read back" : "not read",
@@ -1302,7 +1356,7 @@ public:
         if (const uint32_t picker = ph::temple::frame([this](uint32_t a) { return rt_->peek32(a); }, live ? held | pressed : 0u))
             held &= ~picker, pressed &= ~picker;  // (the temple hall's floor picker takes L and R)
         rt_->set_buttons(held, pressed);
-        if (seq_busy) touching = seq_touch.on, tx = seq_touch.x, ty = seq_touch.y;  // (whatever came after)
+        if (seq_busy && !rub_touch_.on) touching = seq_touch.on, tx = seq_touch.x, ty = seq_touch.y;  // (whatever came after)
         if (touching)
             rt_->touch(std::clamp(tx, 0, kW - 1), std::clamp(ty, 0, kH - 1));
         else
@@ -1408,6 +1462,10 @@ public:
             s_.save_backup_pending = true;
         }
         if (ok) ph::hd_text_reset(), ph::dialogue::reset(), menu_sel_.reset(), menu_yield_.reset();
+        if (ok) {  // (the ship's controls start afresh: no tap, lever ask or view touch from before the load)
+            boat_.reset(), vehicle_.reset(), seq_.cancel(), salvage_.reset();
+            on_boat_ = boat_going_ = sea_a_held_ = false;
+        }
         if (ok) s_.achievements.on_state_loaded();
         std::string why = error;
 #ifdef PH_PC_SETUP
@@ -1778,7 +1836,16 @@ private:
         // (Two-screen 3D: both screens are shown, joined.)
         // (PC: the edit mode keeps it shown, map_hot 2: it cannot vanish while it is moved. The phone never sets it.)
         const bool map_editing = ntr::pad::map_hot.load() == 2;
-        const bool hud_gone = frame.hud_absent >= 30 && !map_editing;
+        // (Not while engine A - the screen with the 3D, wide_layer - is the one the minimap shows: the HUD check reads
+        // engine A's sprites, so with engine A moved to the screen not shown it finds no hearts there and takes any
+        // such scene for a cutscene. The fishing log's catches page does this: its list runs over both screens, engine
+        // A on the top one, and in the Touch layout the top half was gone with a GPU renderer (the software one has no
+        // HUD check). A cutscene drawn on that screen is better shown small than not at all.)
+        // (dual_still_: engine A has stayed there. Two-screen 3D moves it every frame, and without widescreen dual_3d_
+        // does not see that: the minimap would flicker.)
+        const int map_layer = v.top_shown == v.bottom_shown ? -1 : v.top_shown ? 1 : 0;
+        const bool a_on_map = !dual_3d_ && dual_still_ >= 4 && map_layer >= 0 && frame.wide_layer == map_layer;
+        const bool hud_gone = frame.hud_absent >= 30 && !map_editing && !a_on_map;
         // (Single: the phone's pad draws no minimap of its own; the layout's is drawn below.)
         ntr::pad::map_hidden.store(hud_gone || dual_3d_ || two_displays || story || single);  // (two displays: each shows its screen)
         if (single && single_.mini_shown) {
@@ -2109,6 +2176,10 @@ private:
     ntr::VehicleRaw vraw_;  // the vehicle controls' input this frame (on_frame)
     ntr::TouchSeq seq_;  // the vehicle controls' taps and drags, first in the touch chain (on_frame)
     ntr::VehicleInput vehicle_;     // ...blended into one intent a frame
+    ph::rub::Rub rub_;              // the RUB! prompt's rubbing, on A / B (ph_rub.hpp)
+    ntr::TouchPoint rub_touch_;
+    bool rub_prompt_ = false;
+    uint32_t rub_keys_ = 0;         // A and B as held last frame
     ph::boat::Boat boat_;           // the ship's controls (ph_boat.hpp)
     ph::assist::SailBoost sail_;    // the Sailing speed setting (ph_assist.hpp)
     ph::assist::HurtRumble hurt_;   // the Rumble setting: Link hurt
@@ -2127,6 +2198,10 @@ private:
     bool boat_going_ = false;       // ...the lever as last read (for the debug log)
     uint32_t last_vb_ = 0;     // the ship's buttons last frame (the debug log: one line a Fire press)
     bool sea_a_held_ = false;  // A held last frame (at sea A fires at the sight on going down)
+    ph::boat::Salvage salvage_;     // the salvage arm's slider, on the stick
+    bool salvage_on_ = false;
+    int look_miss_ = 0;
+    int last_boat_mode_ = 0;        // (debug: the ship's mode changes logged)             // frames the right stick asked for the view in vain (debug)
     bool boat_answers_ = false;     // a conversation's answers were up last frame (the ship's buttons give way)
     ph::actions::Pointer pointer_;  // ... and its pointer on the game's screens
     // The item-aware aiming (item_aim.hpp): on while an item is held ready, its marks drawn instead of the pointer.
@@ -2208,6 +2283,31 @@ private:
             std::fprintf(stderr, "pad: shop: %u wares, seller state %d%s (frame %llu)\n", unsigned(spots.size()), seller,
                          raised ? ", one held up" : "", (unsigned long long)f);
         last_seller_ = seller, last_raised_ = raised;
+        // A purchase turned down (ph_shop.hpp): only the button at the bottom middle goes on, so it is the one thing
+        // offered, whatever the shopkeeper's own state.
+        const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
+        const bool refused =
+            !raised && ph::shop::refused(rt_->peek32(ph::shop::manager_address(s_.europe)), peek);
+        if (refused) {
+            std::vector<ph::shop::Button> buttons;
+            std::vector<const ph::padhooks::ShopWareSpot*> from;
+            for (const auto& w : spots)
+                if (w.button) buttons.push_back({w.x0, w.y0, w.x1, w.y1}), from.push_back(&w);
+            const int b = ph::shop::continue_button(buttons);
+            if (refused != last_refused_ && ph::padhooks::debug())
+                std::fprintf(stderr, "pad: shop: a purchase turned down, %s (frame %llu)\n",
+                             b >= 0 ? "A taps the button below" : "no button found", (unsigned long long)f);
+            last_refused_ = refused;
+            if (b >= 0) {
+                const auto& w = *from[size_t(b)];
+                ntr::ShopWare s;
+                s.box = {float(w.x0), float(w.y0), float(w.x1), float(w.y1)};
+                s.tap_x = (w.x0 + w.x1 - 1) / 2, s.tap_y = (w.y0 + w.y1 - 1) / 2, s.id = w.actor, s.flat = true;
+                out.push_back(s);
+            }
+            return out;
+        }
+        last_refused_ = false;
         if (seller != 2) return out;
         for (const auto& w : spots) {
             if (w.raised || (raised && !w.button) || w.x1 <= w.x0) continue;
@@ -2220,6 +2320,7 @@ private:
     }
     int last_seller_ = -1;
     bool last_raised_ = false;
+    bool last_refused_ = false;
 
     // The debug log (pad-debug.txt): the touch screen's text boxes while a message box is open and the answers found
     // among them, each time either changes - to check find_choices against the game's choices.
@@ -2392,7 +2493,8 @@ TextControls text_controls(const ntr::ButtonMap& m, bool pad_play, bool stick, i
     if (!pad_play) return t;
     static constexpr std::pair<const char*, int> kTokens[] = {{"A", ntr::kDsA}, {"B", ntr::kDsB}, {"X", ntr::kDsX}};
 #ifdef __ANDROID__
-    const bool use_pad = pad_mode != 2;  // (a controller, or the phone's own on-screen buttons)
+    if (pad_mode == 2) return t;  // (Touch: the phone's touch screen keeps the DS's own text)
+    const bool use_pad = true;    // (a controller, or the phone's own on-screen buttons)
 #else
     const bool use_pad = pad && pad_mode != 2;
 #endif

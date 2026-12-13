@@ -190,12 +190,12 @@ final class ScopedPrefs {
                 final SharedPreferences.Editor e = prefsForScope(ctx, registry, scope).edit();
                 e.putString("language", sh.getString("language", "auto"));
                 e.putBoolean("action_prompt", sh.getBoolean("action_prompt", false));  // (both games)
+                e.putBoolean("button_text", sh.getBoolean("button_text", false));  // (both games)
                 if (games.get(idx).boatControls) {
                     e.putInt("sail_speed", sh.getInt("sail_speed", 0));
                     e.putBoolean("sea_cam_invert", sh.getBoolean("sea_cam_invert", false));
                     e.putBoolean("free_cam", sh.getBoolean("free_cam", false));
                     e.putBoolean("rumble", sh.getBoolean("rumble", false));
-                    e.putBoolean("button_text", sh.getBoolean("button_text", false));
                 }
                 e.apply();
             }

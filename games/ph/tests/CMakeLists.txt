@@ -25,6 +25,11 @@ add_executable(test_crest test_crest.cpp)
 target_include_directories(test_crest PRIVATE ${NTR_GAME_DIR}/frontend/src)
 add_test(NAME crest COMMAND test_crest)
 
+# A purchase the shopkeeper turned down: A taps the button that goes on (frontend/src/ph_shop.hpp).
+add_executable(test_shop test_shop.cpp)
+target_include_directories(test_shop PRIVATE ${NTR_GAME_DIR}/frontend/src)
+add_test(NAME shop COMMAND test_shop)
+
 # Local offline achievements evaluator & persistence (RetroAchievements set #14323).
 if(TARGET SDL3::Headers)
 add_executable(test_achievements test_achievements.cpp ${NTR_GAME_DIR}/frontend/src/achievements.cpp)
@@ -160,3 +165,8 @@ add_test(NAME freecam COMMAND test_freecam)
 add_executable(test_prompt test_prompt.cpp ${NTR_GAME_DIR}/frontend/src/ph_prompt.cpp ${NTR_GAME_DIR}/frontend/src/ph_mapobj.cpp)
 target_include_directories(test_prompt PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME prompt COMMAND test_prompt)
+
+# The RUB! prompt of a sword clash (frontend/src/ph_rub.hpp): the buttons' rub, through the game's own count.
+add_executable(test_rub test_rub.cpp)
+target_include_directories(test_rub PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME rub COMMAND test_rub)
