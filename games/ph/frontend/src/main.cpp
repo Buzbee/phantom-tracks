@@ -960,6 +960,7 @@ public:
             mi.map_key = ((pressed & ntr::KeyDown) && (!pad_play || (held & ntr::KeySelect))) ||
                          (!pad_play && (pressed & ntr::KeyB));
             mi.busy = touching || choice_.active || shop_.active;  // (the selectors as of last frame)
+            mi.map_ready = (rt_->peek32(ph::assist::MapInTalk::kTouchMode) & 0xFF) == ph::assist::MapInTalk::kMapOpen;
             mi.held = held, mi.pressed = pressed;
             const bool was_open = map_talk_.opened();
             map_talk_out_ = map_talk_.step(mi);
