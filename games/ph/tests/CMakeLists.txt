@@ -25,6 +25,11 @@ add_executable(test_crest test_crest.cpp)
 target_include_directories(test_crest PRIVATE ${NTR_GAME_DIR}/frontend/src)
 add_test(NAME crest COMMAND test_crest)
 
+# A purchase the shopkeeper turned down: A taps the button that goes on (frontend/src/ph_shop.hpp).
+add_executable(test_shop test_shop.cpp)
+target_include_directories(test_shop PRIVATE ${NTR_GAME_DIR}/frontend/src)
+add_test(NAME shop COMMAND test_shop)
+
 # Local offline achievements evaluator & persistence (RetroAchievements set #14323).
 if(TARGET SDL3::Headers)
 add_executable(test_achievements test_achievements.cpp ${NTR_GAME_DIR}/frontend/src/achievements.cpp)

@@ -106,6 +106,7 @@
 #include "touch_zones.hpp"
 #include "choice_select.hpp"
 #include "shop_select.hpp"
+#include "ph_shop.hpp"
 #include "menu_select.hpp"
 #include "ph_menus.hpp"
 #include "vehicle_input.hpp"
@@ -2216,6 +2217,31 @@ private:
             std::fprintf(stderr, "pad: shop: %u wares, seller state %d%s (frame %llu)\n", unsigned(spots.size()), seller,
                          raised ? ", one held up" : "", (unsigned long long)f);
         last_seller_ = seller, last_raised_ = raised;
+        // A purchase turned down (ph_shop.hpp): only the button at the bottom middle goes on, so it is the one thing
+        // offered, whatever the shopkeeper's own state.
+        const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
+        const bool refused =
+            !raised && ph::shop::refused(rt_->peek32(ph::shop::manager_address(s_.europe)), peek);
+        if (refused) {
+            std::vector<ph::shop::Button> buttons;
+            std::vector<const ph::padhooks::ShopWareSpot*> from;
+            for (const auto& w : spots)
+                if (w.button) buttons.push_back({w.x0, w.y0, w.x1, w.y1}), from.push_back(&w);
+            const int b = ph::shop::continue_button(buttons);
+            if (refused != last_refused_ && ph::padhooks::debug())
+                std::fprintf(stderr, "pad: shop: a purchase turned down, %s (frame %llu)\n",
+                             b >= 0 ? "A taps the button below" : "no button found", (unsigned long long)f);
+            last_refused_ = refused;
+            if (b >= 0) {
+                const auto& w = *from[size_t(b)];
+                ntr::ShopWare s;
+                s.box = {float(w.x0), float(w.y0), float(w.x1), float(w.y1)};
+                s.tap_x = (w.x0 + w.x1 - 1) / 2, s.tap_y = (w.y0 + w.y1 - 1) / 2, s.id = w.actor, s.flat = true;
+                out.push_back(s);
+            }
+            return out;
+        }
+        last_refused_ = false;
         if (seller != 2) return out;
         for (const auto& w : spots) {
             if (w.raised || (raised && !w.button) || w.x1 <= w.x0) continue;
@@ -2228,6 +2254,7 @@ private:
     }
     int last_seller_ = -1;
     bool last_raised_ = false;
+    bool last_refused_ = false;
 
     // The debug log (pad-debug.txt): the touch screen's text boxes while a message box is open and the answers found
     // among them, each time either changes - to check find_choices against the game's choices.
