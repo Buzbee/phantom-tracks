@@ -693,6 +693,12 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
     if (game_id.empty() || game_id == "st")
         opts.push_back({"Train controls", {"Off", "On"}, get("train_controls", "1") == "0" ? 0 : 1, {}, Kind::Toggle,
                         int(Category::Controls), "Lever, switch and whistle on the controller and keys", "train_controls"});
+    if (game_id.empty() || game_id == "st") {  // (the in-game menu's and the phone's train rows too)
+        opts.push_back({"Train: stop before reverse", {"Off", "On"}, get("reverse_detent", "1") == "0" ? 0 : 1, {},
+                        Kind::Toggle, int(Category::Controls), "Stepping down stops at Stop before reversing", "reverse_detent"});
+        opts.push_back({"Train: choose switch ahead", {"Off", "On"}, get("queued_switches", "1") == "0" ? 0 : 1, {},
+                        Kind::Toggle, int(Category::Controls), "The switch key picks the next fork's way ahead", "queued_switches"});
+    }
     if (game_id.empty() || game_id == "st")
         opts.push_back({"Spirit Flute Auto Duet", {"Off", "On"}, is_on(get("auto_duet", "0")) ? 1 : 0, {}, Kind::Toggle,
                         int(Category::Game), "Plays your part of the Lokomo duets", "auto_duet"});
@@ -709,10 +715,9 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
                         {}, Kind::Toggle, int(Category::Game), "Controller rumble feedback (PH)", "rumble"});
         opts.push_back({"Action prompt", {"Off", "On"}, is_on(get("action_prompt", "0")) ? 1 : 0,
                         {}, Kind::Toggle, int(Category::Game), "Context action prompt HUD (PH)", "action_prompt"});
-        opts.push_back({"Button names in text", {"Off", "On"}, is_on(get("button_text", "0")) ? 1 : 0,
-                        {}, Kind::Toggle, int(Category::Game), "The game's stylus instructions name your keys and buttons (PH)",
-                        "button_text"});
     }
+    opts.push_back({"Button names in text", {"Off", "On"}, is_on(get("button_text", "0")) ? 1 : 0, {}, Kind::Toggle,
+                    int(Category::Game), "The game's stylus instructions name your keys and buttons", "button_text"});
     if (scope == 0 || scope == 1) {
         opts.push_back({"Join dual-screen 3D (PH test)", {"Off", "On"}, is_on(get("join_screens", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Game), "", "join_screens"});
     }
@@ -730,13 +735,13 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
                     {"fixes", "0"}, {"wide", "0"}, {"wide_mode", "1"}, {"frame_rate", "0"}};
         case Category::Controls:
             return {{"pad_mode", "0"}, {"pad_play", "1"}, {"stick", "0"}, {"pointer_speed", "1"}, {"choice_select", "1"},
-                    {"train_controls", "1"}, {"ship_controls", "1"},
+                    {"train_controls", "1"}, {"reverse_detent", "1"}, {"queued_switches", "1"}, {"ship_controls", "1"},
                     {"pad_map", ntr::pad_map_string(ntr::default_button_map())},
                     {"key_map", ntr::key_map_string(ntr::default_button_map())},
                     {"blow_key", "16"}, {"lid_key", "6"}};
         case Category::Game: {
             std::vector<std::pair<std::string, std::string>> defs = {
-                {"language", "auto"}, {"slot", "1"}, {"join_screens", "0"}, {"auto_duet", "0"},
+                {"language", "auto"}, {"slot", "1"}, {"join_screens", "0"}, {"auto_duet", "0"}, {"button_text", "0"},
             };
             if (game_id.empty() || game_id == "ph") {
                 defs.push_back({"sail_speed", "0"});
@@ -744,7 +749,6 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
                 defs.push_back({"free_cam", "0"});
                 defs.push_back({"rumble", "0"});
                 defs.push_back({"action_prompt", "0"});
-                defs.push_back({"button_text", "0"});
             }
             return defs;
         }

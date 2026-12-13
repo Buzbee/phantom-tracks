@@ -270,6 +270,8 @@ public:
     // Engine A (the 3D one) shows on the top screen now (POWCNT1 bit 15), as the game last set it. Phantom Hourglass
     // moves it there when the map comes down to the touch screen. From Host::on_frame.
     virtual bool engine_a_on_top() const { return false; }
+    // POWCNT1 bit 15: engine A (the 3D) on the top screen this frame. From Host::on_frame.
+    virtual bool screen_swap() const { return false; }
 };
 
 // A save state's marks (Runtime::set_state_flags).

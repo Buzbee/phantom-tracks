@@ -2395,7 +2395,8 @@ TextControls text_controls(const ntr::ButtonMap& m, bool pad_play, bool stick, i
     if (!pad_play) return t;
     static constexpr std::pair<const char*, int> kTokens[] = {{"A", ntr::kDsA}, {"B", ntr::kDsB}, {"X", ntr::kDsX}};
 #ifdef __ANDROID__
-    const bool use_pad = pad_mode != 2;  // (a controller, or the phone's own on-screen buttons)
+    if (pad_mode == 2) return t;  // (Touch: the phone's touch screen keeps the DS's own text)
+    const bool use_pad = true;    // (a controller, or the phone's own on-screen buttons)
 #else
     const bool use_pad = pad && pad_mode != 2;
 #endif
