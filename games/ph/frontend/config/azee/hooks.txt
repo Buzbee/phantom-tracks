@@ -22,6 +22,7 @@ ov000 02087070 before ph_camera_planes          # camera: side planes of the vie
 # The free camera (frontend/src/ph_freecam.cpp; LinkFarore's PH-PC-Recomp hle.txt): the camera's update has placed it.
 # USA only: the free camera's camera table (0x02056BE4) is not known for the Europe release.
 ov000 02087040 after  ph_camera_update          # camera: update (runs its active controller)
+ov000 020b7ba4 at     ph_freecam_touch_angle =e1d052f6  # PlayerControl::func_ov000_020b7924: ldrsh r5, [r0, #0x26] (the camera's angle)
 # Temple of the Ocean King floor checkpoints and the developer warp (frontend/src/ph_temple.cpp, ph_warp.cpp).
 ov000 0208033c instead ph_find_exit             # MapBase::FindExit
 

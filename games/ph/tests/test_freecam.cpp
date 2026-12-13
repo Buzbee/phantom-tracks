@@ -100,10 +100,34 @@ static void test_frame() {
     CHECK(fc.weight() == 0 && fc.yaw() == 0 && fc.height() == 0 && !fc.has_ctrl());
 }
 
+// A direction on the screen, in the world: as the camera's own axes have it, whatever way it is turned.
+static void test_directions() {
+    CHECK(game_angle(0) == 0 && game_angle(1.5707963f) == 0x4000 && game_angle(-1.5707963f) == 0xC000);
+    const float p[3] = {0, 10, 10}, l[3] = {0, 0, 0};
+    for (int k = -6; k <= 6; k++) {
+        const float yaw = float(k) * 0.5f;
+        float np[3], r[3], u[3], b[3], t[3];
+        int32_t m[12];
+        CHECK(orbit(p, l, yaw, 0, np, m));
+        axes(m, r, u, b, t);
+        float x = 0, y = -1;  // up: away from the camera
+        turn_stick(x, y, yaw);
+        const float bl = std::sqrt(b[0] * b[0] + b[2] * b[2]);
+        CHECK(near(x, -b[0] / bl) && near(y, -b[2] / bl));
+        x = 1, y = 0;  // right: the camera's right
+        turn_stick(x, y, yaw);
+        CHECK(near(x, r[0]) && near(y, r[2]));
+        // the same as the game's angles add up (0 down the screen, 0x4000 right)
+        const float a = float((0x4000 + game_angle(yaw)) & 0xFFFF) * (6.2831853f / 65536.0f);
+        CHECK(near(std::sin(a), r[0]) && near(std::cos(a), r[2]));
+    }
+}
+
 int main() {
     test_active_camera();
     test_orbit();
     test_frame();
+    test_directions();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     else std::printf("freecam: all tests passed\n");
     return failures ? 1 : 0;

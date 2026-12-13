@@ -4,8 +4,13 @@
 // The camera's update (overlay 0 0x02087040, an "after" hook in hooks.txt) runs its active controller, which places
 // the camera (+0x260), the point it looks at (+0x26C) and its matrix (+0x1C: rows of right, up, back; the fourth row
 // is the position in camera space, -axis . pos). After it, the position is swung round the look-at point and the
-// matrix rebuilt the same way, so the game's own culling and touch mapping follow. The player's angle is kept; out of
+// matrix rebuilt the same way, so the game's own culling follows. The player's angle is kept; out of
 // plain play (the sea, the pause screen, the game's screens) it eases back to the game's own view and in again after.
+//
+// The directions on the screen: the game makes them the world's by adding the camera's own angle (+0x226), which its
+// controllers keep from frame to frame, so it is not changed here. The turn is added where that angle is read instead:
+// the stylus's way from Link (0x020B7BA4, an "at" hook: a finger, the mouse, the analog stick with Button actions off)
+// and Button actions (ph_pad_hooks.cpp camera_angle). So up is always away from the camera as the player sees it.
 //
 // Ported from LinkFarore's PH-PC-Recomp (commit 4797c2a): runtime/src/assist.c hle_camera_update, free_cam_frame and
 // camera(). Its addresses are the USA release's (AZEE): the camera manager 0x027E0F64 and the touch-screen mode
@@ -42,6 +47,15 @@ uint32_t active_camera(const Peek& peek, uint32_t table = kCameraTable);
 // farther), lowered or raised. Fills the new position and the camera's 4x3 matrix (Q12, row-major as the game keeps
 // it at +0x1C). False when it is not a camera looking down at the field (then nothing is changed).
 bool orbit(const float p[3], const float l[3], float yaw, float h, float out_p[3], int32_t out_m[12]);
+
+// A turn of the camera (radians) as the game's angles have it (0x10000 a turn).
+inline int game_angle(float yaw) { return int(std::lround(yaw * (65536.0f / 6.2831853f))) & 0xFFFF; }
+
+// A direction on the screen (x right, y down) as the world has it (x, z) with the camera turned by `yaw`.
+inline void turn_stick(float& x, float& y, float yaw) {
+    const float c = std::cos(yaw), s = std::sin(yaw), wx = x * c + y * s;
+    y = y * c - x * s, x = wx;
+}
 
 // The player's angle and the weight it is applied with, stepped once a frame on the game thread.
 class FreeCam {
@@ -129,5 +143,7 @@ FreeCam& state();
 // The setting, for the hook (game thread; main.cpp, each frame).
 void set_enabled(bool on);
 bool enabled();
+// The turn the game's view has now (radians; 0: the game's own view): what the hook last put on the active camera.
+float applied_yaw();
 
 }  // namespace ph::freecam

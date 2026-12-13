@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "ntr/runtime.hpp"
+#include "ph_freecam.hpp"
 
 namespace ph::padhooks {
 namespace {
@@ -217,12 +218,13 @@ bool gongoron_played(NtrCpu* c) {
     return data == ntr_rd32(c, datas + 4);
 }
 
-// The map's camera's angle around the vertical (the D-pad's directions are the screen's).
+// The map's camera's angle around the vertical (the D-pad's directions are the screen's), the free camera's turn in it.
 int camera_angle(NtrCpu* c) {
     const uint32_t holder = ntr_rd32(c, kCameraHolder);
     if (!holder) return 0;
     const uint32_t camera = call_kept(c, A->camera_get, holder);
-    return camera ? int(int16_t(ntr_rd16(c, camera + 0x200 + 0x26))) : 0;
+    if (!camera) return 0;
+    return int(int16_t(ntr_rd16(c, camera + 0x200 + 0x26))) + ph::freecam::game_angle(ph::freecam::applied_yaw());
 }
 
 }  // namespace

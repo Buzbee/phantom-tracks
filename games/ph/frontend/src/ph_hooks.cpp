@@ -7,6 +7,7 @@
 
 extern "C" int ph_find_exit(NtrCpu* c);  // ph_temple.cpp
 extern "C" void ph_camera_update(NtrCpu* c, const uint32_t* args);  // ph_freecam.cpp
+extern "C" int ph_freecam_touch_angle(NtrCpu* c);  // ph_freecam.cpp
 
 #include <atomic>
 #include <cstdint>
@@ -87,6 +88,7 @@ void* find_hook(const char* name) {
         {"ph_perspective_aspect", reinterpret_cast<void*>(&ph_perspective_aspect)},
         {"ph_camera_planes", reinterpret_cast<void*>(&ph_camera_planes)},
         {"ph_camera_update", reinterpret_cast<void*>(&ph_camera_update)},
+        {"ph_freecam_touch_angle", reinterpret_cast<void*>(&ph_freecam_touch_angle)},
         {"ntr_nitro_save_context", reinterpret_cast<void*>(&ntr_nitro_save_context)},
         {"ntr_nitro_load_context", reinterpret_cast<void*>(&ntr_nitro_load_context)},
         {"ntr_nitro_init_context", reinterpret_cast<void*>(&ntr_nitro_init_context)},

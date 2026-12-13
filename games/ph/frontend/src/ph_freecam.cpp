@@ -10,11 +10,13 @@ namespace ph::freecam {
 namespace {
 FreeCam g_state;
 bool g_enabled = false;
+float g_applied = 0;  // the turn on the active camera (applied_yaw)
 }  // namespace
 
 FreeCam& state() { return g_state; }
 void set_enabled(bool on) { g_enabled = on; }
 bool enabled() { return g_enabled; }
+float applied_yaw() { return g_enabled ? g_applied : 0.0f; }
 
 }  // namespace ph::freecam
 
@@ -23,9 +25,11 @@ extern "C" void ph_camera_update(NtrCpu* c, const uint32_t* args) {
     using namespace ph::freecam;
     const FreeCam& fc = g_state;
     const uint32_t cam = args[0];
-    if (!g_enabled || fc.weight() < 0.002f || !detail::in_ram(cam)) return;
+    if (!g_enabled || !detail::in_ram(cam)) return;
     const Peek peek = [c](uint32_t a) { return ntr_rd32(c, a); };
     if (cam != active_camera(peek)) return;
+    g_applied = 0;
+    if (fc.weight() < 0.002f) return;
     // only the controller that ran in play (a scene that hands the camera to another, a cutscene's, is left as the
     // game frames it)
     if (fc.has_ctrl() && ntr_rd32(c, cam + 0x160) != fc.ctrl()) return;
@@ -33,7 +37,19 @@ extern "C" void ph_camera_update(NtrCpu* c, const uint32_t* args) {
     for (int i = 0; i < 3; i++)
         p[i] = detail::q12(ntr_rd32(c, cam + 0x260 + 4 * i)), l[i] = detail::q12(ntr_rd32(c, cam + 0x26C + 4 * i));
     int32_t m[12];
-    if (!orbit(p, l, fc.yaw() * fc.weight(), fc.height() * fc.weight(), np, m)) return;
+    const float yaw = fc.yaw() * fc.weight();
+    if (!orbit(p, l, yaw, fc.height() * fc.weight(), np, m)) return;
+    g_applied = yaw;
     for (int k = 0; k < 12; k++) ntr_wr32(c, cam + 0x1C + 4 * k, uint32_t(m[k]));
     for (int i = 0; i < 3; i++) ntr_wr32(c, cam + 0x260 + 4 * i, uint32_t(detail::to_q12(np[i])));
+}
+
+// Overlay 0 0x020B7BA4 (AZEE), PlayerControl's touch: ldrsh r5, [r0, #0x26], the camera's angle, which the game adds to
+// the stylus's way from Link on the screen. The free camera's turn goes with it.
+extern "C" int ph_freecam_touch_angle(NtrCpu* c) {
+    const float yaw = ph::freecam::applied_yaw();
+    if (yaw == 0) return 0;
+    const int angle = int(ntr_rd16(c, c->r[0] + 0x26)) + ph::freecam::game_angle(yaw);
+    c->r[5] = uint32_t(int32_t(int16_t(angle & 0xFFFF)));
+    return 1;
 }
