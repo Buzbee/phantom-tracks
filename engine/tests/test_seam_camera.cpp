@@ -1,13 +1,17 @@
 // The seam camera (runtime/include/ntr/seam_camera.h; frontend/src/single_screen.hpp, single_layers.hpp): the clip
 // matrix's move to the one wide view, which 3D renders are made, and that a touch on the one picture lands on the DS
-// point drawn under it (the screens' places in the view, to_ds through views.bottom).
+// point drawn under it (the screens' places in the view, to_ds through views.bottom). The union (ntr/seam_union.h,
+// Phantom Hourglass): the fitted map from the top screen's list to the touch screen's, when the halves count as one
+// camera, and which of the top list's polygons are added.
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <array>
 #include <utility>
 #include <vector>
 
 #include "ntr/seam_camera.h"
+#include "ntr/seam_union.h"
 #include "single_layers.hpp"
 #include "single_screen.hpp"
 
@@ -205,12 +209,147 @@ static void test_held_2d() {
     CHECK(held.at(1, 0).width == 0 && held.at(1, 0).px.empty());
 }
 
+// The union's lists: polygons by key, their vertices' clip positions kept in `store` (reserved: the pointers stay).
+struct UnionLists {
+    std::vector<std::array<int32_t, 4>> store;
+    std::vector<FfccUPoly> top, touch;
+    uint32_t seed = 12345;
+    UnionLists() { store.reserve(4096); }
+    double rnd() {  // (0..1)
+        seed = seed * 1664525u + 1013904223u;
+        return double(seed >> 8) / double(1u << 24);
+    }
+    FfccUPoly poly(uint64_t key, const std::array<int32_t, 4>* pos, int n) {
+        FfccUPoly p{};
+        p.key = key, p.nv = n;
+        for (int k = 0; k < n; k++) {
+            store.push_back(pos[k]);
+            p.pos[k] = store.back().data();
+        }
+        return p;
+    }
+    // A triangle somewhere in the view (w 0x8000..0x40000).
+    void triangle(std::array<int32_t, 4>* v) {
+        for (int k = 0; k < 3; k++) {
+            const double w = 0x8000 + rnd() * 0x38000;
+            v[k] = {int32_t((rnd() * 1.8 - 0.9) * w), int32_t((rnd() * 1.8 - 0.9) * w), int32_t((rnd() * 1.6 - 0.8) * w),
+                    int32_t(w)};
+        }
+    }
+};
+
+static bool map_near(const double a[4][4], const double b[4][4], double eps) {
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 4; j++)
+            if (std::fabs(a[i][j] - b[i][j]) > eps) return false;
+    return true;
+}
+
+static void test_union() {
+    // The two screens' views as one camera: the touch screen's clip y one screen (w) below the top's, with a slight
+    // tilt and stretch (a camera the fit must find, not only a shift).
+    const double truth[4][4] = {{1.01, 0, 0, 0}, {0, 1, 0, 0}, {0, 0.01, 1, 0}, {0, -1.0, 0, 1}};
+    const double ident[4][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
+    {
+        UnionLists L;
+        for (int i = 0; i < 120; i++) {  // in both lists (a scene: many still polygons)
+            std::array<int32_t, 4> v[3], m[3];
+            L.triangle(v);
+            for (int k = 0; k < 3; k++) ffcc_union_map(truth, v[k].data(), m[k].data());
+            L.top.push_back(L.poly(1000 + i * 2, v, 3));
+            L.touch.push_back(L.poly(1000 + i * 2, m, 3));
+        }
+        for (int i = 0; i < 6; i++) {  // the top list's alone (a boss high up)
+            std::array<int32_t, 4> v[3];
+            L.triangle(v);
+            L.top.push_back(L.poly(5001 + i * 2, v, 3));
+        }
+        for (int i = 0; i < 9; i++) {  // the touch screen's alone (Link)
+            std::array<int32_t, 4> v[3];
+            L.triangle(v);
+            L.touch.push_back(L.poly(7001 + i * 2, v, 3));
+        }
+        // Two shared polygons moved between the two frames (20 pixels): left out of the fit, still one camera.
+        for (int i = 0; i < 2; i++) {
+            FfccUPoly& p = L.touch[size_t(i)];
+            for (int k = 0; k < 3; k++) {
+                std::array<int32_t, 4> q = {p.pos[k][0] + p.pos[k][3] / 6, p.pos[k][1], p.pos[k][2], p.pos[k][3]};
+                L.store.push_back(q);
+                p.pos[k] = L.store.back().data();
+            }
+        }
+        double m[4][4];
+        std::memcpy(m, ident, sizeof m);
+        std::vector<unsigned char> only(L.top.size());
+        CHECK(ffcc_union_merge(L.touch.data(), int(L.touch.size()), L.top.data(), int(L.top.size()), m, only.data()) == 1);
+        CHECK(map_near(m, truth, 1e-3));
+        for (size_t i = 0; i < L.top.size(); i++) CHECK(only[i] == (i >= 120 ? 1 : 0));
+        // A mapped top-only vertex lands where the true camera puts it (within a pixel).
+        int32_t a[4], b[4];
+        ffcc_union_map(m, L.top[120].pos[0], a);
+        ffcc_union_map(truth, L.top[120].pos[0], b);
+        double ax, ay, bx, by;
+        ffcc_union_screen(a, &ax, &ay);
+        ffcc_union_screen(b, &bx, &by);
+        CHECK(std::fabs(ax - bx) < 1 && std::fabs(ay - by) < 1);
+    }
+    {   // Two different shots (the touch screen's polygons nowhere near the fit): not one camera.
+        UnionLists L;
+        for (int i = 0; i < 30; i++) {
+            std::array<int32_t, 4> v[3], u[3];
+            L.triangle(v);
+            L.triangle(u);
+            L.top.push_back(L.poly(100 + i * 2, v, 3));
+            L.touch.push_back(L.poly(100 + i * 2, u, 3));
+        }
+        double m[4][4];
+        std::memcpy(m, ident, sizeof m);
+        std::vector<unsigned char> only(L.top.size());
+        CHECK(ffcc_union_merge(L.touch.data(), int(L.touch.size()), L.top.data(), int(L.top.size()), m, only.data()) == 0);
+        for (unsigned char o : only) CHECK(o == 0);  // (all shared: nothing to add)
+    }
+    {   // Too few shared polygons to fit (and cut ones, a key the touch list has twice): the last map kept, not one
+        // camera; the cut and the doubled are still not added.
+        UnionLists L;
+        for (int i = 0; i < 5; i++) {
+            std::array<int32_t, 4> v[3], m[3];
+            L.triangle(v);
+            for (int k = 0; k < 3; k++) ffcc_union_map(truth, v[k].data(), m[k].data());
+            L.top.push_back(L.poly(300 + i * 2, v, 3));
+            L.touch.push_back(L.poly(300 + i * 2, m, 3));
+        }
+        std::array<int32_t, 4> v[3];
+        L.triangle(v);
+        L.top.push_back(L.poly(901, v, 3));
+        L.top.back().clipped = 1;
+        L.touch.push_back(L.poly(901, v, 3));
+        L.top.push_back(L.poly(903, v, 3));
+        L.touch.push_back(L.poly(903, v, 3));
+        L.touch.push_back(L.poly(903, v, 3));
+        double m[4][4];
+        std::memcpy(m, ident, sizeof m);
+        std::vector<unsigned char> only(L.top.size());
+        CHECK(ffcc_union_merge(L.touch.data(), int(L.touch.size()), L.top.data(), int(L.top.size()), m, only.data()) == 0);
+        CHECK(map_near(m, ident, 0));
+        for (unsigned char o : only) CHECK(o == 0);
+    }
+    // The key: the polygon itself, never 0; another texture coordinate, another key.
+    uint64_t k1 = ffcc_union_key_begin(0x1F00C0, 0x1234, 7, 3), k2 = k1;
+    k1 = ffcc_union_key_end(ffcc_union_key_mix(k1, 0x00100020));
+    k2 = ffcc_union_key_end(ffcc_union_key_mix(k2, 0x00100021));
+    CHECK(k1 != 0 && k2 != 0 && k1 != k2);
+    // Which screen's way a list's view is moved: with the union the list being filled, else the drawn screen's.
+    CHECK(ffcc_seam_half(1, 1, 0) == 0 && ffcc_seam_half(1, 1, 1) == 1 && ffcc_seam_half(1, 1, -1) == 1);
+    CHECK(ffcc_seam_half(1, 0, 0) == 1 && ffcc_seam_half(0, 0, 1) == 0);
+}
+
 int main() {
     test_clip();
     test_render_choice();
     test_touch();
     test_scene_and_text();
     test_held_2d();
+    test_union();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

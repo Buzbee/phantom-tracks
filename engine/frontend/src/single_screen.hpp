@@ -111,7 +111,8 @@ constexpr float kSingleMapHeight = 0.34f;  // of the picture's height (his "Norm
 // its buttons) stays in the picture and can be touched. Drawn from the touch screen's list, as his union's base: the
 // game leaves out of each screen's list what that screen does not show, and Link and the floor are on the touch screen
 // (the top screen's list, his seam camera's, had no Link in a boss fight). What only the top screen shows (a boss high
-// up) can then be missing from the picture: his union adds it.
+// up) is then missing from the picture: in Phantom Hourglass his union adds it (ntr/seam_union.h); Spirit Tracks, which
+// stages a model once per screen, has the touch screen's list alone, as on his.
 struct SeamView {
     float s = 2.0f, cy = 1.0f;
     int k = 1;

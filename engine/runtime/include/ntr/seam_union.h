@@ -1,0 +1,175 @@
+// The union (Phantom Hourglass): the seam camera's picture of a two-screen scene (ntr/seam_camera.h) with what only the
+// top screen's list has added, so that a boss the game draws on the top screen only is in the one picture.
+//
+// The game leaves out of each screen's 3D list what that screen does not show. The seam camera draws the touch screen's
+// list (Link and the floor), its view widened over both screens; the top screen's list is built with its own view moved
+// the other way (down), so both lists are the same camera in principle. The top screen's polygons then map into the
+// touch screen's view by one linear map of clip space (4x4, homogeneous), fitted each time on the polygons both lists
+// have (the same polygon by its attributes, texture and texture coordinates, not where the view puts it); the
+// polygons only the top list has are mapped and added. When most shared polygons do not land where the touch screen's
+// list has them, the two halves are two different shots, not one camera: nothing is added, and the frontend goes back
+// to the two halves (ffcc_union_bad).
+//
+// Not for Spirit Tracks: it stages separate copies of a model per screen, which a merge shows twice (LinkFarore's
+// notes); its seam camera draws the touch screen's list alone.
+//
+// The design is LinkFarore's (PH-PC-Recomp runtime/src/gpu3d.c: `union_add_top`, `map_vtx`, `solve4`, `g_union_good`;
+// single.c's fallback; GPL-2.0-or-later); this is a re-implementation for melonDS (engine/third_party/CMakeLists.txt:
+// GPU3D.cpp keeps each polygon's key, GPU.cpp merges before the render).
+//
+// Plain C (melonDS's patched sources include it; so does tests/test_seam_camera.cpp).
+#pragma once
+
+#include <math.h>
+#include <stdint.h>
+#include <string.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// 1 while the frontend asks for the union (with the seam camera on: ffcc_seam_k 1). melonDS keeps it (GPU3D.cpp).
+extern int ffcc_seam_union;
+// The last fit: -1 none yet, 1 the halves are one camera, 0 they are not. ffcc_union_bad: fits in a row that were not
+// (the frontend leaves the one camera after a few; it sets it back to 0).
+extern int ffcc_union_good, ffcc_union_bad;
+
+// A polygon's key: the polygon itself (attributes, texture, palette, vertex count, each vertex's texture coordinates),
+// the same in both screens' lists, whatever view each was drawn with.
+static inline uint64_t ffcc_union_key_mix(uint64_t h, uint32_t v) {
+    return (h ^ (uint64_t)v) * 1099511628211ull;
+}
+static inline uint64_t ffcc_union_key_begin(uint32_t attr, uint32_t tex, uint32_t pltt, int n) {
+    uint64_t h = 1469598103934665603ull;
+    h = ffcc_union_key_mix(h, attr);
+    h = ffcc_union_key_mix(h, tex);
+    h = ffcc_union_key_mix(h, pltt);
+    return ffcc_union_key_mix(h, (uint32_t)n);
+}
+// (the finished key is never 0: 0 is an empty slot below)
+static inline uint64_t ffcc_union_key_end(uint64_t h) { return h | 1; }
+
+// A polygon as the union sees it.
+typedef struct {
+    uint64_t key;
+    int clipped;              // cut by the view (its vertices are not the polygon's own): not for fitting
+    int nv;                   // 3..10
+    const int32_t* pos[10];   // each vertex's clip position: x, y, z, w (20.12)
+} FfccUPoly;
+
+// A clip position mapped by `m` (row vector times m). w kept positive.
+static inline void ffcc_union_map(const double m[4][4], const int32_t in[4], int32_t out[4]) {
+    double r[4];
+    for (int j = 0; j < 4; j++)
+        r[j] = (double)in[0] * m[0][j] + (double)in[1] * m[1][j] + (double)in[2] * m[2][j] + (double)in[3] * m[3][j];
+    for (int j = 0; j < 4; j++) {
+        const double v = r[j] > 2147483647.0 ? 2147483647.0 : r[j] < -2147483647.0 ? -2147483647.0 : r[j];
+        out[j] = (int32_t)llround(v);
+    }
+    if (out[3] <= 0) out[3] = 1;
+}
+
+// Where a clip position is on a 256 x 192 screen (for the fit's error, in DS pixels).
+static inline void ffcc_union_screen(const int32_t p[4], double* x, double* y) {
+    const double w = p[3] > 0 ? (double)p[3] : 1.0;
+    *x = ((double)p[0] / w + 1.0) * 128.0;
+    *y = (1.0 - (double)p[1] / w) * 96.0;
+}
+
+// A X = Y for 4x4 X (Gauss-Jordan with partial pivoting). 0 when A is singular.
+static inline int ffcc_union_solve4(double A[4][4], double Y[4][4], double X[4][4]) {
+    double M[4][8];
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 4; j++) M[i][j] = A[i][j], M[i][4 + j] = Y[i][j];
+    double scale = 0;
+    for (int i = 0; i < 4; i++) scale = fmax(scale, fabs(A[i][i]));
+    if (scale <= 0) return 0;
+    for (int c = 0; c < 4; c++) {
+        int pr = c;
+        for (int r = c + 1; r < 4; r++)
+            if (fabs(M[r][c]) > fabs(M[pr][c])) pr = r;
+        if (fabs(M[pr][c]) < scale * 1e-12) return 0;
+        if (pr != c)
+            for (int j = 0; j < 8; j++) {
+                const double t = M[c][j];
+                M[c][j] = M[pr][j], M[pr][j] = t;
+            }
+        for (int r = 0; r < 4; r++)
+            if (r != c) {
+                const double f = M[r][c] / M[c][c];
+                for (int j = 0; j < 8; j++) M[r][j] -= f * M[c][j];
+            }
+    }
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 4; j++) X[i][j] = M[i][4 + j] / M[i][i];
+    return 1;
+}
+
+enum { FFCC_UNION_SLOTS = 8192 };  // the key table (the touch screen's list: at most half of it)
+
+// Fits `m` (top clip position x m = touch clip position) on the polygons both lists have (by key; a key the touch
+// list has more than once is not used), in two passes, the second without what moved between the two frames (more than
+// 1.5 pixels off); keeps the last `m` when there are too few. Marks in `top_only` (nt entries) the top list's polygons
+// the touch list does not have. Returns 1 when the halves are one camera: at least 8 shared polygons, 60% of them
+// where the fit puts them.
+static inline int ffcc_union_merge(const FfccUPoly* B, int nb, const FfccUPoly* T, int nt, double m[4][4],
+                                   unsigned char* top_only) {
+    static uint64_t keys[FFCC_UNION_SLOTS];
+    static int idx[FFCC_UNION_SLOTS];
+    const unsigned mask = FFCC_UNION_SLOTS - 1;
+    memset(keys, 0, sizeof keys);
+    if (nb > FFCC_UNION_SLOTS / 2) nb = FFCC_UNION_SLOTS / 2;
+    for (int i = 0; i < nb; i++) {
+        unsigned j = (unsigned)B[i].key & mask;
+        while (keys[j] && keys[j] != B[i].key) j = (j + 1) & mask;
+        if (!keys[j]) keys[j] = B[i].key, idx[j] = i;
+        else idx[j] = -1;  // (more than one)
+    }
+    int matched = 0, inliers = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        double A[4][4] = {{0}}, Y[4][4] = {{0}};
+        int rows = 0;
+        for (int i = 0; i < nt; i++) {
+            if (T[i].clipped) continue;
+            unsigned j = (unsigned)T[i].key & mask;
+            while (keys[j] && keys[j] != T[i].key) j = (j + 1) & mask;
+            if (!keys[j] || idx[j] < 0) continue;
+            const FfccUPoly* b = &B[idx[j]];
+            if (b->clipped || b->nv != T[i].nv) continue;
+            if (pass == 0) matched++;
+            if (pass == 1) {
+                double e = 0;
+                for (int k = 0; k < T[i].nv; k++) {
+                    int32_t q[4];
+                    double tx, ty, bx, by;
+                    ffcc_union_map((const double(*)[4])m, T[i].pos[k], q);
+                    ffcc_union_screen(q, &tx, &ty);
+                    ffcc_union_screen(b->pos[k], &bx, &by);
+                    e = fmax(e, fabs(tx - bx) + fabs(ty - by));
+                }
+                if (e > 1.5) continue;
+                inliers++;
+            }
+            for (int k = 0; k < T[i].nv; k++) {
+                const int32_t* c = T[i].pos[k];
+                const int32_t* d = b->pos[k];
+                for (int r = 0; r < 4; r++)
+                    for (int q = 0; q < 4; q++) A[r][q] += (double)c[r] * c[q], Y[r][q] += (double)c[r] * d[q];
+                rows++;
+            }
+        }
+        double X[4][4];
+        if (rows >= 24 && ffcc_union_solve4(A, Y, X)) memcpy(m, X, sizeof X);
+        else break;
+    }
+    for (int i = 0; i < nt; i++) {
+        unsigned j = (unsigned)T[i].key & mask;
+        while (keys[j] && keys[j] != T[i].key) j = (j + 1) & mask;
+        top_only[i] = keys[j] ? 0 : 1;
+    }
+    return matched >= 8 && inliers * 10 >= matched * 6;
+}
+
+#ifdef __cplusplus
+}
+#endif

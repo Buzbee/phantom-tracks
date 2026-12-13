@@ -361,6 +361,7 @@ uint8_t resolve_language(int lang, bool europe) {
 // melonDS (engine/third_party/CMakeLists.txt): two-screen 3D shown joined (a projection offset clamp; Spirit Tracks')
 extern "C" int ffcc_join_screens;
 #include "ntr/seam_camera.h"  // (the seam camera: ffcc_seam_k, _s, _cy, read by melonDS)
+#include "ntr/seam_union.h"   // (the union: ffcc_seam_union, ffcc_union_bad)
 
 // ---- settings.ini: a few key=value lines --------------------------------------------------------------------------
 struct Settings {
@@ -1902,11 +1903,16 @@ private:
             // Two-screen 3D as one picture (the "Two-screen scenes" setting: One camera; LinkFarore's seam camera,
             // ntr/seam_camera.h): in play, with a GPU renderer (layer renders), not in Crayk's lair (course boss_pluck,
             // ph_warp.cpp: the top screen is Crayk's own eyes, another camera; his single.c leaves it out too). The shop's
-            // counter is the Shop scene, before this one.
+            // counter is the Shop scene, before this one. With the union (ntr/seam_union.h: what only the top screen's
+            // list has, a boss high up, added): halves that are not one camera (the fit says so a few times in a row)
+            // are the two halves until the course changes, as his single.c does.
             {
                 const char* course = ph::warp::course_name(ph::warp::current_course());
+                const std::string here = course ? course : "";
+                if (here != union_course_) union_course_ = here, union_off_ = false, ffcc_union_bad = 0;
+                if (ffcc_union_bad > 3) union_off_ = true;
                 const bool one_cam = view.one_camera && dual_3d_ && frame.gl_texture && mode == 2 &&
-                                     !(course && std::strcmp(course, "boss_pluck") == 0);
+                                     !(course && std::strcmp(course, "boss_pluck") == 0) && !union_off_;
                 one_cam_.want(layer_want_, one_cam);
                 one_cam_.judge(frame, before_wide_layer, count_game_frame);
                 sf.one_camera = one_cam;
@@ -1954,6 +1960,9 @@ private:
         const bool seam = single && single_.scene == ntr::SingleScene::OneCamera;
         if (seam) ffcc_seam_s = ntr::seam_view().fixed_s(), ffcc_seam_cy = ntr::seam_view().fixed_cy();
         ffcc_seam_k = seam ? ntr::seam_view().k : -1;
+        // (the union: from the touch screen's list only, k 1; PT_UNION=0 leaves it out, a test)
+        static const bool union_test_off = [] { const char* e = std::getenv("PT_UNION"); return e && e[0] == '0'; }();
+        ffcc_seam_union = seam && ntr::seam_view().k == 1 && !union_test_off ? 1 : 0;
         // The layer renders the scene draws from (single_layers.hpp), asked for the next frame, once a game frame; none
         // outside Single or with the software renderer.
         if (count_game_frame) {
@@ -2455,6 +2464,8 @@ private:
     bool single_hints_ = false;      // the field's key hints are shown (with the HUD, no message)
     ntr::SingleBoards boards_;       // the menu board and the file select (single_draw.hpp)
     ntr::SingleOneCamera one_cam_;   // two-screen 3D as one picture (single_draw.hpp, ntr/seam_camera.h)
+    std::string union_course_;        // the course the union's fallback is for (ntr/seam_union.h)
+    bool union_off_ = false;          // its halves were not one camera: the two halves until the course changes
     // The shop monitor (single_draw.hpp): what the shop shows, its message box cut out of the top screen.
     ntr::ShopState shop_state_;
     ntr::Recently shop_seen_, shop_box_seen_;
