@@ -505,6 +505,19 @@ extern "C" void ph_shop_ware(NtrCpu* c) {
         if (!kept) g_areas.push_back(area);
     }
     if (area.found) spot.x0 = area.x0, spot.y0 = area.y0, spot.x1 = area.x1, spot.y1 = area.y1;
+    // A ware's item and price (zeldaret-ph): ActorShopItemBase::mShopItemId (+0x158); the price from the ware's own
+    // ActorShopItem::vfunc_c0 (vtable +0xC0: GetPrice, which has the seller's prices, less the shop's discount, rounded
+    // to 10), as the game itself shows it. Every 'IT..' actor but the three buttons is an ActorShopItem. Not for a
+    // sold-out space (1) or an id outside ShopItem's (2-22).
+    if (button < 0) {
+        spot.item = int(ntr_rd32(c, ware + 0x158));
+        const uint32_t vt = ntr_rd32(c, ware);
+        const uint32_t fn = vt >= 0x02000000 && vt < 0x02400000 ? ntr_rd32(c, vt + 0xC0) : 0;
+        if (spot.item >= 2 && spot.item <= 22 && fn >= 0x02000000 && fn < 0x02400000) {
+            const int price = int(call_kept(c, fn, ware, 0, 0, 0, (sp - 0x100) & ~7u));
+            if (price > 0 && price < 100000) spot.price = price;
+        }
+    }
     std::lock_guard<std::mutex> lock(g_shop_mutex);  // (no more of the game's code from here)
     if (g_debug && state != g_seller_state)
         std::fprintf(stderr, "pad: shop seller state %d (frame %llu)\n", state, (unsigned long long)g_frame);
