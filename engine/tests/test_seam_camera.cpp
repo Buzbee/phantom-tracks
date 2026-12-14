@@ -163,13 +163,12 @@ static void test_touch() {
     CHECK(near(s.views.bottom.y + s.views.bottom.h, s.picture.y + s.picture.h, 0.5f));
     CHECK(near(s.views.bottom.w, s.picture.w / 2, 0.5f));
     CHECK(near(s.views.bottom.x + s.views.bottom.w / 2, 960, 0.5f));
-    // The framing in use (2.4, 1): both screens whole, the line between them in the middle, some of the scene round
-    // them (each screen 1 / 2.4 of the picture's height).
+    // The framing in use (2.0, 1): LinkFarore's union/seam framing, both screens filling the picture height.
     seam_view() = SeamView{};
     const SingleViews d = compute_single_views(1920, 1080, SingleScene::OneCamera, kExtra, 2);
     CHECK(near(d.views.bottom.y, d.picture.y + d.picture.h / 2, 0.5f));
-    CHECK(near(d.views.bottom.h, d.picture.h / 2.4f, 0.5f) && near(d.views.top.h, d.picture.h / 2.4f, 0.5f));
-    CHECK(d.views.top.y > d.picture.y && d.views.bottom.y + d.views.bottom.h < d.picture.y + d.picture.h);
+    CHECK(near(d.views.bottom.h, d.picture.h / 2.0f, 0.5f) && near(d.views.top.h, d.picture.h / 2.0f, 0.5f));
+    CHECK(near(d.views.top.y, d.picture.y, 0.5f) && near(d.views.bottom.y + d.views.bottom.h, d.picture.y + d.picture.h, 0.5f));
     // His seam framing (1.5, 1): the line between the screens in the middle, a quarter of each screen out of view.
     seam_view() = SeamView{1.5f, 1.0f, 0};
     const SingleViews h = compute_single_views(1920, 1080, SingleScene::OneCamera, kExtra, 2);
@@ -196,7 +195,7 @@ static void test_scene_and_text() {
     CHECK(parse_seam_view("1.5,1,1", v) && v.s == 1.5f && v.cy == 1.0f && v.k == 1);
     CHECK(!parse_seam_view("0.5,1,0", v) && v.s == 1.5f);  // (too close: left as it was)
     CHECK(!parse_seam_view("2,1,3", v) && !parse_seam_view("2,1", v) && !parse_seam_view(nullptr, v));
-    CHECK(SeamView{}.fixed_s() == 0x2666 && SeamView{}.fixed_cy() == 0x1000 && SeamView{}.k == 1);
+    CHECK(SeamView{}.fixed_s() == 0x2000 && SeamView{}.fixed_cy() == 0x1000 && SeamView{}.k == 1);
 }
 
 static void test_held_2d() {
@@ -481,15 +480,16 @@ static void test_boss_fights() {
     for (const char* c : {"d_main", "battle01", "t_area0", "e3_boss", "b_", "f_hyral"}) CHECK(!boss_course_st(c));
     CHECK(!boss_course_st(nullptr));
 
-    // (setting, boss fight, dual 3D, GPU, Both, two displays, halves)
-    CHECK(one_camera_on(true, true, true, true, false, false, false));  // Touch, Top or Single alike
-    CHECK(!one_camera_on(false, true, true, true, false, false, false));
-    CHECK(!one_camera_on(true, false, true, true, false, false, false));  // not a boss fight: the Screen setting
-    CHECK(!one_camera_on(true, true, false, true, false, false, false));  // one screen's 3D: the Screen setting
-    CHECK(!one_camera_on(true, true, true, false, false, false, false));  // the software renderer
-    CHECK(!one_camera_on(true, true, true, true, true, false, false));    // Both
-    CHECK(!one_camera_on(true, true, true, true, false, true, false));    // two displays
-    CHECK(!one_camera_on(true, true, true, true, false, false, true));    // the union's halves
+    // (setting, boss fight, dual 3D, GPU, Both, two displays, halves, wide > 4:3)
+    CHECK(one_camera_on(true, true, true, true, false, false, false, true));   // Touch, Top or Single alike when > 4:3
+    CHECK(!one_camera_on(true, true, true, true, false, false, false, false)); // 4:3 stays on the Screen setting
+    CHECK(!one_camera_on(false, true, true, true, false, false, false, true));
+    CHECK(!one_camera_on(true, false, true, true, false, false, false, true));  // not a boss fight: the Screen setting
+    CHECK(!one_camera_on(true, true, false, true, false, false, false, true));  // one screen's 3D: the Screen setting
+    CHECK(!one_camera_on(true, true, true, false, false, false, false, true));  // the software renderer
+    CHECK(!one_camera_on(true, true, true, true, true, false, false, true));    // Both
+    CHECK(!one_camera_on(true, true, true, true, false, true, false, true));    // two displays
+    CHECK(!one_camera_on(true, true, true, true, false, false, true, true));    // the union's halves
 
     // The Gleeok fight: its opening cutscene (two cameras: bad fits) leaves the one camera; play brings it back.
     UnionLatch l;
@@ -569,20 +569,23 @@ static void test_boss_fights() {
     CHECK(st_l.update("b_last2", true, 0, st_bad));
     CHECK(!st_l.update("b_snow", true, 0, st_bad));    // new b_* scene resets latch
     CHECK(st_bad == 0);
-    // SeamView (s = 2.4, cy = 1, k = 1) + OneCameraHud framing on 16:9 (1920x1080, extra 43) and 20:9 (2712x1220, extra 90).
+    // SeamView (s = 2.0, cy = 1, k = 1) + OneCameraHud framing on 16:9 (1920x1080, extra 43) and 20:9 (2712x1220, extra 90).
     const SeamView saved_sv = seam_view();
     seam_view() = SeamView{};
     {
         const SingleViews f16 = compute_single_views(1920, 1080, SingleScene::OneCamera, 43, 2);
         CHECK(near(f16.picture.h, 1080.0f, 0.5f) && near(f16.picture.w, 342.0f * (1080.0f / 192.0f), 0.5f));
         CHECK(near(f16.picture.y + f16.picture.h / 2, 540.0f, 0.5f));
-        CHECK(near(f16.views.top.h, f16.picture.h / 2.4f, 0.5f));
-        CHECK(near(f16.views.bottom.y, 540.0f, 0.5f) && near(f16.views.bottom.h, f16.picture.h / 2.4f, 0.5f));
-        CHECK(near(f16.hud.w, 1920.0f, 0.5f) && f16.hud.x >= -0.5f && f16.hud.y >= 0.0f);
+        CHECK(near(f16.views.top.y, f16.picture.y, 0.5f) && near(f16.views.top.h, f16.picture.h / 2.0f, 0.5f));
+        CHECK(near(f16.views.bottom.y, 540.0f, 0.5f) && near(f16.views.bottom.h, f16.picture.h / 2.0f, 0.5f));
+        CHECK(near(f16.hud.w, 1920.0f, 0.5f) && f16.hud.x >= -0.5f && f16.hud.y >= 0.0f &&
+              f16.hud.x + f16.hud.w <= 1920.5f && f16.hud.y + f16.hud.h <= 1080.5f);
         const SingleViews f20 = compute_single_views(2712, 1220, SingleScene::OneCamera, 90, 2);
         CHECK(near(f20.picture.h, 1220.0f, 0.5f) && near(f20.picture.x + f20.picture.w / 2, 1356.0f, 0.5f));
-        CHECK(near(f20.views.bottom.y, 610.0f, 0.5f) && near(f20.views.bottom.h, 1220.0f / 2.4f, 0.5f));
-        CHECK(near(f20.hud.w, 2712.0f, 0.5f) && f20.hud.x >= -0.5f && f20.hud.y >= 0.0f);
+        CHECK(near(f20.views.top.y, f20.picture.y, 0.5f) && near(f20.views.top.h, 1220.0f / 2.0f, 0.5f));
+        CHECK(near(f20.views.bottom.y, 610.0f, 0.5f) && near(f20.views.bottom.h, 1220.0f / 2.0f, 0.5f));
+        CHECK(near(f20.hud.w, 2712.0f, 0.5f) && f20.hud.x >= -0.5f && f20.hud.y >= 0.0f &&
+              f20.hud.x + f20.hud.w <= 2712.5f && f20.hud.y + f20.hud.h <= 1220.5f);
     }
     seam_view() = saved_sv;
     have = 0;  // (a new course)

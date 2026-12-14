@@ -410,7 +410,7 @@ struct Settings {
     bool dev = false;       // developer only, by hand (dev=1): the test state library on the menu (--dev for one run)
     bool join_screens = false;  // a test, off by default: two-screen 3D joined as in Spirit Tracks (join_screens=1)
     bool minimap = true;      // PC: the screen not shown, small in a corner (minimap.hpp; the phone has its own)
-    bool one_camera = false;  // Single: two-screen scenes as one picture ("Two-screen scenes", single_screen.hpp)
+    bool one_camera = true;   // Single: two-screen scenes as one picture ("Two-screen scenes", single_screen.hpp)
     ntr::MapPlace map_place;  // ...where, and how big (minimap_place=side,mx,my,scale; absent: the default place)
 };
 
@@ -1847,8 +1847,9 @@ private:
             ffcc_union_keep = boss && play ? 1 : 0;
             union_off_ = union_latch_.update(course ? course : "", play, ffcc_union_good, ffcc_union_bad);
             if (union_off_) ffcc_union_have_good = 0;  // (fell back to halves: don't reuse an older phase's map on resume)
+            const bool wide_view = extra > 0 || (h > 0 && float(w) * 3.0f > float(h) * 4.0f + 0.5f);
             want_boss_cam = ntr::one_camera_on(view.one_camera, boss, dual_3d_, frame.gl_texture,
-                                               view.layout == Layout::Both, two_displays, false);
+                                               view.layout == Layout::Both, two_displays, false, wide_view);
             boss_cam = want_boss_cam && !union_off_;
             // (the log: why a boss fight is or is not one picture, each time that changes; logcat on the phone)
             const int why = (boss ? 1 : 0) | (play ? 2 : 0) | (dual_3d_ ? 4 : 0) | (frame.gl_texture ? 8 : 0) |

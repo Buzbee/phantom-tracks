@@ -400,14 +400,15 @@ void carried_rows() {
         d.game = game;
         d.gpu = true;
         for (int id : {int(kRowTextures), int(kRowFrameRate), int(kRowSailSpeed), int(kRowSeaCam), int(kRowFreeCam),
-                       int(kRowRumble), int(kRowActionPrompt), int(kRowButtonText), int(kRowZeldaMove), int(kRowTwoScreen)}) {
+                       int(kRowRumble), int(kRowActionPrompt), int(kRowButtonText), int(kRowZeldaMove)}) {
             const MenuRow* r = find(d, id);
             if (!r) continue;  // (a row the other game has)
             CHECK(r->chosen == 0);
         }
         CHECK(d.button_icons && find(d, kRowButtonIcons) && find(d, kRowButtonIcons)->chosen == 1);
+        CHECK(d.one_camera && find(d, kRowTwoScreen) && find(d, kRowTwoScreen)->chosen == 1);
         CHECK(d.textures == 0 && d.frame_rate == 0 && !d.interp && d.sail_speed == 0 && !d.sea_cam_invert &&
-              !d.free_cam && !d.rumble && !d.action_prompt && !d.button_text && d.zelda_move == 0 && !d.one_camera);
+              !d.free_cam && !d.rumble && !d.action_prompt && !d.button_text && d.zelda_move == 0);
     }
 
     MenuState s;
@@ -520,9 +521,10 @@ void carried_rows() {
         const std::vector<MenuRow> rows = build_rows(d, MenuTab::Display, MenuPage::Main);
         CHECK(rows.size() > 1 && rows[0].id == kRowScreen && rows[1].id == kRowTwoScreen);
         CHECK(rows[1].label == "Two-screen scenes" && rows[1].choices.size() == 2 && rows[1].choices[1] == "One camera");
-        CHECK(choose_row(kRowTwoScreen, 1, d) == MenuResult::Changed && d.one_camera);
-        CHECK(find(d, kRowTwoScreen)->chosen == 1);
+        CHECK(d.one_camera && find(d, kRowTwoScreen)->chosen == 1);
         CHECK(choose_row(kRowTwoScreen, 0, d) == MenuResult::Changed && !d.one_camera);
+        CHECK(find(d, kRowTwoScreen)->chosen == 0);
+        CHECK(choose_row(kRowTwoScreen, 1, d) == MenuResult::Changed && d.one_camera);
     }
 
     // Spirit Tracks' action prompt (st_prompt.hpp): on both of its releases.

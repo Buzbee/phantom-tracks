@@ -383,7 +383,7 @@ struct Settings {
     bool interp = false;  // 3D at 60 fps: the game's 30 fps 3D blended (synced with frame_rate > 0)
     bool perf_log = false;  // developer option: the frame timing log in log.txt too (perf_log.hpp)
     bool minimap = true;      // PC: the screen not shown, small in a corner (minimap.hpp; the phone has its own)
-    bool one_camera = false;  // Single: two-screen scenes as one picture ("Two-screen scenes", single_screen.hpp)
+    bool one_camera = true;   // Single: two-screen scenes as one picture ("Two-screen scenes", single_screen.hpp)
     ntr::MapPlace map_place;  // ...where, and how big (minimap_place=side,mx,my,scale; absent: the default place)
     bool dev = false;       // developer only, by hand (dev=1) or the launcher: the Dev rows on the menu (--dev for one run)
 };
@@ -1831,8 +1831,9 @@ private:
             ffcc_union_keep = boss && play ? 1 : 0;
             union_off_ = union_latch_.update(course ? course : "", play, ffcc_union_good, ffcc_union_bad);
             if (union_off_) ffcc_union_have_good = 0;  // (fell back to halves: don't reuse an older phase's map on resume)
+            const bool wide_view = extra > 0 || (h > 0 && float(w) * 3.0f > float(h) * 4.0f + 0.5f);
             want_boss_cam = ntr::one_camera_on(view.one_camera, boss, dual_3d_, frame.gl_texture,
-                                               view.layout == Layout::Both, two_displays, false);
+                                               view.layout == Layout::Both, two_displays, false, wide_view);
             boss_cam = want_boss_cam && !union_off_;
             const int why = (boss ? 1 : 0) | (play ? 2 : 0) | (dual_3d_ ? 4 : 0) | (frame.gl_texture ? 8 : 0) |
                             (union_off_ ? 16 : 0) | (boss_cam ? 32 : 0) | (view.one_camera ? 64 : 0);

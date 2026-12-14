@@ -117,7 +117,7 @@ constexpr float kSingleMapHeight = 0.34f;  // of the picture's height (his "Norm
 // up) is then missing from the picture: in Phantom Hourglass his union adds it (ntr/seam_union.h); Spirit Tracks, which
 // stages a model once per screen, has the touch screen's list alone, as on his.
 struct SeamView {
-    float s = 2.4f, cy = 1.0f;  // (2.4: both screens whole and some of the scene round them; 2 was too close on a phone)
+    float s = 2.0f, cy = 1.0f;  // (LinkFarore's union/seam framing: ux=2, uy=2, cy=1; both screens fill the height)
     int k = 1;
     int32_t fixed_s() const { return int32_t(s * 4096.0f + 0.5f); }
     int32_t fixed_cy() const { return int32_t(cy * 4096.0f + 0.5f); }
@@ -420,10 +420,11 @@ inline bool boss_course_st(const char* course) {
 
 // Whether the one camera takes the window this frame. `boss_fight`: the game's test (in play, a boss course), `dual_3d`:
 // 3D on both screens, `gpu`: a GPU renderer (layer renders), `both`: the Screen setting is Both, `two_displays`: a
-// second display shows one screen, `halves`: the union said the halves are two cameras (UnionLatch).
+// second display shows one screen, `halves`: the union said the halves are two cameras (UnionLatch), `wide`: the
+// display/render aspect ratio is wider than 4:3 (wide_extra > 0 or aspect > 4/3).
 inline bool one_camera_on(bool setting, bool boss_fight, bool dual_3d, bool gpu, bool both, bool two_displays,
-                          bool halves) {
-    return setting && boss_fight && dual_3d && gpu && !both && !two_displays && !halves;
+                          bool halves, bool wide = true) {
+    return setting && boss_fight && dual_3d && gpu && !both && !two_displays && !halves && wide;
 }
 
 // Phantom Hourglass's union (ntr/seam_union.h): when its fit says a few times in a row that the halves are not one
