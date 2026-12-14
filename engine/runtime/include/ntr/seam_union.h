@@ -33,6 +33,13 @@ extern int ffcc_seam_union;
 // The last fit: -1 none yet, 1 the halves are one camera, 0 they are not. ffcc_union_bad: fits in a row that were not
 // (the frontend leaves the one camera after a few; it sets it back to 0).
 extern int ffcc_union_good, ffcc_union_bad;
+// The last fit's polygons both lists had, and of them those where the fit put them (the frontend's log).
+extern int ffcc_union_matched, ffcc_union_inliers;
+// ffcc_union_keep (the frontend: a boss fight in play, where both lists are one camera): a fit that is not good (too few
+// polygons both lists have, the boss moving) keeps the last good one's map, which stays the same while the camera moves
+// (both lists are the one camera's, each moved by a fixed amount), and does not count as bad. ffcc_union_have_good: a
+// good fit was made (the frontend sets it back to 0 when the course changes).
+extern int ffcc_union_keep, ffcc_union_have_good;
 
 // A polygon's key: the polygon itself (attributes, texture, palette, vertex count, each vertex's texture coordinates),
 // the same in both screens' lists, whatever view each was drawn with.
@@ -112,8 +119,8 @@ enum { FFCC_UNION_SLOTS = 8192 };  // the key table (the touch screen's list: at
 // 1.5 pixels off); keeps the last `m` when there are too few. Marks in `top_only` (nt entries) the top list's polygons
 // the touch list does not have. Returns 1 when the halves are one camera: at least 8 shared polygons, 60% of them
 // where the fit puts them.
-static inline int ffcc_union_merge(const FfccUPoly* B, int nb, const FfccUPoly* T, int nt, double m[4][4],
-                                   unsigned char* top_only) {
+static inline int ffcc_union_merge_counted(const FfccUPoly* B, int nb, const FfccUPoly* T, int nt, double m[4][4],
+                                           unsigned char* top_only, int* matched_out, int* inliers_out) {
     static uint64_t keys[FFCC_UNION_SLOTS];
     static int idx[FFCC_UNION_SLOTS];
     const unsigned mask = FFCC_UNION_SLOTS - 1;
@@ -167,7 +174,27 @@ static inline int ffcc_union_merge(const FfccUPoly* B, int nb, const FfccUPoly* 
         while (keys[j] && keys[j] != T[i].key) j = (j + 1) & mask;
         top_only[i] = keys[j] ? 0 : 1;
     }
+    if (matched_out) *matched_out = matched;
+    if (inliers_out) *inliers_out = inliers;
     return matched >= 8 && inliers * 10 >= matched * 6;
+}
+static inline int ffcc_union_merge(const FfccUPoly* B, int nb, const FfccUPoly* T, int nt, double m[4][4],
+                                   unsigned char* top_only) {
+    return ffcc_union_merge_counted(B, nb, T, nt, m, top_only, NULL, NULL);
+}
+
+// Which map the merge uses after a fit (`good`: the fit's verdict): the fit's own when good (it becomes the last good
+// one); the last good one when the fit is not good but `keep` and one was made; else none (0: nothing is added, and the
+// fit counts as bad).
+static inline const double (*ffcc_union_pick(int good, int keep, int* have_good, double fit[4][4],
+                                             double last_good[4][4]))[4] {
+    if (good) {
+        memcpy(last_good, fit, sizeof(double) * 16);
+        *have_good = 1;
+        return (const double(*)[4])fit;
+    }
+    if (keep && *have_good) return (const double(*)[4])last_good;
+    return 0;
 }
 
 #ifdef __cplusplus

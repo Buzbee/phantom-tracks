@@ -41,6 +41,7 @@ struct FfccUnion {
     bool swapped = false;
     uint64_t frame = 0;
     double m[4][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
+    double good_m[4][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};  // the last good fit's
 };
 
 // A mapped polygon made ready for the renderers as GPU3D::SubmitPolygon makes one (screen positions, bounds, sort key,
@@ -139,9 +140,11 @@ inline void ffcc_union_before(GPU3D& g, FfccUnion*& u, int screen) {
         u->b[i] = ffcc_union_poly(*g.RenderPolygonRAM[i], key, clipped);
     }
     for (int i = 0; i < u->top.n; i++) u->t[i] = ffcc_union_poly(u->top.poly[i], u->top.key[i], u->top.clipped[i]);
-    ffcc_union_good = ffcc_union_merge(u->b, n, u->t, u->top.n, u->m, u->top_only);
-    ffcc_union_bad = ffcc_union_good ? 0 : ffcc_union_bad + 1;
-    if (!ffcc_union_good) return;
+    ffcc_union_good = ffcc_union_merge_counted(u->b, n, u->t, u->top.n, u->m, u->top_only, &ffcc_union_matched,
+                                               &ffcc_union_inliers);
+    const double(*use)[4] = ffcc_union_pick(ffcc_union_good, ffcc_union_keep, &ffcc_union_have_good, u->m, u->good_m);
+    ffcc_union_bad = use ? 0 : ffcc_union_bad + 1;
+    if (!use) return;
     int nm = 0;
     for (int i = 0; i < u->top.n && n + nm < 2048; i++) {
         if (!u->top_only[i]) continue;
@@ -150,7 +153,7 @@ inline void ffcc_union_before(GPU3D& g, FfccUnion*& u, int screen) {
         for (u32 k = 0; k < q.NumVertices && k < 10; k++) {
             Vertex& v = u->mapped_vert[nm * 10 + k];
             v = *u->top.poly[i].Vertices[k];
-            ffcc_union_map(u->m, u->top.poly[i].Vertices[k]->Position, v.Position);
+            ffcc_union_map(use, u->top.poly[i].Vertices[k]->Position, v.Position);
             q.Vertices[k] = &v;
         }
         if (ffcc_union_finish(g, q)) nm++;

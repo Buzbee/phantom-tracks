@@ -1841,10 +1841,26 @@ private:
             // (in play: the touch-screen UI, data_027e077c, DTCM 0x027E077C, both releases, is the field's, 1, and no
             // cutscene plays: in_cutscene)
             const bool play = rt_->peek32(0x027E0618u) == 2 && rt_->peek32(0x027E077Cu) == 1 && !in_cutscene();
+            const bool boss = rt_->peek32(0x027E0618u) == 2 && ntr::boss_course_ph(course);
+            if (union_latch_.course != (course ? course : "")) ffcc_union_have_good = 0;  // (a new course: a new fit)
+            // (a boss fight in play: both lists are the one camera, a weak fit keeps the last good map: seam_union.h)
+            ffcc_union_keep = boss && play ? 1 : 0;
             union_off_ = union_latch_.update(course ? course : "", play, ffcc_union_bad);
-            boss_cam = ntr::one_camera_on(view.one_camera, rt_->peek32(0x027E0618u) == 2 && ntr::boss_course_ph(course),
-                                          dual_3d_, frame.gl_texture, view.layout == Layout::Both, two_displays,
-                                          union_off_);
+            boss_cam = ntr::one_camera_on(view.one_camera, boss, dual_3d_, frame.gl_texture,
+                                          view.layout == Layout::Both, two_displays, union_off_);
+            // (the log: why a boss fight is or is not one picture, each time that changes; logcat on the phone)
+            const int why = (boss ? 1 : 0) | (play ? 2 : 0) | (dual_3d_ ? 4 : 0) | (frame.gl_texture ? 8 : 0) |
+                            (union_off_ ? 16 : 0) | (boss_cam ? 32 : 0) | (view.one_camera ? 64 : 0);
+            if (boss && why != one_cam_why_) {
+                std::fprintf(stderr,
+                             "one camera: %s course %s play %d dual_3d %d gpu %d setting %d layout %d union_off %d "
+                             "(fit good %d bad %d matched %d inliers %d kept %d) frame %llu\n",
+                             boss_cam ? "on" : "off", course ? course : "-", play, int(dual_3d_),
+                             int(frame.gl_texture != 0), int(view.one_camera), int(view.layout), int(union_off_),
+                             ffcc_union_good, ffcc_union_bad, ffcc_union_matched, ffcc_union_inliers,
+                             ffcc_union_have_good, (unsigned long long)frames_);
+            }
+            one_cam_why_ = boss ? why : 0;
         }
         if (two_displays) {
             const ntr::DualViews d = ntr::compute_views_dual(float(w), float(h), float(second_w), float(second_h),
@@ -2509,6 +2525,7 @@ private:
     ntr::SingleOneCamera one_cam_;   // two-screen 3D as one picture (single_draw.hpp, ntr/seam_camera.h)
     bool union_off_ = false;          // its halves were not one camera: the two halves for now (ntr::UnionLatch)
     ntr::UnionLatch union_latch_;
+    int one_cam_why_ = 0;             // (the one camera's log: what it was last decided from)
     // The shop monitor (single_draw.hpp): what the shop shows, its message box cut out of the top screen.
     ntr::ShopState shop_state_;
     ntr::Recently shop_seen_, shop_box_seen_;

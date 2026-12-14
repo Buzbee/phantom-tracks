@@ -454,6 +454,19 @@ static void test_boss_fights() {
     // (a bad fit or two between good ones: the count starts over at each good fit, ffcc_union_bad)
     bad = 3;
     CHECK(!l.update("boss_wind", true, bad));
+    // A boss fight in play keeps the last good fit's map when a fit is weak (the boss alone on the top screen: few
+    // polygons both lists have); elsewhere, or before any good fit, nothing is added (and the fit counts as bad).
+    double fit[4][4] = {{2, 0, 0, 0}, {0, 2, 0, 0}, {0, 0, 2, 0}, {0, 0, 0, 2}}, last[4][4] = {{0}};
+    int have = 0;
+    CHECK(ffcc_union_pick(0, 1, &have, fit, last) == nullptr);  // (no good fit yet)
+    CHECK(ffcc_union_pick(1, 0, &have, fit, last) == (const double(*)[4])fit);
+    CHECK(have == 1 && last[0][0] == 2 && last[3][3] == 2);
+    fit[0][0] = 9;  // (a weak fit's own map: not used)
+    CHECK(ffcc_union_pick(0, 1, &have, fit, last) == (const double(*)[4])last);
+    CHECK(last[0][0] == 2);
+    CHECK(ffcc_union_pick(0, 0, &have, fit, last) == nullptr);  // (not in a boss fight in play: the halves' rule)
+    have = 0;                                                   // (a new course)
+    CHECK(ffcc_union_pick(0, 1, &have, fit, last) == nullptr);
 }
 
 int main() {
