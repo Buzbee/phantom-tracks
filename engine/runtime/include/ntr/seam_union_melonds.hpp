@@ -143,7 +143,8 @@ inline void ffcc_union_before(GPU3D& g, FfccUnion*& u, int screen) {
     ffcc_union_good = ffcc_union_merge_counted(u->b, n, u->t, u->top.n, u->m, u->top_only, &ffcc_union_matched,
                                                &ffcc_union_inliers);
     ffcc_union_model = ffcc_union_good ? 1 : 0;
-    if (!ffcc_union_good) {  // (the seam's shift alone: ffcc_union_shift_fit)
+    {  // (the seam's shift first: it holds off the plane a room's polygons may all lie in, ffcc_union_shift_fit; the
+       // 4x4 when it does not fit, a camera the shift cannot say)
         int sm = 0, si = 0;
         double shift[4][4];
         if (ffcc_union_shift_fit(u->b, n, u->t, u->top.n, shift, &sm, &si)) {

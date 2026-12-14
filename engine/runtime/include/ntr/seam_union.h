@@ -191,7 +191,7 @@ static inline int ffcc_union_cmp_double(const void* a, const void* b) {
 // the polygons both lists have (by key; a key the touch list has more than once is not used), of how far y moved; a
 // polygon counts where it lands within 1.5 DS pixels. The 4x4 fit (ffcc_union_merge) has no hold on what is off the
 // plane its polygons lie in (a room's floor and water: a boss above them, only on the top screen, was mapped out of
-// sight); this one has none to lose. Returns 1, and `m` the shift, when at least 8 polygons both lists have, 60% of them
+// sight); this one has none to lose, and is tried first (seam_union_melonds.hpp). Returns 1, and `m` the shift, when at least 8 polygons both lists have, 60% of them
 // in place.
 static inline int ffcc_union_shift_fit(const FfccUPoly* B, int nb, const FfccUPoly* T, int nt, double m[4][4],
                                        int* matched_out, int* inliers_out) {
