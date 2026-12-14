@@ -776,7 +776,7 @@ public class NtrLauncherActivity extends Activity {
      *  folder) into files/games/ph/trophy-icons. Nothing shipped or downloaded; strict names,
      *  PNG magic, caps, no traversal (basenames only, normalized unpadded). */
     private String importTrophyIcons(Uri uri) throws IOException {
-        if (!"ph".equals(cfg.gameId)) return "Trophy icons are for Phantom Hourglass.";
+        if (!"ph".equals(cfg.gameId)) return "Trophy icons are not available for this game.";
         final File dir = new File(gameFiles(), "trophy-icons");
         if (!dir.exists() && !dir.mkdirs()) throw new IOException("cannot create trophy-icons");
         int ok = 0, locked = 0, skipped = 0, entries = 0;
