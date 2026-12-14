@@ -257,10 +257,10 @@ static inline int ffcc_union_merge(const FfccUPoly* B, int nb, const FfccUPoly* 
     return ffcc_union_merge_counted(B, nb, T, nt, m, top_only, NULL, NULL);
 }
 
-// A fit that failed with plenty of shared polygons and near-zero inliers (e.g. two different cameras in Gleeok Phase 2:
-// matched ~672, inliers 0-1) contradicts one camera, unlike a weak/low-data fit.
+// A fit that failed with plenty of shared polygons and near-zero inliers (< 4%, e.g. two different cameras in Gleeok
+// Phase 2: matched ~672, inliers 0-1) contradicts one camera, unlike a weak/low-data fit or fast camera motion.
 static inline int ffcc_union_contradicts(int matched, int inliers) {
-    return matched >= 24 && inliers * 10 < matched;
+    return matched >= 50 && inliers * 25 < matched;
 }
 
 // Which map the merge uses after a fit (`good`: the fit's verdict): the fit's own when good (it becomes the last good

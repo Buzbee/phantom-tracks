@@ -533,6 +533,7 @@ static void test_boss_fights() {
     CHECK(have == 1 && last[0][0] == 2 && last[3][3] == 2);
     fit[0][0] = 9;  // (a weak low-data fit's own map: not used, last good kept)
     CHECK(ffcc_union_pick(0, 1, 4, 0, &have, fit, last) == (const double(*)[4])last);
+    CHECK(ffcc_union_pick(0, 1, 64, 4, &have, fit, last) == (const double(*)[4])last);  // (fast motion in Cyclok: kept)
     CHECK(last[0][0] == 2);
     CHECK(ffcc_union_pick(0, 0, 4, 0, &have, fit, last) == nullptr);  // (not in a boss fight in play: the halves' rule)
     // Contradicting fit: high matched count with near-zero inliers rejects keep and trips UnionLatch.
