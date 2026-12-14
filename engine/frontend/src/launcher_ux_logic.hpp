@@ -18,7 +18,7 @@ inline double in_out(double x) { x = clamp01(x); return .5 - .5 * std::cos(3.141
 inline double lerp(double a, double b, double x) { return a + (b - a) * x; }
 
 // ---- PC layout geometry (1280x720 design units, scaled whole) ------------
-// A Windows library, not the Switch picker: Dan's 220-unit sidebar stays, the
+// A Windows library: the 220-unit sidebar stays, the
 // selected game gets a spacious main pane, and the 2000x1440 scene art is
 // shown whole in a panel of its own aspect. Nothing is cover-cropped, so the
 // hourglass top and the train can never be cut off by the window shape.
