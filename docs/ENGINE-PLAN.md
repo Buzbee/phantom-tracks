@@ -701,6 +701,17 @@ status 0. Seen and already known: PH's pause veil covers only the 4:3 middle in 
 do: PC play scripts (G6), Europe dumps (G4), a longer session. G6/G10 on PC. G8 on the Pixel 8: install the branch's shell APK, let it build the
 game on the phone (both compilers), play scripts and a short session in both games.
 
+### Progress updates (Discord, and maybe a dev diary)
+
+Each milestone gets a short progress post for the project's Discord: what landed, who to thank, what was tested, what
+is next, and plainly whether it is released yet (merged on `main` is not released). Written in the maintainer's own
+casual voice, short, no wall of headings. A milestone is: a phase done, the one repository merged (2.5/2.6, done
+2026-12-05), each release, a big contributor piece landing (each Phase 3 piece, each Phase 4 round), the launcher,
+1.0.0. The maintainer may later run a self-hosted dev diary (a blog on their own server, with video diaries); the same
+posts, longer, would go there too. Footage is a by-product of testing: keep the before/after clips and screenshots
+that each milestone's tests already record (the PC kit, the phone runs, the flicker recordings) for it. Nothing in the
+repository depends on it.
+
 ### Phase 1: build system (PR #47)
 
 Done first because every later phase builds with it, and generalising it now saves porting it to ST later.
@@ -729,13 +740,17 @@ D-pad and EU dumps). Found while testing 1.7/1.8: 4.12, 5.5; decided: 3.13. Phas
 | 2.2 | **Done** (PH #103, ST #76, 2026-12-04: one patch file and `runtime/`; `ntr::HudProfile`, `wide_follow_scene`; PH letterbox fills the wide picture; PC kit 48/48 and Pixel 8 same as main). `third_party/CMakeLists.txt`: one file; ST's patches gated by flags the game sets (`ffcc_join_screens`, `FfccWideExtra` follow-scene), **ST's widescreen cutscene patch on in PH too** (the letterbox window that spans nearly the DS width spans the wide picture: ST 75c652b; PH's cutscenes still show 4:3 with black sides), `HudProfile` instead of `ph_bar`/`st_hanging` in the shared string; `MELONDS_DIR`; `NTR_GLES_SHADERS` | 2.1 | M | widescreen in both games: HUD sides (PH bottom bar left; ST horn cord, lever, menu right), cutscene letterbox (PH cutscenes fill the wide picture, like ST's), two-screen 3D in ST; GLES shaders check |
 | 2.3 | **Done** (PH #102, ST #75, 2026-12-04: `common/` identical; tables in `game/known_roms.cpp`). `common/`: ST's `rom.hpp` (size, revision, CRC fallback) in both; ROM tables move to the game | 2.1 | S | ROM detection with every dump in both tables (unit test with hashes only) |
 | 2.4 | **Mostly done** (PH #107-#111, ST #80-#86, 2026-12-04): the shared frontend in `ntr::`, `gl_present`, `layout.hpp`, `menu.hpp`, the bridge. `main.cpp`, `menu.cpp` and `frontend/CMakeLists.txt` stay per game under `games/` and are reconciled in the one repository, one PR each (the maintainer's call: fewer PR rounds). Frontend: `ntr::game` interface; `main.cpp`, `menu.cpp`, `gl_present`, `layout.hpp` reconciled (PH: achievements page as a game feature, mouse wheel; ST: 16:10, `hold_wide`, two-screen layout); `PH_BUILD_LABEL`/`ST_BUILD_LABEL` -> generated `game_info.hpp` | 2.2 | L | every menu page on PC in both games; widescreen modes; second display; bug report; launcher; perf log same as before (1% low within noise) |
-| 2.5 | **Done on the branch** (2026-12-04): PH merged in, moved with `git mv`; ST's 252 commits imported; 194 identical files deleted, the rest reconciled into one engine copy or kept as the game's. Stage S2 on `engine-integration`: PH restructured (`engine/`, `games/ph/`), ST imported with `git subtree add --prefix=games/st` (history kept), ST's engine copies deleted after the byte check | 2.4 | M | every ST file accounted for; `git log --follow` on files of both games; nothing outside `games/st/` changed by the import |
-| 2.6 | **Done on the branch** (2026-12-04), differently: each game is its own CMake project (`games/<game>/CMakeLists.txt` includes `engine/engine.cmake`), not one configure for `GAMES=ph;st`; the engine's CMake modules and the build CLI read the game's names from its `game.json`. Gradle modules wait for 2.7. Workflows `build-ph.yml`/`build-st.yml` run by hand (tag triggers return, one prefix per game, with the release stage). Stage S3: one top-level build, per-game targets (`GAMES=ph;st`), Gradle modules, per-game workflows with path filters, run by hand on the branch | 2.5 | M | CI artefacts of both games equal in content to the two repositories' `main` (exe, APK, test count); a fresh clone builds |
-| 2.7 | **Done on the branch** (2026-12-05, PR #115): `engine/android/` `:engine` library module (`com.ntrrecomp.engine.NativeInput` & `GameBuilder` JNI, `app-common.gradle`, `GameConfig`, 16 shared classes, 15 JUnit 4 tests); thin `games/{ph,st}/android` app modules (`applicationId` unchanged); `ntrbuild` + CI updated; fixed ST shell-mode ROM group matching and ST `importRom` `Migrate.keepPrevious` ordering before `dest` replacement. Verified on PC (`ntrbuild` 82/82 PH & ST, `:engine:testDebugUnitTest` 15/15 PH & ST, PC CMake/CTest 7/7 PH & ST) and Moto G Stylus 2025 (suffixed `.test` install-over from `main`, saves/prefs SHA-1 preserved, clang `-O2` on-device build PH 381 s / ST 505 s, paced 60-frame Continue bench PH 60.1 fps / ST 46.7 fps, zero JNI errors). | 2.6 | L | install over the previous release on a phone: saves, settings, launcher art; every menu page; dual display; controller; on-device build |
-| 2.8 | Stage S4: the test matrix (3.3) on the branch; then the admin stages A1-A6, each only on the maintainer's OK | 2.7 | M | the matrix, again on the exact commit before each admin stage |
+| 2.5 | **Done** (merged in #59, 2026-12-05): PH merged in, moved with `git mv`; ST's 252 commits imported; 194 identical files deleted, the rest reconciled into one engine copy or kept as the game's. Stage S2 on `engine-integration`: PH restructured (`engine/`, `games/ph/`), ST imported with `git subtree add --prefix=games/st` (history kept), ST's engine copies deleted after the byte check | 2.4 | M | every ST file accounted for; `git log --follow` on files of both games; nothing outside `games/st/` changed by the import |
+| 2.6 | **Done** (merged in #59, 2026-12-05), differently: each game is its own CMake project (`games/<game>/CMakeLists.txt` includes `engine/engine.cmake`), not one configure for `GAMES=ph;st`; the engine's CMake modules and the build CLI read the game's names from its `game.json`. Gradle modules wait for 2.7. Workflows `build-ph.yml`/`build-st.yml` run by hand (tag triggers return, one prefix per game, with the release stage). Stage S3: one top-level build, per-game targets (`GAMES=ph;st`), Gradle modules, per-game workflows with path filters, run by hand on the branch | 2.5 | M | CI artefacts of both games equal in content to the two repositories' `main` (exe, APK, test count); a fresh clone builds |
+| 2.7 | **Done** (merged in #115, 2026-12-05): `engine/android/` `:engine` library module (`com.ntrrecomp.engine.NativeInput` & `GameBuilder` JNI, `app-common.gradle`, `GameConfig`, 16 shared classes, 15 JUnit 4 tests); thin `games/{ph,st}/android` app modules (`applicationId` unchanged); `ntrbuild` + CI updated; fixed ST shell-mode ROM group matching and ST `importRom` `Migrate.keepPrevious` ordering before `dest` replacement. Verified on PC (`ntrbuild` 82/82 PH & ST, `:engine:testDebugUnitTest` 15/15 PH & ST, PC CMake/CTest 7/7 PH & ST) and Moto G Stylus 2025 (suffixed `.test` install-over from `main`, saves/prefs SHA-1 preserved, clang `-O2` on-device build PH 381 s / ST 505 s, paced 60-frame Continue bench PH 60.1 fps / ST 46.7 fps, zero JNI errors). | 2.6 | L | install over the previous release on a phone: saves, settings, launcher art; every menu page; dual display; controller; on-device build |
+| 2.8 | **Done** (2026-12-06): the one repository is `dguillot-gh/phantom-tracks` (#117), the update check filters by tag prefix (#116, stage S0), per-game tag triggers `ph-v*` / `st-v*` are back (#118, #119), and both games release from it (`ph-v0.5.0`-`ph-v0.5.3`, `st-v0.6.0`-`st-v0.6.3`). Stage S4: the test matrix (3.3) on the branch; then the admin stages A1-A6, each only on the maintainer's OK | 2.7 | M | the matrix, again on the exact commit before each admin stage |
 
 Done when: one repository holds `engine/` once and both games under `games/`, both games build and pass the matrix
 from it, and the admin stages A1-A6 are done (each approved by the maintainer). Option B, 2026-12-02.
+
+Status 2026-12-13: **Phase 2 done** (2.1-2.8). The follow-up below (2.9-2.11) is not started: a new exe or app still
+rebuilds the whole game (#194 made Play do it for a game an older version built). 2.12: the suite's APK has backup
+rules (`suite/android/.../backup_rules.xml`, `data_extraction_rules.xml`); the per-game apps still have none.
 
 ### Phase 2 follow-up: a game build cache (PC and phone)
 
@@ -836,6 +851,11 @@ interface lands in the suite's launcher and menus once. **Size: XL (about 2-3 we
 | L6 | Update checks: per-game apps ignore `suite-v*` (a per-game release first), suite reads `suite-v*` | L4 | S | installed per-game build sees no suite release; suite sees only its own | Done |
 | L7 | Docs, READMEs, release notes | L6 | S | a player's path from the README on a clean PC and Android | Done |
 
+Status 2026-12-13: L1-L7 merged (#127 2026-12-06, #133 2026-12-09); the Windows release is one `PhantomTracks.exe`
+(#172); Play rebuilds a game an older version built (#194). Released as a pre-release only (`suite-v0.1.0-pre1`,
+2026-12-07). **Phase 2L is done with its first full release**, next to the next PH and ST releases; the per-game apps
+stay available (the transition above).
+
 ### Phase 3: PR #56 pieces (closes ST #26)
 
 All engine pieces land once in the engine and reach both games; each is a PR into the engine (or the ST game) cut
@@ -858,6 +878,23 @@ from jeremie84tr's branch, credited to them (co-author or their own PRs, as they
 | 3.13 | **One ROM for players: a clean dump, no patches** (decided 2026-12-04; USA first). A clean USA dump (`1f0921b5...`) already plays with the D-pad patch's controls as hooks and with Button actions' pointer; today a D-pad or D-pad + QoL patched ROM turns Button actions (and the pointer) off. (a) Port the rest of d0k3's DPAD & QoL v0.9c changes as hooks on the clean ROM, each its own setting (the train overdrive already is); (b) a patched ROM still plays, with Button actions and the pointer on too (the hooks take over from the patch's own D-pad code), and the launcher offers to switch to the clean dump (save states move with Migrate) - **PH, USA D-pad patch (`7e0d26d1...`): done on `feature/ph-patched-rom-button-actions` (2026-12-10)**: the patch changes 10 places (found by comparing the game built from it with the clean one's); 6 are Button actions' own hooks, which skip the patch's call there, and 4 more hooks (`ph_keys_*`: its Select + D-pad screens, Select + Up, reading the buttons every frame) do the clean ROM's instruction while Button actions are on. Not checked yet, so still off: PH's PT-BR and Europe D-pad patches and the Button controls patch (`pad-hooks-on-patched.txt` in the data folder turns them on for testing, PC and phone); **ST, USA D-pad and D-pad + QoL patches (`6a63d887...`, `6896c1db...`: the same ARM9): done on the same branch (2026-12-11)**: the patch changes 10 places in the overlays; 3 had guarded Button-actions hooks (now unguarded, doing the clean instruction), 3 calls go to its routines (`st_pad_call_*` call the clean function), 4 button checks (`st_pad_keys_*`); ST's European PT-BR patch not checked; (c) README, ROM help and the launcher's ROM screen ask for one thing: a clean dump; patches no longer needed. Same for PH (it already needs no patch) and Europe after USA | 3.10 | M | clean USA dump: controls, pointer in menus / talk / map / train, every QoL change with its setting; the patched dumps still build and play with the pointer; a state made on a patched ROM continues on the clean one |
 
 Done when: ST #26 closed; every option of #56 is in both games (where it applies) on PC and phone, defaults as before.
+
+Status 2026-12-13 (tracked in #64 and #125):
+
+- **3.13 done**: Button actions and the pointer on the USA D-pad patched ROMs, PH (#158) and ST (`e5fd2e0`), and the
+  launcher recommends a clean ROM when the ROM is D-pad patched (#181). Still open: PH's PT-BR and Europe D-pad patches,
+  PH's Button controls patch, ST's European PT-BR patch (off until checked).
+- **3.10 done another way**: the train controls are the vehicle controls below (V2), on every release, not EU rev 0
+  only. 56l (the cutscene launcher) is not in.
+- **3.9 in part**: PH's free camera is in (#184, in #188; USA only so far, needs a controller), with walking and talking
+  the way it looks (#205). ST's free camera and 56m (mute when unfocused, debug tools) are open.
+- **3.4 needs a decision first.** #188 brought LinkFarore's 3D frame rate (in-between frames at 60/120/144/165/240, both
+  games, default Off) from PH-PC-Recomp. The plan made 56d (jeremie84tr's smooth 3D v2) the interpolation base for
+  3.5-3.8 and for 4.1. Either 56d's matcher and pacing go onto what is merged now, or 56d replaces it. Recommended:
+  keep what is merged as the base (it ships, on both platforms), port 56d's improvements onto it one at a time with
+  `test_gx` / `test_gx_jitter`, and credit both.
+- Not started: 3.1 macOS, 3.2 microphone, 3.3 `vblank_wake_lead` (ST Europe speed), 3.5-3.8, 3.11 voice acting, 3.12.
+  3.1-3.3 do not depend on 3.4 and can go first.
 
 ### Phase 4: PH #39 PC UI, in both games, with Android parity
 
@@ -892,6 +929,8 @@ scripts (G6) are compared with screenshots from before Phase 4.
 | # | Item | Mode | Depends on | Size | Test |
 |---|---|---|---|---|---|
 | 4.0 | The Classic / Enhanced setting itself: `interface=` per game, in the PC launcher, the in-game menu and the Android menu; read live by layout and input | switch | Phase 2 (2.4), 2.7 | S | toggle at any time in a game and in the launcher, PC and Pixel 8; saved per game; Classic play scripts identical to before Phase 4 |
+| 4.0a | **Done** (#200, 2026-12-13, Eladerino's shared in-game menu: #175, #178, #179, #186). **One in-game menu for both games**: `main.cpp`'s menu code and `menu.cpp` reconciled into one shared menu in `engine/frontend/src` (the games give only their pages and strings through `ntr::game`) | both | 2.7 | S | every menu page in both games on PC, screenshots identical to before; phone menus unchanged |
+| 4.0b | **First version done** (#200: the new shared menu, with `main`'s newer rows carried over). **In-game menu redesign** (the maintainer, 2026-12-05): a new look and organisation for the in-game menu, designed around the pages Phase 4 adds (Classic / Enhanced, controls, pause, autosave, frames, language) so they land in it rather than being squeezed in afterwards. The new menu is everyone's menu, in Classic and Enhanced. Android's Java menu kept in step: same pages, same settings, same order, drawn natively. Works with mouse, keyboard, controller and touch (with 4.12 for the launcher). Still to do: the Phase 4 pages as they come, and the Android menu checked against it | both | 4.0a, 4.0 | L | every page in both games on PC and the Pixel 8; controller-only and touch-only walk through every page; settings written are read back the same; menu open/close and in-game 1% low within noise |
 | 4.1 | 39a pairing fixes ported onto 3.4's matcher, one commit per fix, each with its test | both | 3.4 | L | `test_gx` + `gx_pairs` scenes; PH walk metrics (scenes smoothed, matrices that jump); ST train; cost per frame and 1% low (the -14% headroom must not come back) |
 | 4.2 | 39b widescreen squeeze (touches, culling, 2D) + pause veil, bars, door circle | both | Phase 2 (2.2), 3.7 | M | PH and ST widescreen: touch accuracy, cutscenes, doors, the pause veil (seen on the 4:3 middle only, Pixel 8, 2026-12-02); phone 16:9 and 21:9 |
 | 4.3 | 39c PH Europe hooks and HD text spacing | both | Phase 2 | S | PH EU: HD text, camera; USA unchanged |
@@ -905,6 +944,12 @@ scripts (G6) are compared with screenshots from before Phase 4.
 | 4.11 | **Spirit Tracks: every piece of 4.0-4.10 ported and checked**: dynamic screens tuned on ST's scenes (the train with its lever and horn cord, the Spirit Flute, the map, the Tower of Spirits' two-screen rooms, cutscenes), mouse edge and right-click swap on ST's touch screens, widescreen fixes on ST's HUD and letterbox, the 60 fps fixes on the train and in the Tower, a showcase of ST's own progress (from the ROM and the save), ST's menus in Spanish | both modes | 4.0-4.10 | L | the same test list as PH, both modes, PC and Pixel 8 (Moto G when agreed): the train (lever, cord, cannon), the Spirit Flute (pipes, blowing), the map (drawing routes), the Tower of Spirits (two-screen rooms, Phantom Zelda), a cutscene; Classic unchanged against screenshots from before Phase 4 |
 | 4.12 | **PC launcher with a controller** (found 2026-12-04 testing 1.8): the launcher's menu works with the mouse, but with an 8BitDo Ultimate 2C (XInput) the D-pad did nothing there, though the code handles D-pad, A/Start, B, Back, LB/RB (`pc_launcher.cpp`); in the game the pad works. Find why (focus not shown or not moving; pad opened before the window; SDL RawInput vs XInput), add left-stick navigation and a visible focus/pointer that the pad drives, in both games | both | none | S | launcher on PC with an XInput pad and a DualSense: every item reachable and usable with D-pad and stick, A selects, B backs out; mouse unchanged |
 
+Status 2026-12-13: not started (tracked in #65, #70; Vizpok's #39). Work merged since 2026-12-07 changes its ground:
+the shared menu (4.0a, 4.0b above), the **Single screen layout** with one camera (#187, #198, #201, #206, #207: both
+screens as one picture, PH and ST, PC and Android), which overlaps 4.6's dynamic screens, and button icons (#203),
+which overlap 4.8's controls page. Before Phase 4 starts, 4.6 and 4.8 are to be re-scoped against them: what Enhanced
+adds that the Single layout does not, and whether it is a layout of its own or a mode of Single.
+
 Done when: every #39 piece is in, in both games, each on PC and phone (or marked "PC only" with a reason in the menu
 docs), and both games pass the same tests; Classic is unchanged and the default; Enhanced switches on and off at any time, per game; the 1% low and headroom are within
 noise of today's in both modes.
@@ -914,10 +959,13 @@ noise of today's in both modes.
 | # | Item | Depends on | Size | Test |
 |---|---|---|---|---|
 | 5.1 | Upscaler pass in the presenter: AMD FSR 1 (EASU + RCAS, MIT) on PC and GLES; Snapdragon GSR on Adreno (one pass, same slot) | Phase 2 (2.4) | M | PC and Adreno/Mali phones: picture, cost per frame; off by default |
-| 5.2 | Texture filters for ST #25: xBRZ / HQnx on 2D layers and 3D textures (melonDS texture cache hook, scaled on upload) | Phase 2 | L | ST and PH: text, sprites, 3D textures; cost and memory on a phone; **closes ST #25** |
+| 5.2 | **Done** (#188, 2026-12-13: Smooth, xBR and HQx on the OpenGL renderer, both games, PC and Android, default Off; OpenGL is the default renderer and Compute is hidden, with an automatic fallback, #165). Texture filters for ST #25: xBRZ / HQnx on 2D layers and 3D textures (melonDS texture cache hook, scaled on upload) | Phase 2 | L | ST and PH: text, sprites, 3D textures; cost and memory on a phone; **closes ST #25** |
 | 5.3 | Lossless Scaling detection, ST #27: find why it misses the window (borderless vs exclusive, swap chain); offer a "windowed fullscreen" mode it accepts; document | Phase 2 | S | Windows with Lossless Scaling; **closes ST #27** |
 | 5.4 | Android Frame Pacing (Swappy) for the GLES swap, with Free mode's own clock | 3.4 | M | phone pacing log (`tools/display_report.py`), 60/90/120 Hz screens |
 | 5.5 | **Software renderer flicker and crash on Android** (found 2026-12-04 while testing 1.7). Crash: ST slot 1 on the Pixel 8, software renderer, about 25 s in, with both melonDS 906e9eb and 8818c4f: SIGSEGV, a null read (fault addr 0x2c) in `SoftRenderer3D::RenderPolygonScanline` on the render thread (`RenderThreadFunc` -> `RenderPolygons`); the Moto G and the PC ran the same state without it. Probably the same race as the flicker. Flicker: in single frames the 3D layer is cut off below a moving scanline and shows the clear colour (light blue); 2D layers are fine. About 60-70 one-frame flashes in 5 s on the Pixel 8 (PH, 2x wide). Same with melonDS 906e9eb and master 8818c4f, so not from the update; Compute does not do it. Likely a frame shown before the software 3D renderer finished its lines (thread sync / buffer swap). Check ST and PC too | none | S-M | 5 s screen recording on the Pixel 8, software renderer, PH and ST: no one-frame flashes; ST slot 1 on software runs a minute without a crash (Pixel 8); Compute and OpenGL unchanged |
+
+Status 2026-12-13 (tracked in #71): 5.2 done. Open: 5.1 upscaler (#67), 5.3 Lossless Scaling (#123), 5.4 Android
+frame pacing (#68), 5.5 the software renderer on Android, and the VSync option (#69, with 4.4).
 
 ### Phase 6: without melonDS (after 1.0.0)
 
@@ -989,14 +1037,14 @@ Queued once PR #59 (the unified repository) is merged. Each on its own branch an
 
 | # | Item | Branch | Size | Test |
 |---|---|---|---|---|
-| F1 | **PH title flicker (two-screen 3D in widescreen).** Widescreen with the OpenGL or Compute renderer: PH's title (the seagulls) drew its 3D on both screens on alternate frames and the wide picture changed framing every frame (PC and Moto G; on v0.4.7, 2.2, `main` and the unified build; ST does not). Port of ST's two-screen 3D hold into PH's `main.cpp` draw(): `last_wide_layer_` / `dual_run_` / `dual_still_` / `dual_3d_`, `gl_->hold_wide(frame)`, held layers, `wide_layer` 2 (both screens wide) for the layout and touch, minimap hidden, HUD moves only on engine A's screen, and `ph::set_dual_screen_3d` (engine B's HD text not shown). ST's `ffcc_join_screens` (projection fix for its split tall view) left off unless a recording shows PH needs it | `ph-title-flicker` | S | CI; PC `test-scripts/ddrec.py` recording of the title, widescreen on, OpenGL and Compute (no alternate-frame 3D, steady framing); phonetest2 boot recording on the Moto G; widescreen off and Software renderer unchanged |
-| F2a | **Developer-only "Jump to": test state library (PH first).** Hidden from players: only with `--dev` (PC) / `dev=1` added by hand to `settings.ini` / the Android intent extra `dev` (no visible setting). The menu's Dev category lists `teststates/*.state` in the data folder (label: the first line of a `.txt` beside it, else the file name) and loads the chosen one. `--load-state <file>` (a path or a name in `teststates/`; Android extra `load_state`) starts from a state, for scripted tests (PC kit, phonetest) | `dev-jump-menu` | S | CI; PC: no row without `--dev`, row and load with it, `--load-state` from a test script; Android `am start --es load_state ...` on the Pixel 8 |
-| F2b | **Real warp (first slice done; immediate warp TODO).** Done (`dev-warp`, `ph_warp.cpp`): the Dev category's "Warp to" rows (course from zeldaret/ph `docs/courses.md`, map, entrance; Arm / Cancel) arm a destination, and the next exit Link takes (door, stairs, map edge: `MapBase::FindExit`, hooked, USA ov000 0x0208033C, EUR 0x0208039C) is rewritten to it, so the game's own transition loads the place. The game's course / map are read from `gMapManager` (0x027E0E60, both releases: Course +0 id, +0x1C grid x / y, +0x20 map grid). TODO: an immediate warp without walking (leads: LinkStateCutscene 0x020B3084 USA fills the Exit and starts the exit state; a synthetic exit id answered by the hook), exits not using FindExit (sea routes, scripted changes), a per-course list of valid maps / entrances (from `Map/courselist.clb` / each course's data), ST. Marked testing only | `dev-warp` | M | warp to each course from a save; no crash or soft-lock; EUR (hook new there) |
+| F1 | **Done** (#112). **PH title flicker (two-screen 3D in widescreen).** Widescreen with the OpenGL or Compute renderer: PH's title (the seagulls) drew its 3D on both screens on alternate frames and the wide picture changed framing every frame (PC and Moto G; on v0.4.7, 2.2, `main` and the unified build; ST does not). Port of ST's two-screen 3D hold into PH's `main.cpp` draw(): `last_wide_layer_` / `dual_run_` / `dual_still_` / `dual_3d_`, `gl_->hold_wide(frame)`, held layers, `wide_layer` 2 (both screens wide) for the layout and touch, minimap hidden, HUD moves only on engine A's screen, and `ph::set_dual_screen_3d` (engine B's HD text not shown). ST's `ffcc_join_screens` (projection fix for its split tall view) left off unless a recording shows PH needs it | `ph-title-flicker` | S | CI; PC `test-scripts/ddrec.py` recording of the title, widescreen on, OpenGL and Compute (no alternate-frame 3D, steady framing); phonetest2 boot recording on the Moto G; widescreen off and Software renderer unchanged |
+| F2a | **Done** (#114; a list to load, keep or delete each state, #153). **Developer-only "Jump to": test state library (PH first).** Hidden from players: only with `--dev` (PC) / `dev=1` added by hand to `settings.ini` / the Android intent extra `dev` (no visible setting). The menu's Dev category lists `teststates/*.state` in the data folder (label: the first line of a `.txt` beside it, else the file name) and loads the chosen one. `--load-state <file>` (a path or a name in `teststates/`; Android extra `load_state`) starts from a state, for scripted tests (PC kit, phonetest) | `dev-jump-menu` | S | CI; PC: no row without `--dev`, row and load with it, `--load-state` from a test script; Android `am start --es load_state ...` on the Pixel 8 |
+| F2b | **Real warp (first slice done, #114; ST warp and "Go now" in #188; immediate warp in PH TODO).** Done (`dev-warp`, `ph_warp.cpp`): the Dev category's "Warp to" rows (course from zeldaret/ph `docs/courses.md`, map, entrance; Arm / Cancel) arm a destination, and the next exit Link takes (door, stairs, map edge: `MapBase::FindExit`, hooked, USA ov000 0x0208033C, EUR 0x0208039C) is rewritten to it, so the game's own transition loads the place. The game's course / map are read from `gMapManager` (0x027E0E60, both releases: Course +0 id, +0x1C grid x / y, +0x20 map grid). TODO: an immediate warp without walking (leads: LinkStateCutscene 0x020B3084 USA fills the Exit and starts the exit state; a synthetic exit id answered by the hook), exits not using FindExit (sea routes, scripted changes), a per-course list of valid maps / entrances (from `Map/courselist.clb` / each course's data), ST. Marked testing only | `dev-warp` | M | warp to each course from a save; no crash or soft-lock; EUR (hook new there) |
 | F2c | **Test toggles (TODO).** All items, full hearts, invincible, story-progress flags (so a jump does not soft-lock) | after F2b | M | each toggle on a test state; off by default and never saved for players |
-| F2d | **`--warp <course> [map] [entrance]` CLI (done with the F2b slice).** Course id or internal name; arms the warp at start (the first exit leads there); no `--dev` needed. TODO: with the immediate warp, so the PC test kit and phonetest can visit every area unattended | `dev-warp` | S | a kit run that visits every dungeon, island and boss |
-| F2f | **Developer-only debug rows (same flag).** On the Dev category beside Jump to: Debug overlay Off / On / Pause (live info top left: renderer, scale, wide mode and wide screen, FPS, last frame and game ms, speed, course and map (F2b), ROM code and release, build label; the wide screen outlined), Game speed 1x / 2x / 4x / Max (sound off when not 1x), pause with F10 and frame advance with F7, and Debug save / Debug load (`states/debug.state`), Bug report, Open log. PC menu only for now | `dev-jump-menu` | S | CI; PC with `--dev`: each row and key; without it none show and F10 / F7 do nothing |
+| F2d | **`--warp <course> [map] [entrance]` CLI (done with the F2b slice, #114; ST in #188).** Course id or internal name; arms the warp at start (the first exit leads there); no `--dev` needed. TODO: with the immediate warp, so the PC test kit and phonetest can visit every area unattended | `dev-warp` | S | a kit run that visits every dungeon, island and boss |
+| F2f | **Done for PH** (#114). **Developer-only debug rows (same flag).** On the Dev category beside Jump to: Debug overlay Off / On / Pause (live info top left: renderer, scale, wide mode and wide screen, FPS, last frame and game ms, speed, course and map (F2b), ROM code and release, build label; the wide screen outlined), Game speed 1x / 2x / 4x / Max (sound off when not 1x), pause with F10 and frame advance with F7, and Debug save / Debug load (`states/debug.state`), Bug report, Open log. PC menu only for now | `dev-jump-menu` | S | CI; PC with `--dev`: each row and key; without it none show and F10 / F7 do nothing |
 | F2g | **Deeper debug (TODO, with F2b-F2d).** Stage/room on the overlay: done in `dev-warp` (course id, name, map; the armed warp). Still TODO: give items, set story flags, a 3D-layer view (each 3D layer / screen tinted), the overlay and speed on Android's menu, perf-log graphs | after F2b | M | per item |
-| F2e | **ST and the Android menu.** The same library row in ST's menu and on Android's shared in-game menu (`GameMenu`), hidden the same way | after F2a | S | as F2a, both games, both platforms |
+| F2e | **In part** (#146 shared `ntr::dev` interface and ST dev mode, #148 read-only ST inspector, #150/#159/#162 the dev sandbox and story saves, #164 Android Dev saves import; the rest is #129). **ST and the Android menu.** The same library row in ST's menu and on Android's shared in-game menu (`GameMenu`), hidden the same way | after F2a | S | as F2a, both games, both platforms |
 | F3 | **Clean up `check_no_game_data.py` full-tree scan on large screenshots.** `games/ph/docs/images/phone-16x9-compute-4x.png` and `phone-21x9-compute-4x.png` exceed 1024 KiB and fail full-tree runs (while `--staged` passes). Compress under 1 MiB or allowlist them | - | S | `python3 engine/tools/check_no_game_data.py` exits 0 on the whole repo |
 | F4 | **Default on-device Android testing to `clang` (`--device-clang`).** Fetch once with `engine/tools/ondevice/fetch_termux_clang.py` and keep TinyCC as fallback only so device tests exercise `OptimizeService` + `GameOptimizer` at full speed | 2.7 | S | device test builds use clang `-O2` by default |
 | F5 | **Eliminate AGP Java 8 deprecation warnings on JDK 21.** Set Java 11 `compileOptions` in `engine/android/build.gradle` and `app-common.gradle` (compatible with `minSdk 26` and CI JDK 17) | 2.7 | S | `:engine:compileDebugJavaWithJavac` builds without source/target 8 warnings on JDK 17 and JDK 21 |
@@ -1017,8 +1065,40 @@ there too. Every ship control is at sea only: on foot nothing changes. Released 
 | V4 | PH ship: Go / Stop read back from the lever's sprite, jump, chart, view; the controller's pointer is the cannon's sight (A fires there, kept off the game's view-turn edges and mapped back from the widescreen margins); the lever at the picture's edge in widescreen | V1, V3 | M | `test_boat`; PC sea state; Pixel 8 with an 8BitDo, 4:3 and 21:9 |
 | V5 | Settings: Train / Ship controls in the launcher's Controls and the games' menus (PC and Android); this table and the READMEs | V2, V4 | S | the switches turn each vehicle's controls off and on |
 
+Status 2026-12-13: **V1-V5 done** (#143, #145, #166; released in `ph-v0.5.x` / `st-v0.6.x`).
+
 Not yet tested: the Ghost Ship chase and the cyclone (PH), the Dark Train and the armoured train (ST): no save states
 there yet. Phone widescreen at 16:10 / 16:9 and dual-screen with the ship.
+
+### Merged outside the plan (2026-12-05 to 2026-12-13)
+
+Work that landed without an item above, kept here so the plan matches `main`:
+
+| What | PRs |
+|---|---|
+| Single screen layout and one camera (PH + ST, PC + Android) | #187, #198, #201, #202, #206, #207 |
+| Shared in-game menu (Eladerino) | #200 (4.0a / 4.0b) |
+| PH-PC-Recomp port (LinkFarore): texture filters, 3D frame rate, PH assists, ST menu and warp parity | #188 |
+| DS lid close: real sleep and wake, one-tap lid, PH crest door | #169, #170 |
+| Controller pointer on any ROM; item-aware aiming; Button actions in conversations, shops, blocks and the bars | #147, #149, #154, #155, #156, #157, #167, #168 |
+| Button icons (Kenney Input Prompts) and Button names in text (ST rules) | #193, #203 |
+| Action prompt in both games | #184, #195 |
+| ST Spirit Flute: accessibility, Auto Duet, PC playback | #132, #142, #160 |
+| ST Phantom Zelda controls (Drawn path or Free move) | #197 |
+| PC minimap; Android floating joystick; minimap drag | #144, #196, #209, #210 |
+| Performance patches (Eladerino), on by default | #137-#141, #171 |
+| OpenGL by default, Compute hidden, automatic renderer fallback | #165 |
+| Dev sandbox and dev saves | #150, #153, #159, #162, #164 |
+| Slow motion fix (the game's tick at full speed; #204) | #208, #212 |
+
+## Where the plan stands (2026-12-13)
+
+- **Done:** Phase 1, Phase 2, Phase 2L (waiting for its first full release), vehicle controls, 3.13, 4.0a, 5.2.
+- **Next:** the next releases (PH, ST and the first full launcher release), which close Phase 2 and 2L for players
+  (#66, #60's Phase 2 milestone). Then Phase 3: the 3.4 decision first, with 3.1-3.3 meanwhile; 2.9 (no rebuild when
+  the game's inputs did not change) any time.
+- **After that:** Phase 4, once 4.6 and 4.8 are re-scoped against the Single layout and the button icons; Phase 5's
+  open items in any order; 1.0.0 when Phases 1-5 are done; Phase 6 after.
 
 ## 5. Recommended order and first step
 
