@@ -1835,7 +1835,7 @@ private:
         // Single layout's one-camera scene then fills the window. With the union (ntr/seam_union.h: what only the top
         // screen's list has, a boss high up, added): halves that are not one camera (the fit says so a few times in a
         // row: a boss's opening cutscene) are the Screen setting's view until play begins again or the course changes.
-        bool boss_cam = false;
+        bool boss_cam = false, want_boss_cam = false;
         {
             const char* course = ph::warp::course_name(ph::warp::current_course());
             // (in play: the touch-screen UI, data_027e077c, DTCM 0x027E077C, both releases, is the field's, 1, and no
@@ -1845,9 +1845,11 @@ private:
             if (union_latch_.course != (course ? course : "")) ffcc_union_have_good = 0;  // (a new course: a new fit)
             // (a boss fight in play: both lists are the one camera, a weak fit keeps the last good map: seam_union.h)
             ffcc_union_keep = boss && play ? 1 : 0;
-            union_off_ = union_latch_.update(course ? course : "", play, ffcc_union_bad);
-            boss_cam = ntr::one_camera_on(view.one_camera, boss, dual_3d_, frame.gl_texture,
-                                          view.layout == Layout::Both, two_displays, union_off_);
+            union_off_ = union_latch_.update(course ? course : "", play, ffcc_union_good, ffcc_union_bad);
+            if (union_off_) ffcc_union_have_good = 0;  // (fell back to halves: don't reuse an older phase's map on resume)
+            want_boss_cam = ntr::one_camera_on(view.one_camera, boss, dual_3d_, frame.gl_texture,
+                                               view.layout == Layout::Both, two_displays, false);
+            boss_cam = want_boss_cam && !union_off_;
             // (the log: why a boss fight is or is not one picture, each time that changes; logcat on the phone)
             const int why = (boss ? 1 : 0) | (play ? 2 : 0) | (dual_3d_ ? 4 : 0) | (frame.gl_texture ? 8 : 0) |
                             (union_off_ ? 16 : 0) | (boss_cam ? 32 : 0) | (view.one_camera ? 64 : 0);
@@ -2023,6 +2025,9 @@ private:
         // (the union: from the touch screen's list only, k 1; PT_UNION=0 leaves it out, a test)
         static const bool union_test_off = [] { const char* e = std::getenv("PT_UNION"); return e && e[0] == '0'; }();
         ffcc_seam_union = seam && ntr::seam_view().k == 1 && !union_test_off ? 1 : 0;
+        // (when the latch fell back to the halves, keep fitting in the background so a returning single camera re-arms it)
+        ffcc_union_probe =
+            !ffcc_seam_union && union_off_ && want_boss_cam && ntr::seam_view().k == 1 && !union_test_off ? 1 : 0;
         // The layer renders the scene draws from (single_layers.hpp), asked for the next frame, once a game frame; none
         // outside Single or with the software renderer.
         if (count_game_frame) {

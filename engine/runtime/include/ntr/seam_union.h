@@ -39,9 +39,11 @@ extern int ffcc_union_good, ffcc_union_bad;
 extern int ffcc_union_matched, ffcc_union_inliers, ffcc_union_model, ffcc_union_added;
 // ffcc_union_keep (the frontend: a boss fight in play, where both lists are one camera): a fit that is not good (too few
 // polygons both lists have, the boss moving) keeps the last good one's map, which stays the same while the camera moves
-// (both lists are the one camera's, each moved by a fixed amount), and does not count as bad. ffcc_union_have_good: a
-// good fit was made (the frontend sets it back to 0 when the course changes).
-extern int ffcc_union_keep, ffcc_union_have_good;
+// (both lists are the one camera's, each moved by a fixed amount), and does not count as bad — unless plenty of shared
+// polygons actively contradict one camera (ffcc_union_contradicts). ffcc_union_have_good: a good fit was made (the
+// frontend sets it back to 0 when the course changes or the latch falls back). ffcc_union_probe: 1 while the latch fell
+// back to the halves and probes whether the halves are one camera again (GPU.cpp runs the fit without merging).
+extern int ffcc_union_keep, ffcc_union_have_good, ffcc_union_probe;
 
 // A polygon's key: the polygon itself (attributes, texture, palette, vertex count, each vertex's texture coordinates),
 // the same in both screens' lists, whatever view each was drawn with.
@@ -255,17 +257,23 @@ static inline int ffcc_union_merge(const FfccUPoly* B, int nb, const FfccUPoly* 
     return ffcc_union_merge_counted(B, nb, T, nt, m, top_only, NULL, NULL);
 }
 
+// A fit that failed with plenty of shared polygons and near-zero inliers (e.g. two different cameras in Gleeok Phase 2:
+// matched ~672, inliers 0-1) contradicts one camera, unlike a weak/low-data fit.
+static inline int ffcc_union_contradicts(int matched, int inliers) {
+    return matched >= 24 && inliers * 10 < matched;
+}
+
 // Which map the merge uses after a fit (`good`: the fit's verdict): the fit's own when good (it becomes the last good
-// one); the last good one when the fit is not good but `keep` and one was made; else none (0: nothing is added, and the
-// fit counts as bad).
-static inline const double (*ffcc_union_pick(int good, int keep, int* have_good, double fit[4][4],
-                                             double last_good[4][4]))[4] {
+// one); the last good one when the fit is not good, `keep`, one was made, and the fit did not contradict one camera;
+// else none (0: nothing is added, and the fit counts as bad).
+static inline const double (*ffcc_union_pick(int good, int keep, int matched, int inliers, int* have_good,
+                                             double fit[4][4], double last_good[4][4]))[4] {
     if (good) {
         memcpy(last_good, fit, sizeof(double) * 16);
         *have_good = 1;
         return (const double(*)[4])fit;
     }
-    if (keep && *have_good) return (const double(*)[4])last_good;
+    if (keep && *have_good && !ffcc_union_contradicts(matched, inliers)) return (const double(*)[4])last_good;
     return 0;
 }
 

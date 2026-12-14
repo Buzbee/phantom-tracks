@@ -494,44 +494,66 @@ static void test_boss_fights() {
     // The Gleeok fight: its opening cutscene (two cameras: bad fits) leaves the one camera; play brings it back.
     UnionLatch l;
     int bad = 0;
-    CHECK(!l.update("boss_water", false, bad));
+    CHECK(!l.update("boss_water", false, 0, bad));
     for (int i = 0; i < 3; i++) {
         bad++;
-        CHECK(!l.update("boss_water", false, bad));
+        CHECK(!l.update("boss_water", false, 0, bad));
     }
     CHECK(bad == 3);
     bad++;
-    CHECK(l.update("boss_water", false, bad));  // (more than 3 in a row: the halves)
-    CHECK(l.update("boss_water", false, bad));
-    CHECK(!l.update("boss_water", true, bad));  // the fight in play: the one camera again, counting from 0
+    CHECK(l.update("boss_water", false, 0, bad));  // (more than 3 in a row: the halves)
+    CHECK(l.update("boss_water", false, 0, bad));
+    CHECK(!l.update("boss_water", true, 0, bad));  // the fight in play: the one camera again, counting from 0
     CHECK(bad == 0);
-    for (int i = 0; i < 20; i++) CHECK(!l.update("boss_water", true, bad));  // good fits: stays
-    // In play, a few bad fits in a row: the halves, until the course changes or play begins again.
-    for (int i = 0; i < 4; i++) bad++, l.update("boss_water", true, bad);
-    CHECK(l.update("boss_water", true, bad));
-    CHECK(l.update("boss_water", true, bad));
-    CHECK(l.update("boss_water", false, bad));  // (a cutscene in the fight)
-    CHECK(!l.update("boss_water", true, bad));  // play again
-    for (int i = 0; i < 5; i++) bad++, l.update("boss_water", true, bad);
-    CHECK(l.update("boss_water", true, bad));
-    CHECK(!l.update("boss_wind", true, bad));  // a new course
+    for (int i = 0; i < 20; i++) CHECK(!l.update("boss_water", true, 1, bad));  // good fits: stays
+    // In play, a few bad fits in a row: the halves, until a good fit re-arms it, play begins again, or the course changes.
+    for (int i = 0; i < 4; i++) bad++, l.update("boss_water", true, 0, bad);
+    CHECK(l.update("boss_water", true, 0, bad));
+    CHECK(l.update("boss_water", true, 0, bad));
+    CHECK(!l.update("boss_water", true, 1, bad));  // a subsequent good fit re-arms One Camera mid-fight
+    CHECK(bad == 0);
+    for (int i = 0; i < 4; i++) bad++, l.update("boss_water", true, 0, bad);
+    CHECK(l.update("boss_water", true, 0, bad));
+    CHECK(l.update("boss_water", false, 0, bad));  // (a cutscene in the fight)
+    CHECK(!l.update("boss_water", true, 0, bad));  // play again
+    for (int i = 0; i < 5; i++) bad++, l.update("boss_water", true, 0, bad);
+    CHECK(l.update("boss_water", true, 0, bad));
+    CHECK(!l.update("boss_wind", true, 0, bad));  // a new course
     CHECK(bad == 0);
     // (a bad fit or two between good ones: the count starts over at each good fit, ffcc_union_bad)
     bad = 3;
-    CHECK(!l.update("boss_wind", true, bad));
-    // A boss fight in play keeps the last good fit's map when a fit is weak (the boss alone on the top screen: few
-    // polygons both lists have); elsewhere, or before any good fit, nothing is added (and the fit counts as bad).
+    CHECK(!l.update("boss_wind", true, 0, bad));
+    // A boss fight in play keeps the last good fit's map when a fit is weak (low data: few polygons both lists have);
+    // elsewhere, before any good fit, or when many shared polygons actively contradict one camera (e.g. Gleeok Phase 2:
+    // matched >= 50, inliers 0-1), nothing is added and the fit counts as bad so UnionLatch trips.
     double fit[4][4] = {{2, 0, 0, 0}, {0, 2, 0, 0}, {0, 0, 2, 0}, {0, 0, 0, 2}}, last[4][4] = {{0}};
     int have = 0;
-    CHECK(ffcc_union_pick(0, 1, &have, fit, last) == nullptr);  // (no good fit yet)
-    CHECK(ffcc_union_pick(1, 0, &have, fit, last) == (const double(*)[4])fit);
+    CHECK(ffcc_union_pick(0, 1, 4, 0, &have, fit, last) == nullptr);  // (no good fit yet)
+    CHECK(ffcc_union_pick(1, 0, 100, 100, &have, fit, last) == (const double(*)[4])fit);
     CHECK(have == 1 && last[0][0] == 2 && last[3][3] == 2);
-    fit[0][0] = 9;  // (a weak fit's own map: not used)
-    CHECK(ffcc_union_pick(0, 1, &have, fit, last) == (const double(*)[4])last);
+    fit[0][0] = 9;  // (a weak low-data fit's own map: not used, last good kept)
+    CHECK(ffcc_union_pick(0, 1, 4, 0, &have, fit, last) == (const double(*)[4])last);
     CHECK(last[0][0] == 2);
-    CHECK(ffcc_union_pick(0, 0, &have, fit, last) == nullptr);  // (not in a boss fight in play: the halves' rule)
-    have = 0;                                                   // (a new course)
-    CHECK(ffcc_union_pick(0, 1, &have, fit, last) == nullptr);
+    CHECK(ffcc_union_pick(0, 0, 4, 0, &have, fit, last) == nullptr);  // (not in a boss fight in play: the halves' rule)
+    // Contradicting fit: high matched count with near-zero inliers rejects keep and trips UnionLatch.
+    CHECK(ffcc_union_pick(0, 1, 50, 0, &have, fit, last) == nullptr);
+    CHECK(ffcc_union_pick(0, 1, 672, 1, &have, fit, last) == nullptr);
+    UnionLatch g2;
+    int g2_bad = 0;
+    CHECK(!g2.update("boss_water", true, 1, g2_bad));  // (Phase 1: single camera in play)
+    for (int i = 0; i < 4; i++) {
+        const double(*u)[4] = ffcc_union_pick(0, 1, 672, 1, &have, fit, last);
+        CHECK(u == nullptr);
+        g2_bad = u ? 0 : g2_bad + 1;
+        CHECK(g2.update("boss_water", true, 0, g2_bad) == (i == 3));
+    }
+    // Returning to a single split camera mid-fight produces a good fit and re-arms UnionLatch.
+    CHECK(ffcc_union_pick(1, 1, 120, 115, &have, fit, last) == (const double(*)[4])fit);
+    g2_bad = 0;
+    CHECK(!g2.update("boss_water", true, 1, g2_bad));
+    CHECK(g2_bad == 0);
+    have = 0;  // (a new course)
+    CHECK(ffcc_union_pick(0, 1, 4, 0, &have, fit, last) == nullptr);
 }
 
 int main() {

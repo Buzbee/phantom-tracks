@@ -427,17 +427,18 @@ inline bool one_camera_on(bool setting, bool boss_fight, bool dual_3d, bool gpu,
 }
 
 // Phantom Hourglass's union (ntr/seam_union.h): when its fit says a few times in a row that the halves are not one
-// camera (`bad`, ffcc_union_bad), the two halves are shown - until the course changes, or play begins again: a boss's
+// camera (`bad`, ffcc_union_bad), the two halves are shown - until the course changes, play begins again (a boss's
 // opening cutscene shows him from another camera on the top screen, and once the fight is in play the halves are one
-// camera again. (LinkFarore's single.c: until the scene changes or the two-screen 3D ends.) `update` returns true while
+// camera again), or a subsequent good fit (`good`, ffcc_union_good) re-arms it mid-fight. `update` returns true while
 // the halves are shown; it sets `bad` back to 0 when it starts over.
 struct UnionLatch {
     std::string course;
     bool off = false, was_play = false;
-    bool update(const std::string& here, bool play, int& bad) {
+    bool update(const std::string& here, bool play, int good, int& bad) {
         if (here != course) course = here, off = false, bad = 0;
         if (play && !was_play) off = false, bad = 0;
         was_play = play;
+        if (off && good > 0) off = false, bad = 0;
         if (bad > 3) off = true;
         return off;
     }

@@ -104,8 +104,10 @@ inline FfccUPoly ffcc_union_poly(const Polygon& p, uint64_t key, unsigned char c
     return u;
 }
 
-// Before the render starting now, for screen `screen` (0 top, 1 touch; -1: the union is off).
-inline void ffcc_union_before(GPU3D& g, FfccUnion*& u, int screen) {
+// Before the render starting now, for screen `screen` (0 top, 1 touch; -1: the union is off). When `probe_only` is
+// non-zero, only the fit metrics (ffcc_union_good, etc.) are updated so UnionLatch can re-arm without altering the
+// render list.
+inline void ffcc_union_before(GPU3D& g, FfccUnion*& u, int screen, int probe_only = 0) {
     if (screen < 0) {
         if (u) u->top.n = 0;
         return;
@@ -152,8 +154,10 @@ inline void ffcc_union_before(GPU3D& g, FfccUnion*& u, int screen) {
             ffcc_union_good = 1, ffcc_union_model = 2, ffcc_union_matched = sm, ffcc_union_inliers = si;
         }
     }
+    if (probe_only) return;
     ffcc_union_added = 0;
-    const double(*use)[4] = ffcc_union_pick(ffcc_union_good, ffcc_union_keep, &ffcc_union_have_good, u->m, u->good_m);
+    const double(*use)[4] = ffcc_union_pick(ffcc_union_good, ffcc_union_keep, ffcc_union_matched, ffcc_union_inliers,
+                                            &ffcc_union_have_good, u->m, u->good_m);
     ffcc_union_bad = use ? 0 : ffcc_union_bad + 1;
     if (!use) return;
     int nm = 0;
