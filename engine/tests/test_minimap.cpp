@@ -167,6 +167,48 @@ static void test_mouse() {
     CHECK(m.up() == MapAction::None);
 }
 
+// Fingers (a touch PC): a tap, a drag at once, a pinch and the drag that goes on after it.
+static void test_fingers() {
+    MapPlace place;
+    const Rect r = minimap::rect(place, kW, kH, kAspect);
+    const float x0 = r.x + r.w / 2, y0 = r.y + r.h / 2;
+    MapFingers f;
+    // Beside it: the stylus, not the minimap's.
+    CHECK(!f.down(7, r.x + r.w + 10, y0, r, place, kW, kH, kAspect));
+    CHECK(!f.active() && !f.holds(7));
+    // A tap, not quite still: swap, nothing moved.
+    CHECK(f.down(7, x0, y0, r, place, kW, kH, kAspect));
+    CHECK(f.move(7, x0 + 8, y0, place, kW, kH, kAspect) == MapAction::None);
+    CHECK(f.up(7, place, kW, kH, kAspect) == MapAction::Swap);
+    CHECK(!place.custom && !f.active());
+    // A drag: at once, by as much as the finger. Another finger's moves do nothing to it.
+    CHECK(f.down(7, x0, y0, r, place, kW, kH, kAspect));
+    CHECK(f.move(7, x0 + 500, y0 - 400, place, kW, kH, kAspect) == MapAction::Changed);
+    CHECK(f.move(9, 5, 5, place, kW, kH, kAspect) == MapAction::None);
+    Rect at = minimap::rect(place, kW, kH, kAspect);
+    CHECK(close_to(at.x, r.x + 500, 0.5f) && close_to(at.y, r.y - 400, 0.5f));
+    // A second finger anywhere: twice as far apart, twice the size, about the centre. A third is taken and ignored.
+    CHECK(f.down(8, x0 + 600, y0 - 400, r, place, kW, kH, kAspect));
+    CHECK(f.down(9, 5, 5, r, place, kW, kH, kAspect) && !f.holds(9));
+    CHECK(f.move(8, x0 + 700, y0 - 400, place, kW, kH, kAspect) == MapAction::Changed);
+    CHECK(close_to(place.scale, 2.0f, 0.01f));
+    const Rect big = minimap::rect(place, kW, kH, kAspect);
+    CHECK(close_to(big.x + big.w / 2, at.x + at.w / 2, 0.5f) && close_to(big.y + big.h / 2, at.y + at.h / 2, 0.5f));
+    // The first finger up: the second goes on dragging, without a jump.
+    CHECK(f.up(7, place, kW, kH, kAspect) == MapAction::None);
+    CHECK(f.move(8, x0 + 730, y0 - 400, place, kW, kH, kAspect) == MapAction::Changed);
+    CHECK(close_to(minimap::rect(place, kW, kH, kAspect).x, big.x + 30, 0.5f) && close_to(place.scale, 2.0f, 0.01f));
+    CHECK(f.up(8, place, kW, kH, kAspect) == MapAction::Commit);
+    // Cancelled mid-drag: back where it was.
+    const MapPlace before = place;
+    at = minimap::rect(place, kW, kH, kAspect);
+    CHECK(f.down(7, at.x + 5, at.y + 5, at, place, kW, kH, kAspect));
+    CHECK(f.move(7, at.x + 300, at.y + 5, place, kW, kH, kAspect) == MapAction::Changed);
+    f.cancel(place);
+    CHECK(place == before && !f.active());
+    CHECK(f.up(7, place, kW, kH, kAspect) == MapAction::None);
+}
+
 static void test_nudged() {
     MapPlace p{-1, 0.5f, 0.5f, 1.0f, true};
     const Rect a = minimap::rect(p, kW, kH, kAspect);
@@ -211,6 +253,7 @@ int main() {
     test_scaled();
     test_parse_format();
     test_mouse();
+    test_fingers();
     test_nudged();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);

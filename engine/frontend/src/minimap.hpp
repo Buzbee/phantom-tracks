@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <string>
 
@@ -32,6 +33,7 @@ constexpr float kHeight = 0.22f;    // the default height, in window heights
 constexpr float kMinScale = 0.5f, kMaxScale = 2.5f;
 constexpr float kCorner = 0.12f;    // the corner grips (resize), in the minimap's heights
 constexpr float kDragStart = 0.01f; // a press becomes a drag past this, in window heights
+constexpr float kTouchDragStart = 0.02f;  // ...a finger's (MapTouch.java's)
 constexpr float kMoveSpeed = 0.6f;  // the edit mode: window heights a second, the stick all the way
 constexpr float kGrowSpeed = 1.8f;  // ...and size: this factor a second
 
@@ -87,6 +89,11 @@ inline MapPlace moved(const MapPlace& p, float dx, float dy, float win_w, float 
     return clamp(at(r.x + r.w / 2 + dx, r.y + r.h / 2 + dy, scale, win_w, win_h), win_w, win_h, aspect);
 }
 
+// The place as it is shown, spelled out (what a drag or a resize starts from): also when it is the default one.
+inline MapPlace settled(const MapPlace& p, float win_w, float win_h, float aspect) {
+    return moved(p, 0, 0, win_w, win_h, aspect);
+}
+
 // `factor` times its size, about its centre.
 inline MapPlace scaled(const MapPlace& p, float factor, float win_w, float win_h, float aspect) {
     const Rect r = rect(p, win_w, win_h, aspect);
@@ -140,9 +147,7 @@ public:
     // True: the press is the minimap's (it was inside `shown`).
     bool down(float x, float y, const Rect& shown, const MapPlace& place, float win_w, float win_h, float aspect) {
         if (!shown.contains(x, y) || shown.w <= 0 || shown.h <= 0) return false;
-        const Rect r = minimap::rect(place, win_w, win_h, aspect);
-        start_ = minimap::at(r.x + r.w / 2, r.y + r.h / 2, place.custom ? place.scale : 1.0f, win_w, win_h);
-        start_ = minimap::clamp(start_, win_w, win_h, aspect);
+        start_ = minimap::settled(place, win_w, win_h, aspect);
         was_ = place;
         x0_ = x, y0_ = y;
         cx_ = shown.x + shown.w / 2, cy_ = shown.y + shown.h / 2;
@@ -184,6 +189,81 @@ private:
     Mode mode_ = Mode::Idle;
     MapPlace start_, was_;
     float x0_ = 0, y0_ = 0, cx_ = 0, cy_ = 0, dist0_ = 1;
+};
+
+// Fingers on the minimap (a touch PC, the Steam Deck), as on the phone (MapTouch.java): a tap swaps the screens, a drag
+// moves it, a second finger anywhere pinches its size about its centre. The frontend gives it every finger that goes
+// down; the ones it takes (down() true) are not the game's.
+class MapFingers {
+public:
+    bool active() const { return count_ > 0; }
+    bool holds(uint64_t id) const { return (count_ > 0 && f_[0].id == id) || (count_ > 1 && f_[1].id == id); }
+
+    // True: the finger is the minimap's (inside `shown`, or the second one of a pinch; a third does nothing).
+    bool down(uint64_t id, float x, float y, const Rect& shown, const MapPlace& place, float win_w, float win_h,
+              float aspect) {
+        if (count_ == 2) return true;
+        if (count_ == 0) {
+            if (!shown.contains(x, y) || shown.w <= 0 || shown.h <= 0) return false;
+            was_ = place;
+            tap_ = true;
+        } else {
+            tap_ = false;
+        }
+        f_[count_++] = {id, x, y};
+        begin(place, win_w, win_h, aspect);
+        return true;
+    }
+
+    MapAction move(uint64_t id, float x, float y, MapPlace& place, float win_w, float win_h, float aspect) {
+        if (!holds(id)) return MapAction::None;
+        Finger& f = f_[f_[0].id == id ? 0 : 1];
+        f.x = x, f.y = y;
+        if (tap_ && std::hypot(x - x0_, y - y0_) > minimap::kTouchDragStart * win_h) tap_ = false;
+        if (tap_) return MapAction::None;
+        const MapPlace to = count_ == 2 ? minimap::scaled(start_, distance() / dist0_, win_w, win_h, aspect)
+                                        : minimap::moved(start_, x - x0_, y - y0_, win_w, win_h, aspect);
+        if (to == place) return MapAction::None;
+        place = to;
+        return MapAction::Changed;
+    }
+
+    // Swap (a tap), Commit (the last finger of a drag or a pinch), None (one finger of a pinch: the other goes on dragging).
+    MapAction up(uint64_t id, const MapPlace& place, float win_w, float win_h, float aspect) {
+        if (!holds(id)) return MapAction::None;
+        if (count_ == 2) {
+            if (f_[0].id == id) f_[0] = f_[1];
+            count_ = 1;
+            begin(place, win_w, win_h, aspect);
+            return MapAction::None;
+        }
+        count_ = 0;
+        return tap_ ? MapAction::Swap : MapAction::Commit;
+    }
+
+    // Given up (the minimap went away, the menu opened): the place as it was before the first finger.
+    void cancel(MapPlace& place) {
+        if (count_ > 0 && !tap_) place = was_;
+        count_ = 0;
+    }
+
+private:
+    struct Finger {
+        uint64_t id = 0;
+        float x = 0, y = 0;
+    };
+    float distance() const { return std::hypot(f_[1].x - f_[0].x, f_[1].y - f_[0].y); }
+    void begin(const MapPlace& place, float win_w, float win_h, float aspect) {
+        start_ = minimap::settled(place, win_w, win_h, aspect);
+        x0_ = f_[0].x, y0_ = f_[0].y;
+        dist0_ = count_ == 2 ? std::max(1.0f, distance()) : 1.0f;
+    }
+
+    Finger f_[2];
+    int count_ = 0;
+    bool tap_ = false;
+    MapPlace start_, was_;
+    float x0_ = 0, y0_ = 0, dist0_ = 1;
 };
 
 }  // namespace ntr

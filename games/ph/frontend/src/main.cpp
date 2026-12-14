@@ -1451,6 +1451,13 @@ public:
             held &= ~picker, pressed &= ~picker;  // (the temple hall's floor picker takes L and R)
         rt_->set_buttons(held, pressed);
         if (seq_busy && !rub_touch_.on) touching = seq_touch.on, tx = seq_touch.x, ty = seq_touch.y;  // (whatever came after)
+        // Link walks by a held touch: the game slides its Menu and Items tabs away meanwhile, so the minimap's cutscene
+        // check does not go by a missing HUD then (nor for a second after, as they slide back). A quarter second first:
+        // a tap is not a walk. It only keeps the minimap: where the HUD was gone already (the pause screen) it stays away.
+        map_touch_frames_ = touching && link_free && !cutscene && !message ? std::min(map_touch_frames_ + 1, 1000) : 0;
+        if (map_touch_frames_ >= 15 && !hud_missing(frame)) map_walk_frames_ = 60;
+        else if (!link_free || cutscene || message) map_walk_frames_ = 0;
+        else if (map_walk_frames_ > 0) --map_walk_frames_;
         if (touching)
             rt_->touch(std::clamp(tx, 0, kW - 1), std::clamp(ty, 0, kH - 1));
         else
@@ -1950,7 +1957,7 @@ private:
             const bool field_ui = rt_->peek32(0x027E077Cu) == 1;
             // A message on the other screen (single_draw.hpp, his message_box): its box over the field, the minimap away.
             message_.update(layer_want_, frame, scene == ntr::SingleScene::Field, count_game_frame);
-            const bool hud_ok = !(single_message_ && ph::hd_text_enabled()) && frame.hud_absent < 30 && field_ui &&
+            const bool hud_ok = !(single_message_ && ph::hd_text_enabled()) && !hud_missing(frame) && field_ui &&
                                 !message_.shown;
             const bool map_ok = hud_ok && view.minimap;  // (the minimap setting: F6, the "Hide" key hint)
             single_hints_ = hud_ok && scene == ntr::SingleScene::Field;
@@ -2118,7 +2125,8 @@ private:
         // does not see that: the minimap would flicker.)
         const int map_layer = v.top_shown == v.bottom_shown ? -1 : v.top_shown ? 1 : 0;
         const bool a_on_map = !dual_3d_ && dual_still_ >= 4 && map_layer >= 0 && frame.wide_layer == map_layer;
-        const bool hud_gone = frame.hud_absent >= 30 && !map_editing && !a_on_map;
+        // (Nor while Link walks by a held touch: hud_missing.)
+        const bool hud_gone = hud_missing(frame) && !map_editing && !a_on_map;
         // (Single: the phone's pad draws no minimap of its own; the layout's is drawn below.)
         ntr::pad::map_hidden.store(hud_gone || dual_3d_ || two_displays || story || single);  // (two displays: each shows its screen)
         if (single && single_.mini_shown) {
@@ -2607,6 +2615,10 @@ private:
     }
     bool last_blow_ = false;        // (the debug log's blow on / off)
     bool last_shout_ = false;
+    // No HUD for half a second, and not because Link walks by a held touch: a cutscene, to the minimap.
+    bool hud_missing(const ntr::Frame& frame) const { return frame.hud_absent >= 30 && map_walk_frames_ == 0; }
+    int map_touch_frames_ = 0;    // frames a touch has been held while Link can walk
+    int map_walk_frames_ = 0;     // frames left in which a missing HUD is no cutscene
     bool last_cutscene_ = false;  // (the debug log's cutscene on / off: in_cutscene)
     bool last_dialogue_ = false;  // (the debug log's conversation on / off)
     static constexpr int kSceneSettle = 20;  // frames Link is held with no scene before the pointer comes up by itself
@@ -3930,6 +3942,7 @@ int main(int argc, char** argv) {
     // The minimap (minimap.hpp): the mouse on it, and its edit mode (the menu's "Move and resize minimap"), which holds
     // the game's input back as the open menu does.
     ntr::MapMouse map_mouse;
+    ntr::MapFingers map_fingers;  // (a touch PC: the same with fingers)
     bool map_edit = false;
     ntr::MapPlace map_before;        // the place when the edit mode began (B puts it back)
     ntr::Rect map_hit;               // where it is shown, window pixels (empty: not shown)
@@ -4266,6 +4279,7 @@ int main(int argc, char** argv) {
     auto map_edit_end = [&](bool keep) {
         if (!map_edit) return;
         if (map_capture) map_mouse.up(), map_capture = false;
+        map_fingers.cancel(settings.map_place);
         if (!keep) settings.map_place = map_before;
         map_edit = false;
         map_hold_back = ~0u;
@@ -4309,6 +4323,25 @@ int main(int argc, char** argv) {
     int menu_dpad_tap = 0;        // ...and a D-pad press since the last look (1 up, 2 down, 3 left, 4 right)
 #endif
     float finger_x = 0, finger_y = 0;  // window pixels
+#ifndef __ANDROID__
+    // A finger on the minimap (not while the touch zones have them all). True: it is the minimap's, not the stylus.
+    auto map_finger = [&](uint32_t type, uint64_t id, float x, float y, float w, float h) {
+        if (type == SDL_EVENT_FINGER_DOWN)
+            return !testing && !menu.open && !zones_on && !map_capture &&
+                   map_fingers.down(id, x, y, map_hit, settings.map_place, w, h, map_aspect);
+        if (!map_fingers.holds(id)) return false;
+        if (type == SDL_EVENT_FINGER_MOTION) {
+            map_fingers.move(id, x, y, settings.map_place, w, h, map_aspect);
+        } else if (type == SDL_EVENT_FINGER_UP) {
+            const ntr::MapAction a = map_fingers.up(id, settings.map_place, w, h, map_aspect);
+            if (a == ntr::MapAction::Swap) map_swap();
+            else if (a == ntr::MapAction::Commit && !map_edit) save_settings(settings_path, settings);
+        } else {
+            map_fingers.cancel(settings.map_place);
+        }
+        return true;
+    };
+#endif
     std::vector<uint32_t> pixels(size_t(kW) * kH * 2);
     while (!shared.game_done) {
 #ifdef __ANDROID__
@@ -4339,6 +4372,9 @@ int main(int argc, char** argv) {
                 case SDL_EVENT_FINGER_CANCELED: {
                     const float fx = e.tfinger.x * float(win_pw), fy = e.tfinger.y * float(win_ph);
                     touch_seen = true;
+#ifndef __ANDROID__
+                    if (map_finger(e.type, uint64_t(e.tfinger.fingerID), fx, fy, float(win_pw), float(win_ph))) break;
+#endif
                     if (zones_on) {  // (a vehicle: every finger, each the zone's it went down on)
                         const uint64_t id = uint64_t(e.tfinger.fingerID), ms = e.tfinger.timestamp / 1000000;
                         if (e.type == SDL_EVENT_FINGER_DOWN) zones.down(id, fx, fy, ms);
@@ -4511,7 +4547,7 @@ int main(int argc, char** argv) {
                         ntr::MenuState ms = menu_state();
                         menu_done(ms, menu.click(e.button.x * density, e.button.y * density, float(win_pw), float(win_ph),
                                                  ui, ms));
-                    } else if (!menu.open && e.button.button == SDL_BUTTON_LEFT && !map_capture) {  // on the minimap?
+                    } else if (!menu.open && e.button.button == SDL_BUTTON_LEFT && !map_capture && !map_fingers.active()) {  // on the minimap?
                         map_capture = map_mouse.down(e.button.x * density, e.button.y * density, map_hit,
                                                      settings.map_place, float(win_pw), float(win_ph), map_aspect);
                     }
@@ -5064,6 +5100,7 @@ int main(int argc, char** argv) {
             map_aspect = (256.0f + 2.0f * float(extra > 0 && (layer == 2 || layer == hidden) ? extra : 0)) / 192.0f;
             const float W = float(win_pw), H = float(win_ph);
             if (!map_on && map_capture) map_mouse.cancel(settings.map_place), map_capture = false;
+            if (!map_on || menu.open || zones_on) map_fingers.cancel(settings.map_place);
             if (!map_on) map_edit_end(true);
             float px = 0, py = 0;
             const bool left = (SDL_GetMouseState(&px, &py) & SDL_BUTTON_LMASK) != 0;
@@ -5105,7 +5142,7 @@ int main(int argc, char** argv) {
             map_hit.y += float(ntr::pad::map_dy.load());  // (drawn higher: a text box under it)
             if (!map_on || ntr::pad::map_hidden.load()) map_hit = ntr::Rect{};  // (a cutscene: not drawn, not there)
             const bool over = !menu.open && SDL_GetMouseFocus() == window && map_hit.contains(px, py);
-            ntr::pad::map_hot = map_edit ? 2 : (map_capture || over) ? 1 : 0;
+            ntr::pad::map_hot = map_edit ? 2 : (map_capture || map_fingers.active() || over) ? 1 : 0;
         }
 #endif
         // The stylus: the mouse's left button or the finger, where the touch screen is shown. (Not a press that began

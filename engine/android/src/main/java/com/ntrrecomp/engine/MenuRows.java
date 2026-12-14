@@ -161,8 +161,8 @@ final class MenuRows {
                 "How the action prompt looks: the game's own speech bubble, a smooth one, a dark one, or outlined "
                         + "words alone.", false, BOTH_GAMES, "");
         add("display.minimap", DISPLAY, "MINIMAP", "Minimap", TOGGLE,
-                "The screen not shown, small in a corner; tap it to swap the screens. Move it with Move and resize "
-                        + "controls (Controls, Touch controls).");
+                "The screen not shown, small in a corner: drag it to move it, pinch it to size it, tap it to swap the "
+                        + "screens.");
         add("display.fps", DISPLAY, "COUNTER", "FPS counter", TOGGLE,
                 "The game's frames a second. Drag it anywhere on the screen.");
 
@@ -340,7 +340,7 @@ final class MenuRows {
     static final String[][] PC_ONLY = {
             {"game.continue", "the phone continues from its start screen (Continue there)"},
             {"display.fullscreen", "a phone game is always full screen"},
-            {"display.minimap_edit", "the phone moves the minimap with Move and resize controls (Touch controls)"},
+            {"display.minimap_edit", "the phone moves the minimap with a finger, or with Move and resize controls (Touch controls)"},
             {"controls.key_layout", "keyboard keys: the PC launcher sets them for the phone"},
             {"controls.key_page", "keyboard keys: the PC launcher sets them for the phone"},
             {"bind.key.", "keyboard keys: the PC launcher sets them for the phone"},
