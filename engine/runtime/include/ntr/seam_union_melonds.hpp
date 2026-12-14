@@ -142,6 +142,16 @@ inline void ffcc_union_before(GPU3D& g, FfccUnion*& u, int screen) {
     for (int i = 0; i < u->top.n; i++) u->t[i] = ffcc_union_poly(u->top.poly[i], u->top.key[i], u->top.clipped[i]);
     ffcc_union_good = ffcc_union_merge_counted(u->b, n, u->t, u->top.n, u->m, u->top_only, &ffcc_union_matched,
                                                &ffcc_union_inliers);
+    ffcc_union_model = ffcc_union_good ? 1 : 0;
+    if (!ffcc_union_good) {  // (the seam's shift alone: ffcc_union_shift_fit)
+        int sm = 0, si = 0;
+        double shift[4][4];
+        if (ffcc_union_shift_fit(u->b, n, u->t, u->top.n, shift, &sm, &si)) {
+            memcpy(u->m, shift, sizeof shift);
+            ffcc_union_good = 1, ffcc_union_model = 2, ffcc_union_matched = sm, ffcc_union_inliers = si;
+        }
+    }
+    ffcc_union_added = 0;
     const double(*use)[4] = ffcc_union_pick(ffcc_union_good, ffcc_union_keep, &ffcc_union_have_good, u->m, u->good_m);
     ffcc_union_bad = use ? 0 : ffcc_union_bad + 1;
     if (!use) return;
@@ -158,6 +168,7 @@ inline void ffcc_union_before(GPU3D& g, FfccUnion*& u, int screen) {
         }
         if (ffcc_union_finish(g, q)) nm++;
     }
+    ffcc_union_added = nm;
     if (nm == 0) return;
     for (int i = 0; i < n; i++) u->list[i] = g.RenderPolygonRAM[i];
     for (int i = 0; i < nm; i++) u->list[n + i] = &u->mapped[i];

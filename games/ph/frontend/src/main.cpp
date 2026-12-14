@@ -1851,14 +1851,18 @@ private:
             // (the log: why a boss fight is or is not one picture, each time that changes; logcat on the phone)
             const int why = (boss ? 1 : 0) | (play ? 2 : 0) | (dual_3d_ ? 4 : 0) | (frame.gl_texture ? 8 : 0) |
                             (union_off_ ? 16 : 0) | (boss_cam ? 32 : 0) | (view.one_camera ? 64 : 0);
-            if (boss && why != one_cam_why_) {
+            // (and every 2 seconds while the union is on: the fit, the map it took, the polygons it added)
+            const bool tick = boss_cam && ffcc_seam_union && frames_ - one_cam_logged_ >= 120;
+            if (boss && (why != one_cam_why_ || tick)) {
+                one_cam_logged_ = frames_;
                 std::fprintf(stderr,
                              "one camera: %s course %s play %d dual_3d %d gpu %d setting %d layout %d union_off %d "
-                             "(fit good %d bad %d matched %d inliers %d kept %d) frame %llu\n",
+                             "(fit good %d model %d bad %d matched %d inliers %d added %d kept %d) frame %llu\n",
                              boss_cam ? "on" : "off", course ? course : "-", play, int(dual_3d_),
                              int(frame.gl_texture != 0), int(view.one_camera), int(view.layout), int(union_off_),
-                             ffcc_union_good, ffcc_union_bad, ffcc_union_matched, ffcc_union_inliers,
-                             ffcc_union_have_good, (unsigned long long)frames_);
+                             ffcc_union_good, ffcc_union_model, ffcc_union_bad, ffcc_union_matched,
+                             ffcc_union_inliers, ffcc_union_added, ffcc_union_have_good,
+                             (unsigned long long)frames_);
             }
             one_cam_why_ = boss ? why : 0;
         }
@@ -2526,6 +2530,7 @@ private:
     bool union_off_ = false;          // its halves were not one camera: the two halves for now (ntr::UnionLatch)
     ntr::UnionLatch union_latch_;
     int one_cam_why_ = 0;             // (the one camera's log: what it was last decided from)
+    uint64_t one_cam_logged_ = 0;     // (... and when it last said so)
     // The shop monitor (single_draw.hpp): what the shop shows, its message box cut out of the top screen.
     ntr::ShopState shop_state_;
     ntr::Recently shop_seen_, shop_box_seen_;

@@ -117,7 +117,7 @@ constexpr float kSingleMapHeight = 0.34f;  // of the picture's height (his "Norm
 // up) is then missing from the picture: in Phantom Hourglass his union adds it (ntr/seam_union.h); Spirit Tracks, which
 // stages a model once per screen, has the touch screen's list alone, as on his.
 struct SeamView {
-    float s = 2.0f, cy = 1.0f;
+    float s = 2.4f, cy = 1.0f;  // (2.4: both screens whole and some of the scene round them; 2 was too close on a phone)
     int k = 1;
     int32_t fixed_s() const { return int32_t(s * 4096.0f + 0.5f); }
     int32_t fixed_cy() const { return int32_t(cy * 4096.0f + 0.5f); }
@@ -241,8 +241,10 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
             if (w * sc < win_w) sc = win_w / w;
             s.picture = {(win_w - w * sc) / 2, (win_h - 192.0f * sc) / 2, w * sc, 192.0f * sc};
             if (sc <= 0) break;
-            const float hs = win_h / 192.0f;
-            s.hud = {(win_w - w * hs) / 2, 0, w * hs, win_h};
+            // (the HUD inside the window: a picture wider than the window, 21:9 on a 20:9 phone, loses a little at its
+            // sides, but the hearts, the item, Menu and Items stay whole, at the window's top and bottom corners)
+            const float hs = std::min(win_h, win_w * 192.0f / w) / 192.0f;
+            s.hud = {(win_w - w * hs) / 2, (win_h - 192.0f * hs) / 2, w * hs, 192.0f * hs};
             const SeamView& sv = seam_view();
             s.views.top = seam_screen_rect(s.picture, w, sv, 0);
             s.views.bottom = seam_screen_rect(s.picture, w, sv, 1);

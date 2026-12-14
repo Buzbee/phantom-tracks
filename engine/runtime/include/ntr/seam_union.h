@@ -22,6 +22,7 @@
 
 #include <math.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef __cplusplus
@@ -33,8 +34,9 @@ extern int ffcc_seam_union;
 // The last fit: -1 none yet, 1 the halves are one camera, 0 they are not. ffcc_union_bad: fits in a row that were not
 // (the frontend leaves the one camera after a few; it sets it back to 0).
 extern int ffcc_union_good, ffcc_union_bad;
-// The last fit's polygons both lists had, and of them those where the fit put them (the frontend's log).
-extern int ffcc_union_matched, ffcc_union_inliers;
+// The last fit's polygons both lists had, and of them those where the fit put them; which map it found (1 the 4x4, 2 the
+// seam's shift, 0 none); the polygons added (the frontend's log).
+extern int ffcc_union_matched, ffcc_union_inliers, ffcc_union_model, ffcc_union_added;
 // ffcc_union_keep (the frontend: a boss fight in play, where both lists are one camera): a fit that is not good (too few
 // polygons both lists have, the boss moving) keeps the last good one's map, which stays the same while the camera moves
 // (both lists are the one camera's, each moved by a fixed amount), and does not count as bad. ffcc_union_have_good: a
@@ -177,6 +179,76 @@ static inline int ffcc_union_merge_counted(const FfccUPoly* B, int nb, const Ffc
     if (matched_out) *matched_out = matched;
     if (inliers_out) *inliers_out = inliers;
     return matched >= 8 && inliers * 10 >= matched * 6;
+}
+
+static inline int ffcc_union_cmp_double(const void* a, const void* b) {
+    const double x = *(const double*)a, y = *(const double*)b;
+    return x < y ? -1 : x > y ? 1 : 0;
+}
+
+// The halves as one camera with only the seam between them: the same x, z and w, y moved by b w (the two screens'
+// views are one camera's, each moved its own fixed amount: ntr/seam_camera.h). b is the median, over the vertices of
+// the polygons both lists have (by key; a key the touch list has more than once is not used), of how far y moved; a
+// polygon counts where it lands within 1.5 DS pixels. The 4x4 fit (ffcc_union_merge) has no hold on what is off the
+// plane its polygons lie in (a room's floor and water: a boss above them, only on the top screen, was mapped out of
+// sight); this one has none to lose. Returns 1, and `m` the shift, when at least 8 polygons both lists have, 60% of them
+// in place.
+static inline int ffcc_union_shift_fit(const FfccUPoly* B, int nb, const FfccUPoly* T, int nt, double m[4][4],
+                                       int* matched_out, int* inliers_out) {
+    static uint64_t keys[FFCC_UNION_SLOTS];
+    static int idx[FFCC_UNION_SLOTS];
+    static double d[4096];
+    const unsigned mask = FFCC_UNION_SLOTS - 1;
+    memset(keys, 0, sizeof keys);
+    if (nb > FFCC_UNION_SLOTS / 2) nb = FFCC_UNION_SLOTS / 2;
+    for (int i = 0; i < nb; i++) {
+        unsigned j = (unsigned)B[i].key & mask;
+        while (keys[j] && keys[j] != B[i].key) j = (j + 1) & mask;
+        if (!keys[j]) keys[j] = B[i].key, idx[j] = i;
+        else idx[j] = -1;
+    }
+    int nd = 0;
+    for (int pass = 0; pass < 2; pass++) {
+        int matched = 0, inliers = 0;
+        double b = 0;
+        if (pass == 1) {
+            if (nd == 0) break;
+            qsort(d, (size_t)nd, sizeof d[0], ffcc_union_cmp_double);
+            b = d[nd / 2];
+        }
+        for (int i = 0; i < nt; i++) {
+            if (T[i].clipped) continue;
+            unsigned j = (unsigned)T[i].key & mask;
+            while (keys[j] && keys[j] != T[i].key) j = (j + 1) & mask;
+            if (!keys[j] || idx[j] < 0) continue;
+            const FfccUPoly* p = &B[idx[j]];
+            if (p->clipped || p->nv != T[i].nv) continue;
+            matched++;
+            double e = 0;
+            for (int k = 0; k < T[i].nv; k++) {
+                const int32_t* t = T[i].pos[k];
+                const int32_t* q = p->pos[k];
+                const double wt = t[3] > 0 ? (double)t[3] : 1.0, wq = q[3] > 0 ? (double)q[3] : 1.0;
+                if (pass == 0) {
+                    if (nd < 4096) d[nd++] = (double)q[1] / wq - (double)t[1] / wt;
+                } else {
+                    e = fmax(e, fabs((double)q[0] / wq - (double)t[0] / wt) * 128.0 +
+                                    fabs((double)q[1] / wq - ((double)t[1] / wt + b)) * 96.0);
+                }
+            }
+            if (pass == 1 && e <= 1.5) inliers++;
+        }
+        if (pass == 1) {
+            if (matched_out) *matched_out = matched;
+            if (inliers_out) *inliers_out = inliers;
+            if (!(matched >= 8 && inliers * 10 >= matched * 6)) return 0;
+            for (int r = 0; r < 4; r++)
+                for (int c = 0; c < 4; c++) m[r][c] = r == c ? 1.0 : 0.0;
+            m[3][1] = b;  // (y' = y + b w)
+            return 1;
+        }
+    }
+    return 0;
 }
 static inline int ffcc_union_merge(const FfccUPoly* B, int nb, const FfccUPoly* T, int nt, double m[4][4],
                                    unsigned char* top_only) {

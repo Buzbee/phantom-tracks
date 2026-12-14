@@ -155,14 +155,21 @@ static void test_touch() {
                 }
         }
     }
-    // Both screens whole (s 2, cy 1): the top screen the upper half of the picture, the touch screen the lower.
-    seam_view() = SeamView{};
+    // Both screens just whole (s 2, cy 1): the top screen the upper half of the picture, the touch screen the lower.
+    seam_view() = SeamView{2.0f, 1.0f, 1};
     const SingleViews s = compute_single_views(1920, 1080, SingleScene::OneCamera, kExtra, 2);
     CHECK(near(s.views.top.y, s.picture.y, 0.5f) && near(s.views.top.h, s.picture.h / 2, 0.5f));
     CHECK(near(s.views.bottom.y, s.picture.y + s.picture.h / 2, 0.5f));
     CHECK(near(s.views.bottom.y + s.views.bottom.h, s.picture.y + s.picture.h, 0.5f));
     CHECK(near(s.views.bottom.w, s.picture.w / 2, 0.5f));
     CHECK(near(s.views.bottom.x + s.views.bottom.w / 2, 960, 0.5f));
+    // The framing in use (2.4, 1): both screens whole, the line between them in the middle, some of the scene round
+    // them (each screen 1 / 2.4 of the picture's height).
+    seam_view() = SeamView{};
+    const SingleViews d = compute_single_views(1920, 1080, SingleScene::OneCamera, kExtra, 2);
+    CHECK(near(d.views.bottom.y, d.picture.y + d.picture.h / 2, 0.5f));
+    CHECK(near(d.views.bottom.h, d.picture.h / 2.4f, 0.5f) && near(d.views.top.h, d.picture.h / 2.4f, 0.5f));
+    CHECK(d.views.top.y > d.picture.y && d.views.bottom.y + d.views.bottom.h < d.picture.y + d.picture.h);
     // His seam framing (1.5, 1): the line between the screens in the middle, a quarter of each screen out of view.
     seam_view() = SeamView{1.5f, 1.0f, 0};
     const SingleViews h = compute_single_views(1920, 1080, SingleScene::OneCamera, kExtra, 2);
@@ -189,7 +196,7 @@ static void test_scene_and_text() {
     CHECK(parse_seam_view("1.5,1,1", v) && v.s == 1.5f && v.cy == 1.0f && v.k == 1);
     CHECK(!parse_seam_view("0.5,1,0", v) && v.s == 1.5f);  // (too close: left as it was)
     CHECK(!parse_seam_view("2,1,3", v) && !parse_seam_view("2,1", v) && !parse_seam_view(nullptr, v));
-    CHECK(SeamView{}.fixed_s() == 0x2000 && SeamView{}.fixed_cy() == 0x1000 && SeamView{}.k == 1);
+    CHECK(SeamView{}.fixed_s() == 0x2666 && SeamView{}.fixed_cy() == 0x1000 && SeamView{}.k == 1);
 }
 
 static void test_held_2d() {
@@ -345,6 +352,59 @@ static void test_union() {
 
 // Widescreen: the seam camera's picture fills the wide texture without stretching (ffcc_seam_narrow_x), covers the
 // window (his place_one_camera), and the touch screen's HUD is over the window's height, touched where it has pixels.
+// The seam's shift (ffcc_union_shift_fit): the halves one camera, y moved by b w, a room's polygons all on one plane
+// (its floor: the 4x4 fit has no hold off it), a boss above it on the top list only.
+static void test_union_shift() {
+    const double b = -0.9;
+    const double truth[4][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, b, 0, 1}};
+    UnionLists L;
+    for (int i = 0; i < 150; i++) {  // (the floor: y = 0.3 w at each vertex, a plane through the camera's view)
+        std::array<int32_t, 4> v[3], m[3];
+        L.triangle(v);
+        for (int k = 0; k < 3; k++) {
+            v[k][1] = int32_t(0.3 * v[k][3]);
+            ffcc_union_map(truth, v[k].data(), m[k].data());
+        }
+        L.top.push_back(L.poly(2000 + i * 2, v, 3));
+        L.touch.push_back(L.poly(2000 + i * 2, m, 3));
+    }
+    for (int i = 0; i < 10; i++) {  // (repeated tiles: a key the top list has, the touch list another instance of)
+        std::array<int32_t, 4> v[3], u[3];
+        L.triangle(v);
+        L.triangle(u);
+        L.top.push_back(L.poly(9000 + i * 2, v, 3));
+        L.touch.push_back(L.poly(9000 + i * 2, u, 3));
+    }
+    std::array<int32_t, 4> boss[3];
+    L.triangle(boss);
+    L.top.push_back(L.poly(77777, boss, 3));
+    double m[4][4];
+    int matched = 0, inliers = 0;
+    CHECK(ffcc_union_shift_fit(L.touch.data(), int(L.touch.size()), L.top.data(), int(L.top.size()), m, &matched,
+                               &inliers) == 1);
+    CHECK(matched == 160 && inliers >= 150);
+    CHECK(map_near(m, truth, 1e-3));
+    int32_t a[4], e[4];
+    ffcc_union_map(m, boss[0].data(), a);
+    ffcc_union_map(truth, boss[0].data(), e);
+    CHECK(std::abs(a[0] - e[0]) <= 2 && std::abs(a[1] - e[1]) <= 2 && a[3] == e[3]);
+    // Two cameras (a cutscene: unrelated places): no shift fits.
+    UnionLists K;
+    for (int i = 0; i < 100; i++) {
+        std::array<int32_t, 4> v[3], u[3];
+        K.triangle(v);
+        K.triangle(u);
+        K.top.push_back(K.poly(100 + i * 2, v, 3));
+        K.touch.push_back(K.poly(100 + i * 2, u, 3));
+    }
+    CHECK(ffcc_union_shift_fit(K.touch.data(), int(K.touch.size()), K.top.data(), int(K.top.size()), m, &matched,
+                               &inliers) == 0);
+    CHECK(matched == 100 && inliers < 60);
+    // Too few polygons both lists have: none.
+    UnionLists F;
+    CHECK(ffcc_union_shift_fit(F.touch.data(), 0, F.top.data(), 0, m, &matched, &inliers) == 0);
+}
+
 static void test_wide() {
     // A point at clip x (4:3, 256 pixels over -1..1) lands on the same DS pixel in the wide viewport after the narrowing.
     for (const int extra : {0, 43, 90}) {
@@ -374,8 +434,13 @@ static void test_wide() {
         CHECK(s.picture.x + s.picture.w >= win.first - 0.5f && s.picture.y + s.picture.h >= win.second - 0.5f);
         CHECK(near(s.picture.x + s.picture.w / 2, win.first / 2, 0.5f) && near(s.picture.y + s.picture.h / 2, win.second / 2, 0.5f));
         CHECK(near(s.picture.w / s.picture.h, width / 192.0f, 0.01f));
-        CHECK(near(s.hud.y, 0, 0.01f) && near(s.hud.h, win.second, 0.01f));
-        CHECK(near(s.hud.w, width * win.second / 192.0f, 0.5f) && near(s.hud.x + s.hud.w / 2, win.first / 2, 0.5f));
+        // (the HUD inside the window, its corners at the window's: as tall as the window, or as wide when the picture
+        // is wider than the window - 2712 x 1220 with 436 DS pixels)
+        CHECK(s.hud.x >= -0.5f && s.hud.y >= -0.5f && s.hud.x + s.hud.w <= win.first + 0.5f &&
+              s.hud.y + s.hud.h <= win.second + 0.5f);
+        CHECK(near(s.hud.h, win.second, 0.01f) || near(s.hud.w, win.first, 0.5f));
+        CHECK(near(s.hud.w / s.hud.h, width / 192.0f, 0.01f));
+        CHECK(near(s.hud.x + s.hud.w / 2, win.first / 2, 0.5f) && near(s.hud.y + s.hud.h / 2, win.second / 2, 0.5f));
     }
     // The HUD: a heart at the top left (DS 4..20, 2..12, moved out 90 to the wide edge) and Items at the bottom right.
     OneCameraHud hud;
@@ -476,6 +541,7 @@ int main() {
     test_scene_and_text();
     test_held_2d();
     test_union();
+    test_union_shift();
     test_wide();
     test_boss_fights();
     if (failures) {
