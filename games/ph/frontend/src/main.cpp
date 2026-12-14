@@ -737,6 +737,7 @@ struct Shared {
     ntr::HintKeys hint_keys;
     ntr::HintHits hint_hits;
     ntr::MovedPieces single_moved;  // (the menu board's corner buttons: where a press on them goes)
+    ntr::OneCameraHud single_hud;   // (the one-camera scene's HUD, drawn full size: a press on it goes to its piece)
     std::atomic<bool> single_peek{false};
     std::atomic<bool> story_view{false};  // the game thread laid out the story view (layout.hpp): touches map to it
     std::mutex hud_mutex;  // the HUD clusters moved to the edges in the frame shown (ntr::to_ds)
@@ -2010,10 +2011,11 @@ private:
             hint_keys = s_.hint_keys;
         }
         ntr::MovedPieces board_moved;  // (the menu board's corner buttons)
+        ntr::OneCameraHud cam_hud;     // (the one-camera scene's HUD)
         if (single && single_.custom)  // (the menu board, the file select: drawn from layer renders)
             boards_.draw(*gl_, frame, single_, view.smooth, board_moved);
         if (seam) {  // (two-screen 3D as one picture; its first frame, before the 3D's layer render: the view's screen)
-            if (!one_cam_.draw(*gl_, frame, single_, view.smooth))
+            if (!one_cam_.draw(*gl_, frame, single_, view.smooth, &cam_hud))
                 gl_->screen(frame, ntr::seam_view().k, single_.picture, view.smooth, extra > 0,
                             layer_held(ntr::seam_view().k));
         } else {
@@ -2112,6 +2114,7 @@ private:
             std::lock_guard<std::mutex> lock(s_.hint_mutex);
             s_.hint_hits = hint_hits;
             s_.single_moved = board_moved;
+            s_.single_hud = cam_hud;
         }
         if (single && message_.shown && single_.scene == ntr::SingleScene::Field)  // (the other screen's message box)
             ntr::draw_message_box(*gl_, frame, message_.job, message_.cut, message_.place(single_.picture), view.smooth,
@@ -5270,7 +5273,8 @@ int main(int argc, char** argv) {
         int moved_x = 0, moved_y = 0;
         if (settings.layout == Layout::Single && !menu_open && !on_touch && down) {
             std::lock_guard<std::mutex> lock(shared.hint_mutex);
-            moved_touch = shared.single_moved.to_ds(mx, my, moved_x, moved_y);
+            moved_touch = shared.single_moved.to_ds(mx, my, moved_x, moved_y) ||
+                          shared.single_hud.to_ds(mx, my, moved_x, moved_y);  // (the one-camera scene's HUD)
         }
         if (moved_touch) down = false;
         if (!on_touch && down && views.bottom_shown && views.bottom.contains(mx, my) && views.bottom.w > 0)

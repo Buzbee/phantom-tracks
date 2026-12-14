@@ -343,6 +343,64 @@ static void test_union() {
     CHECK(ffcc_seam_half(1, 0, 0) == 1 && ffcc_seam_half(0, 0, 1) == 0);
 }
 
+// Widescreen: the seam camera's picture fills the wide texture without stretching (ffcc_seam_narrow_x), covers the
+// window (his place_one_camera), and the touch screen's HUD is over the window's height, touched where it has pixels.
+static void test_wide() {
+    // A point at clip x (4:3, 256 pixels over -1..1) lands on the same DS pixel in the wide viewport after the narrowing.
+    for (const int extra : {0, 43, 90}) {
+        const float W = 256.0f + 2 * extra;
+        int32_t m[16];
+        identity(m);
+        ffcc_seam_clip(m, 0x2000, 0x1000, 1);
+        int32_t n[16];
+        std::memcpy(n, m, sizeof m);
+        ffcc_seam_narrow_x(n, extra);
+        for (const float x : {-0.9f, -0.25f, 0.0f, 0.6f}) {
+            const int64_t in[4] = {int64_t(std::lround(x * 4096)), 0, 0, 0x1000};
+            int64_t a[4], b[4];
+            transform(m, in, a);  // (the 4:3 viewport: 256 pixels)
+            transform(n, in, b);  // (the wide one: W pixels, the DS's 256 in the middle)
+            const float pa = (float(a[0]) / 4096 + 1) * 128 + extra, pb = (float(b[0]) / 4096 + 1) * W / 2;
+            CHECK(near(pa, pb, 0.2f));
+        }
+        CHECK(n[4] == m[4] && n[5] == m[5]);  // (y untouched)
+    }
+    // Covering: the window's height at least, its width at least, centred; the HUD over the height.
+    constexpr int kExtra = 90;
+    const float width = 256.0f + 2 * kExtra;
+    for (const auto& win : {std::pair<float, float>{2712, 1220}, {1920, 1080}, {1024, 768}}) {
+        const SingleViews s = compute_single_views(win.first, win.second, SingleScene::OneCamera, kExtra, 2);
+        CHECK(s.picture.x <= 0.5f && s.picture.y <= 0.5f);
+        CHECK(s.picture.x + s.picture.w >= win.first - 0.5f && s.picture.y + s.picture.h >= win.second - 0.5f);
+        CHECK(near(s.picture.x + s.picture.w / 2, win.first / 2, 0.5f) && near(s.picture.y + s.picture.h / 2, win.second / 2, 0.5f));
+        CHECK(near(s.picture.w / s.picture.h, width / 192.0f, 0.01f));
+        CHECK(near(s.hud.y, 0, 0.01f) && near(s.hud.h, win.second, 0.01f));
+        CHECK(near(s.hud.w, width * win.second / 192.0f, 0.5f) && near(s.hud.x + s.hud.w / 2, win.first / 2, 0.5f));
+    }
+    // The HUD: a heart at the top left (DS 4..20, 2..12, moved out 90 to the wide edge) and Items at the bottom right.
+    OneCameraHud hud;
+    hud.width = int(width);
+    hud.where = {0, 0, width * 4, 192 * 4};
+    hud.opaque.assign(size_t(hud.width) * 192u, 0);
+    auto paint = [&](int x0, int y0, int x1, int y1) {
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++) hud.opaque[size_t(y) * size_t(hud.width) + size_t(x)] = 1;
+    };
+    paint(4, 2, 20, 12);                           // (the heart, at wide x 4..20: DS x 4..20 moved by -90)
+    paint(hud.width - 40, 170, hud.width - 2, 190);  // (Items, at the right edge)
+    hud.moves[0] = {4, 2, 20, 12, -kExtra};
+    hud.moves[1] = {216, 170, 254, 190, kExtra};
+    hud.moves_count = 2;
+    int tx = 0, ty = 0;
+    CHECK(hud.to_ds(10 * 4 + 2, 6 * 4 + 2, tx, ty) && std::abs(tx - 10) <= 1 && std::abs(ty - 6) <= 1);
+    CHECK(hud.to_ds((hud.width - 20) * 4 + 2, 180 * 4 + 2, tx, ty) && std::abs(tx - 236) <= 1 && std::abs(ty - 180) <= 1);
+    CHECK(hud.to_ds(21 * 4 + 1, 6 * 4, tx, ty));        // (a finger a pixel off still has it)
+    CHECK(!hud.to_ds(128 * 4, 96 * 4, tx, ty));         // (the scene: not the HUD)
+    CHECK(!hud.to_ds(-5, 10, tx, ty));
+    hud.clear();
+    CHECK(!hud.to_ds(10 * 4, 6 * 4, tx, ty));
+}
+
 int main() {
     test_clip();
     test_render_choice();
@@ -350,6 +408,7 @@ int main() {
     test_scene_and_text();
     test_held_2d();
     test_union();
+    test_wide();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

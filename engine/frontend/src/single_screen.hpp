@@ -12,8 +12,10 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
+#include <vector>
 
 #include "layout.hpp"
 
@@ -107,8 +109,8 @@ constexpr float kSingleMapHeight = 0.34f;  // of the picture's height (his "Norm
 
 // The seam camera's framing (ntr/seam_camera.h): the view of screen `k` (0 top, 1 touch) widened `s` times and moved
 // `cy` screen heights towards the other screen. LinkFarore's seam camera takes 1.5 and 1 (three quarters of each
-// screen, the line between them in the middle); here 2 and 1, both screens whole, so all of the touch screen (its HUD,
-// its buttons) stays in the picture and can be touched. Drawn from the touch screen's list, as his union's base: the
+// screen, the line between them in the middle); here 2 and 1, both screens whole (the touch screen's HUD is drawn over the
+// window at full size, OneCameraHud). Drawn from the touch screen's list, as his union's base: the
 // game leaves out of each screen's list what that screen does not show, and Link and the floor are on the touch screen
 // (the top screen's list, his seam camera's, had no Link in a boss fight). What only the top screen shows (a boss high
 // up) is then missing from the picture: in Phantom Hourglass his union adds it (ntr/seam_union.h); Spirit Tracks, which
@@ -163,6 +165,7 @@ struct SingleViews {
     float board_scale = 0;          // Board: window pixels per DS pixel
     int board_w = 0, board_h = 0;   // ...and the board's size in DS pixels (at most 768 x 400)
     bool side = false;              // FileSelect: the logo beside the list (a wide window), else above it
+    Rect hud;                       // OneCamera: the touch screen's HUD (`w` x 192 DS pixels) over the window's height
 };
 
 // `wide_extra`: the widescreen's extra DS pixels each side (0: 4:3), `wide_layer` as in Frame (2: both wide).
@@ -227,12 +230,18 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
             break;
         }
         case SingleScene::OneCamera: {
-            // The one picture (the 3D, `w` x 192, both screens wide in two-screen 3D) as large as fits; each screen where
-            // it is in that view. views.bottom takes the touches: a touch on what is seen lands on its DS point.
+            // LinkFarore's place_one_camera: the one picture (the 3D, `w` x 192, the wide texture: the seam camera fills
+            // it, ntr/seam_camera.h ffcc_seam_narrow_x) covering the window, the window's height first, its width if the
+            // picture is narrower; each screen where it is in that view. views.bottom takes the touches on the scene: a
+            // touch on what is seen lands on its DS point. The touch screen's HUD is over the whole height (his
+            // draw_hud: the field's size, its pieces at the wide picture's edges), at `hud` (OneCameraHud).
             const float w = 256.0f + 2.0f * float(wide_extra);
-            const float sc = std::max(0.0f, std::min(win_w / w, win_h / 192.0f));
+            float sc = std::max(0.0f, win_h / 192.0f);
+            if (w * sc < win_w) sc = win_w / w;
             s.picture = {(win_w - w * sc) / 2, (win_h - 192.0f * sc) / 2, w * sc, 192.0f * sc};
             if (sc <= 0) break;
+            const float hs = win_h / 192.0f;
+            s.hud = {(win_w - w * hs) / 2, 0, w * hs, win_h};
             const SeamView& sv = seam_view();
             s.views.top = seam_screen_rect(s.picture, w, sv, 0);
             s.views.bottom = seam_screen_rect(s.picture, w, sv, 1);
@@ -387,6 +396,35 @@ struct MovedPieces {
             return true;
         }
         return false;
+    }
+};
+
+// The one-camera scene's HUD (LinkFarore's draw_hud and single_touch): the touch screen's 2D (engine A's, as wide as the
+// picture, its HUD's pieces at the edges) drawn at the field's size over the window, `where` (SingleViews::hud). A
+// touch on one of its pixels (or a DS pixel or two from one: a finger) is a touch on that piece; anywhere else it is a
+// touch on the scene (views.bottom). `moves`: the HUD's pieces moved out to the edges (Frame::hud_move), so a touch on
+// one is on its DS place.
+struct OneCameraHud {
+    Rect where;
+    int width = 0;                  // DS pixels (256 + 2 * extra); 0: none
+    std::vector<uint8_t> opaque;    // width x 192: 1 where the HUD has a pixel
+    std::array<HudMove, 32> moves{};
+    int moves_count = 0;
+    void clear() { width = 0, moves_count = 0; }
+    bool to_ds(float x, float y, int& tx, int& ty) const {
+        if (width < 256 || where.w <= 0 || where.h <= 0 || !where.contains(x, y) ||
+            opaque.size() < size_t(width) * 192u)
+            return false;
+        const int X = int((x - where.x) / where.w * float(width)), Y = int((y - where.y) / where.h * 192.0f);
+        bool hit = false;
+        for (int dy = -2; dy <= 2 && !hit; dy++)
+            for (int dx = -2; dx <= 2 && !hit; dx++) {
+                const int px = X + dx, py = Y + dy;
+                hit = px >= 0 && py >= 0 && px < width && py < 192 && opaque[size_t(py) * size_t(width) + size_t(px)];
+            }
+        if (!hit) return false;
+        ntr::to_ds(where, (width - 256) / 2, x, y, tx, ty, moves.data(), moves_count);
+        return true;
     }
 };
 

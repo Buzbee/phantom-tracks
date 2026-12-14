@@ -47,6 +47,16 @@ static inline void ffcc_seam_clip(int32_t* m, int32_t s, int32_t cy, int k) {
     }
 }
 
+// Widescreen: the seam camera's picture fills the wide texture (256 + 2 * `extra` pixels; the viewport is made to
+// cover it, melonDS GPU3D.cpp FFCC_WIDE_VIEW). When the game did not widen its projection for the scene (a boss
+// fight's camera may not be the one the widescreen hook widens), x is narrowed so the 256 DS pixels stay 256 and the
+// extra columns show more of the scene at the sides, as LinkFarore's widescreen 3D does (gpu3d.c g_clip_xw): nothing
+// is stretched. (Called after ffcc_seam_clip; the game's culling follows, as for the seam camera's own change.)
+static inline void ffcc_seam_narrow_x(int32_t* m, int extra) {
+    if (extra <= 0) return;
+    for (int r = 0; r < 4; r++) m[r * 4] = (int32_t)(((int64_t)m[r * 4] * 256) / (256 + 2 * extra));
+}
+
 // Which 3D renders are made. The render starting now (VCount 215) is shown in the next frame, on the screen engine A
 // is on then (POWCNT1 bit 15, `swap` 1: the top). The game sets that during VBlank, and with the recompiled ARM9 it may
 // do so before or after the render starts; so each render's guess is checked against the screen engine A showed it on,
