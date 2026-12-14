@@ -1,0 +1,219 @@
+#pragma once
+// Pure launcher UX logic: the PC launcher's scene geometry, the round-2 intro
+// timeline, per-game music choices and the one-shot generation gate. No SDL,
+// so tests/test_launcher_ux_pc.cpp covers the boundaries directly.
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <string>
+#include <vector>
+namespace ntr::launcher_ux {
+
+inline double clamp01(double x) { return std::clamp(x, 0.0, 1.0); }
+inline double seg(double t, double a, double b) { return clamp01((t - a) / (b - a)); }
+inline double smooth(double x) { x = clamp01(x); return x * x * (3 - 2 * x); }
+inline double out_cubic(double x) { x = clamp01(x); return 1 - (1 - x) * (1 - x) * (1 - x); }
+inline double in_out(double x) { x = clamp01(x); return .5 - .5 * std::cos(3.14159265358979 * x); }
+inline double lerp(double a, double b, double x) { return a + (b - a) * x; }
+
+// ---- PC layout geometry (1280x720 design units, scaled whole) ------------
+// A Windows library, not the Switch picker: Dan's 220-unit sidebar stays, the
+// selected game gets a spacious main pane, and the 2000x1440 scene art is
+// shown whole in a panel of its own aspect. Nothing is cover-cropped, so the
+// hourglass top and the train can never be cut off by the window shape.
+inline constexpr double kDesignW = 1280, kDesignH = 720;
+inline constexpr double kRailW = 220, kMainX = 248, kMainR = 1252;
+inline constexpr double kSceneW = 2000, kSceneH = 1440;
+inline constexpr double kHomeSceneW = 660;
+inline constexpr double kHomeSceneH = kHomeSceneW * kSceneH / kSceneW;  // 475.2, exact
+struct RectD { double x, y, w, h; };
+// The largest rect of the image's own aspect inside box, centred: contain,
+// never cover. A scene in its home panel comes back as the whole panel.
+inline RectD contain_rect(double iw, double ih, RectD box) {
+    if (iw <= 0 || ih <= 0) return box;
+    const double sc = std::min(box.w / iw, box.h / ih);
+    const double w = iw * sc, h = ih * sc;
+    return {box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h};
+}
+// The intro plays every time the launcher is opened. The old splash_seen key
+// is deliberately not consulted (a legacy value in shared.ini changes
+// nothing); only "already shown in this process" stops it repeating on every
+// view rebuild, and Replay asks for it again on purpose.
+inline bool intro_on_open(bool shown_this_process, bool replay_requested, bool legacy_splash_seen) {
+    (void)legacy_splash_seen;
+    return replay_requested || !shown_this_process;
+}
+
+// ---- Round-2 intro: A turns, B arrives ------------------------------------
+// 0.00-0.45 mark rises/fades; 0.38-1.08 one real 180 degree turn, slight
+// lift; 1.02-1.28 sand settles + gold bloom + damped overshoot; 0.95-1.45
+// rails/sleepers; 1.18-1.48 title; dwell on the settled composition to
+// 2.32 (longer dwell; was seam at 1.62); 2.32-2.52 gold seam
+// from the mark; 2.48-3.00 midnight halves part over the static, already
+// composed PC home; rails/title fade 2.48-2.72, mark dissolves 2.68-2.98;
+// control 3.00. Reduced motion: settled composition in over 300 ms, hold,
+// crossfade 1.40-1.70, control 1.70. Skip: fresh press only, 150 ms fade.
+inline constexpr double kSplashSeconds = 3.00;
+inline constexpr double kSplashReducedSeconds = 1.70;
+inline constexpr double kSplashFade = 0.15;
+
+struct SplashClock {
+    bool fade_only = false;
+    double t = 0;
+    bool released = false;
+    double skip_at = -1;
+    double duration() const { return fade_only ? kSplashReducedSeconds : kSplashSeconds; }
+    // A held button at launch is not a skip: input counts only after release.
+    bool step(double dt, bool held) {
+        t += dt;
+        if (!held) released = true;
+        else if (released && skip_at < 0) skip_at = t;
+        return t >= end();
+    }
+    double end() const { return skip_at >= 0 ? std::min(duration(), skip_at + kSplashFade) : duration(); }
+    double shown_t() const { return skip_at >= 0 ? skip_at : t; }  // a skip freezes, then fades
+    float alpha() const {  // whole-splash alpha: only the skip fade lowers it
+        return skip_at >= 0 ? float(1 - smooth(seg(t, skip_at, skip_at + kSplashFade))) : 1.0f;
+    }
+};
+
+struct SplashState {
+    double mark_alpha, mark_cy, mark_scale, angle_deg, settle, bloom;
+    double rails_p, rails_alpha, title_alpha, title_rise, seam_p, part_p, midnight_alpha, stars_alpha;
+};
+inline SplashState splash_state(double t, bool fade_only) {
+    if (fade_only) {
+        SplashState s = splash_state(1.60, false);  // the settled composition, no turn at all
+        const double in = smooth(seg(t, 0, .30)), out = smooth(seg(t, 1.40, 1.70));
+        s.seam_p = 0; s.part_p = 0;
+        s.midnight_alpha = in * (1 - out) + (1 - in);  // midnight first, crossfade at the end
+        s.midnight_alpha = 1 - out;
+        s.mark_alpha *= in * (1 - out);
+        s.rails_alpha *= in * (1 - out);
+        s.title_alpha *= in * (1 - out);
+        s.stars_alpha *= in;
+        s.bloom = 0;
+        return s;
+    }
+    SplashState s{};
+    const double turn = in_out(seg(t, .38, 1.08));
+    s.angle_deg = 180 * turn + (t > 1.08 ? 5 * std::sin(seg(t, 1.08, 1.38) * 3.14159265358979) : 0);
+    s.settle = smooth(seg(t, 1.02, 1.28));
+    s.mark_scale = lerp(.78, 1.0, out_cubic(seg(t, 0, .45))) *
+                   (1 + .035 * std::sin(3.14159265358979 * seg(t, .38, 1.08))) *
+                   lerp(1.0, .94, smooth(seg(t, 2.48, 3.00)));
+    s.mark_cy = lerp(330, 286, out_cubic(seg(t, 0, .45))) - 26 * std::sin(3.14159265358979 * seg(t, .38, 1.08));
+    s.mark_alpha = smooth(seg(t, 0, .28)) * (1 - smooth(seg(t, 2.68, 2.98)));
+    s.bloom = t > 1.02 ? .75 * std::sin(3.14159265358979 * seg(t, 1.02, 1.65)) : 0;
+    s.rails_p = seg(t, .95, 1.45);
+    s.rails_alpha = 1 - smooth(seg(t, 2.48, 2.72));
+    s.title_alpha = smooth(seg(t, 1.18, 1.48)) * (1 - smooth(seg(t, 2.48, 2.72)));
+    s.title_rise = 18 * (1 - out_cubic(seg(t, 1.18, 1.48)));
+    s.seam_p = smooth(seg(t, 2.32, 2.52));
+    s.part_p = in_out(seg(t, 2.48, 3.00));
+    s.midnight_alpha = 1;
+    s.stars_alpha = smooth(seg(t, 0, .35));
+    return s;
+}
+
+// ---- Per-game music choice --------------------------------------------------
+// Stored per game (music_ph / music_st): "off", "track <sequence number>"
+// (the number, not a list index, so a longer list later keeps the choice),
+// or "file <name>" for the player's own WAV. Absent/unknown: the title theme.
+struct MusicChoice {
+    int track = 0;        // -1 = off, else an index into the game's track list
+    std::string file;     // the player's own WAV (wins over track when set)
+};
+inline MusicChoice parse_music_choice(const std::string& v, const std::vector<int>& tracks,
+                                      const std::vector<std::string>& files) {
+    MusicChoice c;
+    if (v == "off") { c.track = -1; return c; }
+    if (v.rfind("file ", 0) == 0) {
+        const std::string name = v.substr(5);
+        if (std::find(files.begin(), files.end(), name) != files.end()) c.file = name;
+        return c;
+    }
+    if (v.rfind("track ", 0) == 0) {
+        const int n = std::atoi(v.c_str() + 6);
+        for (size_t i = 0; i < tracks.size(); i++)
+            if (tracks[i] == n) c.track = int(i);
+    }
+    return c;
+}
+inline std::string format_music_choice(const MusicChoice& c, const std::vector<int>& tracks) {
+    if (!c.file.empty()) return "file " + c.file;
+    if (c.track < 0) return "off";
+    if (c.track < int(tracks.size())) return "track " + std::to_string(tracks[size_t(c.track)]);
+    return "track " + std::to_string(tracks.empty() ? 0 : tracks[0]);
+}
+// The options row: Off, Title theme, Track 2 of N .. Track N of N, own WAVs.
+inline int music_row_index(const MusicChoice& c, const std::vector<int>& tracks,
+                           const std::vector<std::string>& files) {
+    if (!c.file.empty()) {
+        for (size_t i = 0; i < files.size(); i++)
+            if (files[i] == c.file) return 1 + int(tracks.size()) + int(i);
+        return 1;
+    }
+    return c.track < 0 ? 0 : 1 + c.track;
+}
+inline MusicChoice music_choice_for_row(int row, const std::vector<int>& tracks,
+                                        const std::vector<std::string>& files) {
+    MusicChoice c;
+    if (row <= 0) { c.track = -1; return c; }
+    if (row <= int(tracks.size())) { c.track = row - 1; return c; }
+    const size_t f = size_t(row - 1 - int(tracks.size()));
+    if (f < files.size()) c.file = files[f];
+    return c;
+}
+inline double volume_gain(int volume) {  // 0..10, shown x10%, heard quadratic
+    const double v = std::clamp(volume, 0, 10);
+    return v * v / 100.0;
+}
+inline std::string music_key(const std::string& game) { return "music_" + game; }
+inline std::string continue_picture_key(const std::string& game) { return "continue_picture_" + game; }
+
+// A detached sound render may only land in the session that asked for it:
+// stopping for a game launch bumps the generation, so a late puzzle jingle
+// can never resurrect under the game or on the way back.
+struct ShotGate {
+    uint64_t generation = 0;
+    uint64_t begin() const { return generation; }
+    void invalidate() { generation++; }
+    bool accept(uint64_t g) const { return g == generation; }
+};
+
+// Picture and state written together; allow a generous window, reject stale.
+inline bool picture_current(int64_t state_mtime, int64_t picture_mtime) {
+    int64_t d = state_mtime - picture_mtime;
+    if (d < 0) d = -d;
+    return d <= 600;
+}
+// Which continue picture, if any: 0 none, 1 resume_bottom.png (a current-
+// scale capture, when a build produces one), 2 resume.png (both screens,
+// the file the PC games actually write at quit). -1 means the file is not
+// there. Only pictures written with this resume state count, and of those
+// the newest wins (a tie keeps the dedicated bottom capture), so a stale
+// bottom file can never shadow a fresh resume.png.
+inline int choose_continue_picture(int64_t state_mtime, int64_t bottom_mtime, int64_t both_mtime) {
+    const bool bottom = bottom_mtime >= 0 && picture_current(state_mtime, bottom_mtime);
+    const bool both = both_mtime >= 0 && picture_current(state_mtime, both_mtime);
+    if (bottom && both) return bottom_mtime >= both_mtime ? 1 : 2;
+    return bottom ? 1 : both ? 2 : 0;
+}
+// A cached continue-picture texture is keyed by path AND the file's stamp,
+// never by path alone: the games rewrite states/resume.png at the same path
+// on every quit, and the launcher window (and its cache) lives across the
+// whole session, so a path-only key showed the pre-game picture forever.
+struct PictureStamp {
+    std::string path;
+    int64_t mtime = 0;   // whatever clock the caller stats with, compared only
+    uint64_t size = 0;
+    bool present = false;
+};
+inline bool picture_cache_current(const PictureStamp& cached, const PictureStamp& now) {
+    return now.present && cached.present && cached.path == now.path && cached.mtime == now.mtime &&
+           cached.size == now.size;
+}
+inline int clamp_sounds(int v) { return std::clamp(v, 0, 2); }
+}  // namespace ntr::launcher_ux
