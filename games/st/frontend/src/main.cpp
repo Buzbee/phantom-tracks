@@ -146,6 +146,7 @@ using ntr::Layout;
 
 extern "C" int ffcc_join_screens;  // (melonDS, third_party/CMakeLists.txt: two-screen 3D shown joined)
 #include "ntr/seam_camera.h"  // (the seam camera: ffcc_seam_k, _s, _cy, read by melonDS)
+#include "ntr/seam_union.h"   // (the union: ffcc_seam_union, ffcc_union_bad)
 
 namespace {
 
@@ -1817,11 +1818,38 @@ private:
         // Two-screen 3D as one picture (the "Two-screen scenes" setting: One camera; LinkFarore's seam camera,
         // ntr/seam_camera.h): in a boss fight (ntr::boss_course_st, the b_ scenes) in play, with a GPU renderer (layer
         // renders), whatever the Screen setting but Both: the Single layout's one-camera scene then fills the window.
-        const bool boss_cam = ntr::one_camera_on(
-            view.one_camera,
-            st::game_mode_playing([this](uint32_t a) { return rt_->peek32(a); }) == 1 &&
-                ntr::boss_course_st(st::warp::course_name(st::warp::current_course())),
-            dual_3d_, frame.gl_texture, view.layout == Layout::Both, two_displays, false);
+        // With the union (ntr/seam_union.h: what only the top screen's list has, added): halves that are not one
+        // camera fall back to the Screen setting's view until a good fit, play beginning again, or a course change.
+        bool boss_cam = false, want_boss_cam = false;
+        {
+            const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
+            const char* course = st::warp::course_name(st::warp::current_course());
+            const bool playing = st::game_mode_playing(peek) == 1;
+            const bool play = playing && st::ui_mode(peek) == 1 && !last_cutscene_;
+            const bool boss = playing && ntr::boss_course_st(course);
+            if (union_latch_.course != (course ? course : "")) ffcc_union_have_good = 0;  // (a new course: a new fit)
+            ffcc_union_keep = boss && play ? 1 : 0;
+            union_off_ = union_latch_.update(course ? course : "", play, ffcc_union_good, ffcc_union_bad);
+            if (union_off_) ffcc_union_have_good = 0;  // (fell back to halves: don't reuse an older phase's map on resume)
+            want_boss_cam = ntr::one_camera_on(view.one_camera, boss, dual_3d_, frame.gl_texture,
+                                               view.layout == Layout::Both, two_displays, false);
+            boss_cam = want_boss_cam && !union_off_;
+            const int why = (boss ? 1 : 0) | (play ? 2 : 0) | (dual_3d_ ? 4 : 0) | (frame.gl_texture ? 8 : 0) |
+                            (union_off_ ? 16 : 0) | (boss_cam ? 32 : 0) | (view.one_camera ? 64 : 0);
+            const bool tick = boss_cam && ffcc_seam_union && frames_ - one_cam_logged_ >= 120;
+            if (boss && (why != one_cam_why_ || tick)) {
+                one_cam_logged_ = frames_;
+                std::fprintf(stderr,
+                             "one camera: %s course %s play %d dual_3d %d gpu %d setting %d layout %d union_off %d "
+                             "(fit good %d model %d bad %d matched %d inliers %d added %d kept %d) frame %llu\n",
+                             boss_cam ? "on" : "off", course ? course : "-", int(play), int(dual_3d_),
+                             int(frame.gl_texture != 0), int(view.one_camera), int(view.layout), int(union_off_),
+                             ffcc_union_good, ffcc_union_model, ffcc_union_bad, ffcc_union_matched,
+                             ffcc_union_inliers, ffcc_union_added, ffcc_union_have_good,
+                             (unsigned long long)frames_);
+            }
+            one_cam_why_ = boss ? why : 0;
+        }
         if (two_displays) {
             const ntr::DualViews d = ntr::compute_views_dual(float(w), float(h), float(second_w), float(second_h),
                                                            ntr::second::layer(), false, extra,
@@ -1915,6 +1943,12 @@ private:
         const bool seam = single && single_.scene == ntr::SingleScene::OneCamera;
         if (seam) ffcc_seam_s = ntr::seam_view().fixed_s(), ffcc_seam_cy = ntr::seam_view().fixed_cy();
         ffcc_seam_k = seam ? ntr::seam_view().k : -1;
+        // (the union: from the touch screen's list only, k 1; PT_UNION=0 leaves it out, a test)
+        static const bool union_test_off = [] { const char* e = std::getenv("PT_UNION"); return e && e[0] == '0'; }();
+        ffcc_seam_union = seam && ntr::seam_view().k == 1 && !union_test_off ? 1 : 0;
+        // (when the latch fell back to the halves, keep fitting in the background so a returning single camera re-arms it)
+        ffcc_union_probe =
+            !ffcc_seam_union && union_off_ && want_boss_cam && ntr::seam_view().k == 1 && !union_test_off ? 1 : 0;
         // The layer renders the scene draws from (single_layers.hpp), asked for the next frame, once a game frame; none
         // outside Single or with the software renderer.
         if (count_game_frame) {
@@ -2535,6 +2569,10 @@ private:
     bool single_hints_ = false;      // the field's key hints are shown (with the HUD, no message)
     ntr::SingleBoards boards_;       // the menu board and the file select (single_draw.hpp)
     ntr::SingleOneCamera one_cam_;   // two-screen 3D as one picture (single_draw.hpp, ntr/seam_camera.h)
+    bool union_off_ = false;         // its halves were not one camera: the two halves for now (ntr::UnionLatch)
+    ntr::UnionLatch union_latch_;
+    int one_cam_why_ = 0;            // (one camera: last logged reason bits)
+    uint64_t one_cam_logged_ = 0;    // (and frame of the last 2s union log)
     int last_wide_layer_ = -1;    // two-screen 3D: the screen engine A was on last frame,
     int dual_run_ = 0;            // frames in a row it changed screens,
     int dual_still_ = 0;          // frames since it last did,

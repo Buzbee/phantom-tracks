@@ -552,6 +552,39 @@ static void test_boss_fights() {
     g2_bad = 0;
     CHECK(!g2.update("boss_water", true, 1, g2_bad));
     CHECK(g2_bad == 0);
+    // Spirit Tracks boss scenes (b_*): same Option A fallback, mid-fight re-arm, and course-change reset.
+    UnionLatch st_l;
+    int st_bad = 0;
+    CHECK(!st_l.update("b_forest", true, 1, st_bad));
+    for (int i = 0; i < 4; i++) {
+        const double(*u)[4] = ffcc_union_pick(0, 1, 180, 0, &have, fit, last);
+        CHECK(u == nullptr);
+        st_bad = u ? 0 : st_bad + 1;
+        CHECK(st_l.update("b_forest", true, 0, st_bad) == (i == 3));
+    }
+    CHECK(!st_l.update("b_forest", true, 1, st_bad));  // re-arms on good fit
+    CHECK(st_bad == 0);
+    CHECK(!st_l.update("b_last2", true, 1, st_bad));
+    for (int i = 0; i < 4; i++) st_bad++, st_l.update("b_last2", true, 0, st_bad);
+    CHECK(st_l.update("b_last2", true, 0, st_bad));
+    CHECK(!st_l.update("b_snow", true, 0, st_bad));    // new b_* scene resets latch
+    CHECK(st_bad == 0);
+    // SeamView (s = 2.4, cy = 1, k = 1) + OneCameraHud framing on 16:9 (1920x1080, extra 43) and 20:9 (2712x1220, extra 90).
+    const SeamView saved_sv = seam_view();
+    seam_view() = SeamView{};
+    {
+        const SingleViews f16 = compute_single_views(1920, 1080, SingleScene::OneCamera, 43, 2);
+        CHECK(near(f16.picture.h, 1080.0f, 0.5f) && near(f16.picture.w, 342.0f * (1080.0f / 192.0f), 0.5f));
+        CHECK(near(f16.picture.y + f16.picture.h / 2, 540.0f, 0.5f));
+        CHECK(near(f16.views.top.h, f16.picture.h / 2.4f, 0.5f));
+        CHECK(near(f16.views.bottom.y, 540.0f, 0.5f) && near(f16.views.bottom.h, f16.picture.h / 2.4f, 0.5f));
+        CHECK(near(f16.hud.w, 1920.0f, 0.5f) && f16.hud.x >= -0.5f && f16.hud.y >= 0.0f);
+        const SingleViews f20 = compute_single_views(2712, 1220, SingleScene::OneCamera, 90, 2);
+        CHECK(near(f20.picture.h, 1220.0f, 0.5f) && near(f20.picture.x + f20.picture.w / 2, 1356.0f, 0.5f));
+        CHECK(near(f20.views.bottom.y, 610.0f, 0.5f) && near(f20.views.bottom.h, 1220.0f / 2.4f, 0.5f));
+        CHECK(near(f20.hud.w, 2712.0f, 0.5f) && f20.hud.x >= -0.5f && f20.hud.y >= 0.0f);
+    }
+    seam_view() = saved_sv;
     have = 0;  // (a new course)
     CHECK(ffcc_union_pick(0, 1, 4, 0, &have, fit, last) == nullptr);
 }
