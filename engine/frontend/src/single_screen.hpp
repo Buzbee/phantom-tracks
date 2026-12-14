@@ -15,6 +15,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <string>
 #include <vector>
 
 #include "layout.hpp"
@@ -396,6 +397,47 @@ struct MovedPieces {
             return true;
         }
         return false;
+    }
+};
+
+// The "Two-screen scenes: One camera" setting is for boss fights: a fight the DS draws over both screens is one picture
+// from one camera, whatever the Screen setting (Touch, Top or Single; Both keeps the DS's two screens, and so do two
+// displays). Other two-screen scenes (cutscenes, the title) keep the Screen setting's view.
+//
+// A boss fight's course. Phantom Hourglass (ph_warp.cpp's course names, zeldaret-ph): the boss_ courses, not Crayk's
+// lair (boss_pluck: the top screen is Crayk's own eyes, another camera; LinkFarore's single.c leaves it out too).
+// Spirit Tracks (st_scenes.cpp, zeldaret-st Course.hpp SceneIndex_): the b_ scenes.
+inline bool boss_course_ph(const char* course) {
+    if (!course) return false;
+    const std::string c = course;
+    return c.rfind("boss_", 0) == 0 && c != "boss_pluck";
+}
+inline bool boss_course_st(const char* course) {
+    return course && course[0] == 'b' && course[1] == '_' && course[2] != 0;
+}
+
+// Whether the one camera takes the window this frame. `boss_fight`: the game's test (in play, a boss course), `dual_3d`:
+// 3D on both screens, `gpu`: a GPU renderer (layer renders), `both`: the Screen setting is Both, `two_displays`: a
+// second display shows one screen, `halves`: the union said the halves are two cameras (UnionLatch).
+inline bool one_camera_on(bool setting, bool boss_fight, bool dual_3d, bool gpu, bool both, bool two_displays,
+                          bool halves) {
+    return setting && boss_fight && dual_3d && gpu && !both && !two_displays && !halves;
+}
+
+// Phantom Hourglass's union (ntr/seam_union.h): when its fit says a few times in a row that the halves are not one
+// camera (`bad`, ffcc_union_bad), the two halves are shown - until the course changes, or play begins again: a boss's
+// opening cutscene shows him from another camera on the top screen, and once the fight is in play the halves are one
+// camera again. (LinkFarore's single.c: until the scene changes or the two-screen 3D ends.) `update` returns true while
+// the halves are shown; it sets `bad` back to 0 when it starts over.
+struct UnionLatch {
+    std::string course;
+    bool off = false, was_play = false;
+    bool update(const std::string& here, bool play, int& bad) {
+        if (here != course) course = here, off = false, bad = 0;
+        if (play && !was_play) off = false, bad = 0;
+        was_play = play;
+        if (bad > 3) off = true;
+        return off;
     }
 };
 

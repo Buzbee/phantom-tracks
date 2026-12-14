@@ -739,6 +739,7 @@ struct Shared {
     ntr::MovedPieces single_moved;  // (the menu board's corner buttons: where a press on them goes)
     ntr::OneCameraHud single_hud;   // (the one-camera scene's HUD, drawn full size: a press on it goes to its piece)
     std::atomic<bool> single_peek{false};
+    std::atomic<bool> single_now{false};  // the frame was laid out as Single (the layout, or a boss fight's one camera)
     std::atomic<bool> story_view{false};  // the game thread laid out the story view (layout.hpp): touches map to it
     std::mutex hud_mutex;  // the HUD clusters moved to the edges in the frame shown (ntr::to_ds)
     std::array<ntr::HudMove, 32> hud{};
@@ -1828,6 +1829,23 @@ private:
         bool story = false;  // the story view (story_now)
         int second_w = 0, second_h = 0;
         const bool two_displays = ntr::second::begin(second_w, second_h);
+        // Two-screen 3D as one picture (the "Two-screen scenes" setting: One camera; LinkFarore's seam camera,
+        // ntr/seam_camera.h): in a boss fight (ntr::boss_course_ph: not Crayk's lair) in play (gGame.mModeId 2, DTCM
+        // 0x027E0618, both releases), with a GPU renderer (layer renders), whatever the Screen setting but Both: the
+        // Single layout's one-camera scene then fills the window. With the union (ntr/seam_union.h: what only the top
+        // screen's list has, a boss high up, added): halves that are not one camera (the fit says so a few times in a
+        // row: a boss's opening cutscene) are the Screen setting's view until play begins again or the course changes.
+        bool boss_cam = false;
+        {
+            const char* course = ph::warp::course_name(ph::warp::current_course());
+            // (in play: the touch-screen UI, data_027e077c, DTCM 0x027E077C, both releases, is the field's, 1, and no
+            // cutscene plays: in_cutscene)
+            const bool play = rt_->peek32(0x027E0618u) == 2 && rt_->peek32(0x027E077Cu) == 1 && !in_cutscene();
+            union_off_ = union_latch_.update(course ? course : "", play, ffcc_union_bad);
+            boss_cam = ntr::one_camera_on(view.one_camera, rt_->peek32(0x027E0618u) == 2 && ntr::boss_course_ph(course),
+                                          dual_3d_, frame.gl_texture, view.layout == Layout::Both, two_displays,
+                                          union_off_);
+        }
         if (two_displays) {
             const ntr::DualViews d = ntr::compute_views_dual(float(w), float(h), float(second_w), float(second_h),
                                                            ntr::second::layer(), false, extra,
@@ -1840,7 +1858,7 @@ private:
             gl_->draw_hd_text(sl, d.second, layer_wide(sl) ? extra : 0, hud_here ? frame_hud.data() : nullptr,
                               hud_here ? frame_hud_count : 0);
             ntr::second::end();
-        } else if (view.layout == Layout::Single) {
+        } else if (view.layout == Layout::Single || boss_cam) {
             // The Single screen layout (single_screen.hpp; LinkFarore's single-screen design): the scene from the
             // frame and the game's mode (gGame.mModeId 2: Adventure; DTCM 0x027E0618, the same in USA and Europe).
             layer_want_.clear();
@@ -1934,23 +1952,10 @@ private:
             } else if (count_game_frame) {
                 title_logo_.reset();
             }
-            // Two-screen 3D as one picture (the "Two-screen scenes" setting: One camera; LinkFarore's seam camera,
-            // ntr/seam_camera.h): in play, with a GPU renderer (layer renders), not in Crayk's lair (course boss_pluck,
-            // ph_warp.cpp: the top screen is Crayk's own eyes, another camera; his single.c leaves it out too). The shop's
-            // counter is the Shop scene, before this one. With the union (ntr/seam_union.h: what only the top screen's
-            // list has, a boss high up, added): halves that are not one camera (the fit says so a few times in a row)
-            // are the two halves until the course changes, as his single.c does.
-            {
-                const char* course = ph::warp::course_name(ph::warp::current_course());
-                const std::string here = course ? course : "";
-                if (here != union_course_) union_course_ = here, union_off_ = false, ffcc_union_bad = 0;
-                if (ffcc_union_bad > 3) union_off_ = true;
-                const bool one_cam = view.one_camera && dual_3d_ && frame.gl_texture && mode == 2 &&
-                                     !(course && std::strcmp(course, "boss_pluck") == 0) && !union_off_;
-                one_cam_.want(layer_want_, one_cam);
-                one_cam_.judge(frame, before_wide_layer, count_game_frame);
-                sf.one_camera = one_cam;
-            }
+            // Two-screen 3D as one picture: boss_cam (above).
+            one_cam_.want(layer_want_, boss_cam);
+            one_cam_.judge(frame, before_wide_layer, count_game_frame);
+            sf.one_camera = boss_cam;
             sf.peek = s_.single_peek.load();
             if (ntr::single_scene_of(sf) != ntr::SingleScene::Field) s_.single_peek = false;  // (the peek is the field's)
             const ntr::SingleScene scene = ntr::single_scene(sf);
@@ -1989,7 +1994,8 @@ private:
                       : ntr::compute_views(float(w), float(h), shown, false, extra, dual_3d_ ? 2 : frame.wide_layer);
         }
         s_.story_view = story;
-        const bool single = view.layout == Layout::Single && !two_displays;
+        const bool single = (view.layout == Layout::Single || boss_cam) && !two_displays;
+        s_.single_now = single;
         // The seam camera's view for the geometry engine (melonDS; from the next 3D on): only in the one-camera scene.
         const bool seam = single && single_.scene == ntr::SingleScene::OneCamera;
         if (seam) ffcc_seam_s = ntr::seam_view().fixed_s(), ffcc_seam_cy = ntr::seam_view().fixed_cy();
@@ -2501,8 +2507,8 @@ private:
     bool single_hints_ = false;      // the field's key hints are shown (with the HUD, no message)
     ntr::SingleBoards boards_;       // the menu board and the file select (single_draw.hpp)
     ntr::SingleOneCamera one_cam_;   // two-screen 3D as one picture (single_draw.hpp, ntr/seam_camera.h)
-    std::string union_course_;        // the course the union's fallback is for (ntr/seam_union.h)
-    bool union_off_ = false;          // its halves were not one camera: the two halves until the course changes
+    bool union_off_ = false;          // its halves were not one camera: the two halves for now (ntr::UnionLatch)
+    ntr::UnionLatch union_latch_;
     // The shop monitor (single_draw.hpp): what the shop shows, its message box cut out of the top screen.
     ntr::ShopState shop_state_;
     ntr::Recently shop_seen_, shop_box_seen_;
@@ -5178,6 +5184,8 @@ int main(int argc, char** argv) {
         const float hover_x = mx, hover_y = my;
         if (finger_down && !menu_open && !map_capture && !zones_on) down = true, mx = finger_x, my = finger_y;
         const bool story = shared.story_view.load() && !ntr::second::active();
+        // (Single: the layout, or a boss fight's one camera in another layout, as the game thread laid the frame out)
+        const bool single_now = shared.single_now.load() && !ntr::second::active();
         const int wide_extra = settings.wide && !story ? shared.wide_extra.load() : 0, wide_layer = shared.wide_layer.load();
         ntr::Views views;
         ntr::Rect touch_rect;  // the touch screen where the stylus is on it
@@ -5193,7 +5201,7 @@ int main(int argc, char** argv) {
                 on_touch = true, touch_rect = d.second, mx = sx, my = sy;
         } else if (story) {  // (the story view: the picture is the touch screen's 256 pixels, no widescreen sides)
             views = ntr::compute_story_views(float(win_pw), float(win_ph));
-        } else if (settings.layout == Layout::Single) {  // (the scene the game thread laid the frame out as)
+        } else if (single_now) {  // (the scene the game thread laid the frame out as)
             views = ntr::compute_single_views(float(win_pw), float(win_ph), ntr::SingleScene(shared.single_scene.load()),
                                               wide_extra, wide_layer).views;
         } else {
@@ -5247,7 +5255,7 @@ int main(int argc, char** argv) {
         }
         // The Single layout's key hints (single_draw.hpp): a press that begins on one is the hint's (the mouse or a
         // finger, PC and phone alike), not the touch screen's; in the map peek a press anywhere closes it.
-        if (settings.layout == Layout::Single && !menu_open && !ntr::second::active() && down && !hint_was_down) {
+        if (single_now && !menu_open && down && !hint_was_down) {
             ntr::HintAction a;
             {
                 std::lock_guard<std::mutex> lock(shared.hint_mutex);
@@ -5271,7 +5279,7 @@ int main(int argc, char** argv) {
         // (the menu board's corner buttons, drawn away from the touch screen: a press there is on their place on it)
         bool moved_touch = false;
         int moved_x = 0, moved_y = 0;
-        if (settings.layout == Layout::Single && !menu_open && !on_touch && down) {
+        if (single_now && !menu_open && !on_touch && down) {
             std::lock_guard<std::mutex> lock(shared.hint_mutex);
             moved_touch = shared.single_moved.to_ds(mx, my, moved_x, moved_y) ||
                           shared.single_hud.to_ds(mx, my, moved_x, moved_y);  // (the one-camera scene's HUD)

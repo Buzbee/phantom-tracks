@@ -401,6 +401,61 @@ static void test_wide() {
     CHECK(!hud.to_ds(10 * 4, 6 * 4, tx, ty));
 }
 
+// The one camera is for boss fights, in any Screen setting but Both; the union's fallback to the halves lasts until play
+// begins again (after a boss's opening cutscene) or the course changes.
+static void test_boss_fights() {
+    // (the boss courses: Phantom Hourglass's boss_ ones but Crayk's lair; Spirit Tracks' b_ scenes)
+    for (const char* c : {"boss_wind", "boss_flame", "boss_water", "boss_power", "boss_wisdom", "boss_ghost",
+                          "boss_last1", "boss_last2", "boss_last3"})
+        CHECK(boss_course_ph(c));
+    for (const char* c : {"boss_pluck", "sea", "isle_main", "wind_dngn", "bossLast1", "", "boss"})
+        CHECK(!boss_course_ph(c));
+    CHECK(!boss_course_ph(nullptr));
+    for (const char* c : {"b_forest", "b_snow", "b_water", "b_flame", "b_sand", "b_deago", "b_last1", "b_last23"})
+        CHECK(boss_course_st(c));
+    for (const char* c : {"d_main", "battle01", "t_area0", "e3_boss", "b_", "f_hyral"}) CHECK(!boss_course_st(c));
+    CHECK(!boss_course_st(nullptr));
+
+    // (setting, boss fight, dual 3D, GPU, Both, two displays, halves)
+    CHECK(one_camera_on(true, true, true, true, false, false, false));  // Touch, Top or Single alike
+    CHECK(!one_camera_on(false, true, true, true, false, false, false));
+    CHECK(!one_camera_on(true, false, true, true, false, false, false));  // not a boss fight: the Screen setting
+    CHECK(!one_camera_on(true, true, false, true, false, false, false));  // one screen's 3D: the Screen setting
+    CHECK(!one_camera_on(true, true, true, false, false, false, false));  // the software renderer
+    CHECK(!one_camera_on(true, true, true, true, true, false, false));    // Both
+    CHECK(!one_camera_on(true, true, true, true, false, true, false));    // two displays
+    CHECK(!one_camera_on(true, true, true, true, false, false, true));    // the union's halves
+
+    // The Gleeok fight: its opening cutscene (two cameras: bad fits) leaves the one camera; play brings it back.
+    UnionLatch l;
+    int bad = 0;
+    CHECK(!l.update("boss_water", false, bad));
+    for (int i = 0; i < 3; i++) {
+        bad++;
+        CHECK(!l.update("boss_water", false, bad));
+    }
+    CHECK(bad == 3);
+    bad++;
+    CHECK(l.update("boss_water", false, bad));  // (more than 3 in a row: the halves)
+    CHECK(l.update("boss_water", false, bad));
+    CHECK(!l.update("boss_water", true, bad));  // the fight in play: the one camera again, counting from 0
+    CHECK(bad == 0);
+    for (int i = 0; i < 20; i++) CHECK(!l.update("boss_water", true, bad));  // good fits: stays
+    // In play, a few bad fits in a row: the halves, until the course changes or play begins again.
+    for (int i = 0; i < 4; i++) bad++, l.update("boss_water", true, bad);
+    CHECK(l.update("boss_water", true, bad));
+    CHECK(l.update("boss_water", true, bad));
+    CHECK(l.update("boss_water", false, bad));  // (a cutscene in the fight)
+    CHECK(!l.update("boss_water", true, bad));  // play again
+    for (int i = 0; i < 5; i++) bad++, l.update("boss_water", true, bad);
+    CHECK(l.update("boss_water", true, bad));
+    CHECK(!l.update("boss_wind", true, bad));  // a new course
+    CHECK(bad == 0);
+    // (a bad fit or two between good ones: the count starts over at each good fit, ffcc_union_bad)
+    bad = 3;
+    CHECK(!l.update("boss_wind", true, bad));
+}
+
 int main() {
     test_clip();
     test_render_choice();
@@ -409,6 +464,7 @@ int main() {
     test_held_2d();
     test_union();
     test_wide();
+    test_boss_fights();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

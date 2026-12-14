@@ -721,6 +721,7 @@ struct Shared {
     ntr::MovedPieces single_moved;  // (the menu board's corner buttons: where a press on them goes)
     ntr::OneCameraHud single_hud;   // (the one-camera scene's HUD, drawn full size: a press on it goes to its piece)
     std::atomic<bool> single_peek{false};
+    std::atomic<bool> single_now{false};  // the frame was laid out as Single (the layout, or a boss fight's one camera)
     std::mutex hud_mutex;  // the HUD clusters moved to the edges in the frame shown (ntr::to_ds)
     std::array<ntr::HudMove, 32> hud{};
     int hud_count = 0;
@@ -1813,6 +1814,14 @@ private:
         int second_w = 0, second_h = 0;
         const bool two_displays = ntr::second::begin(second_w, second_h);
         bool flute_single = false;
+        // Two-screen 3D as one picture (the "Two-screen scenes" setting: One camera; LinkFarore's seam camera,
+        // ntr/seam_camera.h): in a boss fight (ntr::boss_course_st, the b_ scenes) in play, with a GPU renderer (layer
+        // renders), whatever the Screen setting but Both: the Single layout's one-camera scene then fills the window.
+        const bool boss_cam = ntr::one_camera_on(
+            view.one_camera,
+            st::game_mode_playing([this](uint32_t a) { return rt_->peek32(a); }) == 1 &&
+                ntr::boss_course_st(st::warp::course_name(st::warp::current_course())),
+            dual_3d_, frame.gl_texture, view.layout == Layout::Both, two_displays, false);
         if (two_displays) {
             const ntr::DualViews d = ntr::compute_views_dual(float(w), float(h), float(second_w), float(second_h),
                                                            ntr::second::layer(), false, extra,
@@ -1840,7 +1849,7 @@ private:
                            !dual_3d_;
             if (flute_single) {
                 v = ntr::compute_flute_views(float(w), float(h), false, extra, frame.wide_layer);
-            } else if (view.layout == Layout::Single) {
+            } else if (view.layout == Layout::Single || boss_cam) {
                 // The Single screen layout (single_screen.hpp; LinkFarore's single-screen design). The scene from the
                 // frame and the game's mode (gGame's GameMode object by its vtable, per release: st_hooks.hpp,
                 // ModeAddresses; zeldaret/st usa, eur, eur1). The train is a field: its touch controls are on the main
@@ -1870,15 +1879,11 @@ private:
                     else title_banner_.reset();
                 }
                 if (title_mode && title_banner_.on(4)) sf.title = 2;
-                // Two-screen 3D as one picture (the "Two-screen scenes" setting: One camera; LinkFarore's seam camera,
-                // ntr/seam_camera.h): in play, with a GPU renderer (layer renders). (His also frames the title so;
-                // here the title keeps its joined view, TitleJoined, which comes first.)
-                {
-                    const bool one_cam = view.one_camera && dual_3d_ && frame.gl_texture && sf.playing == 1;
-                    one_cam_.want(layer_want_, one_cam);
-                    one_cam_.judge(frame, before_wide_layer, count_game_frame);
-                    sf.one_camera = one_cam;
-                }
+                // Two-screen 3D as one picture: boss_cam (above). (His also frames the title so; here the title keeps
+                // its joined view, TitleJoined, which comes first.)
+                one_cam_.want(layer_want_, boss_cam);
+                one_cam_.judge(frame, before_wide_layer, count_game_frame);
+                sf.one_camera = boss_cam;
                 sf.peek = s_.single_peek.load();
                 if (ntr::single_scene_of(sf) != ntr::SingleScene::Field) s_.single_peek = false;  // (the field's)
                 const ntr::SingleScene scene = ntr::single_scene(sf);
@@ -1904,7 +1909,8 @@ private:
                 v = ntr::compute_views(float(w), float(h), shown, false, extra, dual_3d_ ? 2 : frame.wide_layer);
             }
         }
-        const bool single = view.layout == Layout::Single && !two_displays && !flute_single;
+        const bool single = (view.layout == Layout::Single || boss_cam) && !two_displays && !flute_single;
+        s_.single_now = single;
         // The seam camera's view for the geometry engine (melonDS; from the next 3D on): only in the one-camera scene.
         const bool seam = single && single_.scene == ntr::SingleScene::OneCamera;
         if (seam) ffcc_seam_s = ntr::seam_view().fixed_s(), ffcc_seam_cy = ntr::seam_view().fixed_cy();
@@ -4966,6 +4972,8 @@ int main(int argc, char** argv) {
         const bool flute_single = !ntr::second::active() && shared.flute_active.load() &&
                                   (ntr::pad::flute_single.load() != 0) && settings.layout != Layout::Both &&
                                   wide_layer != 2;
+        // (Single: the layout, or a boss fight's one camera in another layout, as the game thread laid the frame out)
+        const bool single_now = shared.single_now.load() && !ntr::second::active();
         if (ntr::second::active()) {  // (two displays: as the game thread laid them out)
             int sw = 0, sh = 0;
             ntr::second::size(sw, sh);
@@ -4977,7 +4985,7 @@ int main(int argc, char** argv) {
                 on_touch = true, touch_rect = d.second, mx = sx, my = sy;
         } else if (flute_single) {
             views = ntr::compute_flute_views(float(win_pw), float(win_ph), false, wide_extra, wide_layer);
-        } else if (settings.layout == Layout::Single) {  // (the scene the game thread laid the frame out as)
+        } else if (single_now) {  // (the scene the game thread laid the frame out as)
             views = ntr::compute_single_views(float(win_pw), float(win_ph), ntr::SingleScene(shared.single_scene.load()),
                                               wide_extra, wide_layer).views;
         } else {
@@ -5031,7 +5039,7 @@ int main(int argc, char** argv) {
         }
         // The Single layout's key hints (single_draw.hpp): a press that begins on one is the hint's (the mouse or a
         // finger, PC and phone alike), not the touch screen's; in the map peek a press anywhere closes it.
-        if (settings.layout == Layout::Single && !menu_open && !ntr::second::active() && down && !hint_was_down) {
+        if (single_now && !menu_open && down && !hint_was_down) {
             ntr::HintAction a;
             {
                 std::lock_guard<std::mutex> lock(shared.hint_mutex);
@@ -5055,7 +5063,7 @@ int main(int argc, char** argv) {
         // (the menu board's corner buttons, drawn away from the touch screen: a press there is on their place on it)
         bool moved_touch = false;
         int moved_x = 0, moved_y = 0;
-        if (settings.layout == Layout::Single && !menu_open && !on_touch && down) {
+        if (single_now && !menu_open && !on_touch && down) {
             std::lock_guard<std::mutex> lock(shared.hint_mutex);
             moved_touch = shared.single_moved.to_ds(mx, my, moved_x, moved_y) ||
                           shared.single_hud.to_ds(mx, my, moved_x, moved_y);  // (the one-camera scene's HUD)
