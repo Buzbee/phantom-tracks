@@ -7,11 +7,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "button_map.hpp"
+#include "launcher_ux_logic.hpp"
 #include "vehicle_binds.hpp"
 
 namespace ntr::launcher {
@@ -41,6 +43,7 @@ enum class Action {
     OpenGitHub,
     OpenControllerMap,
     CloseControllerMap,
+    ToggleMusic,
 };
 
 enum class Category {
@@ -75,6 +78,16 @@ struct GameEntry {
     bool can_import_legacy = false;
     const unsigned char* cover_png = nullptr;
     size_t cover_png_size = 0;
+    const unsigned char* scene_png = nullptr;  // original picker scene
+    size_t scene_png_size = 0;
+    std::string resume_picture;  // validated by caller against resume.state
+    bool resume_bottom_half = false;
+    const unsigned char* title_png = nullptr;  // original baked title sprite
+    size_t title_png_size = 0;
+    bool continue_picture = false;  // this game's own opt-in
+    bool has_save = false;
+    std::string rom_path;    // where the ROM is, or where it goes
+    std::string saves_path;
 };
 
 struct Option {
@@ -141,6 +154,16 @@ struct View {
 
     // Optional feedback toast
     std::string toast;
+    bool splash_pending = false;
+    bool splash_fade = false;       // reduced motion
+    bool continue_picture = false;  // opt-in, default off (standalone)
+    const unsigned char* mark_png = nullptr;  // shape-drawn hourglass mark
+    size_t mark_png_size = 0;
+    // 0 = no music hint, 1 = on, 2 = off, 3 = making; read live when set.
+    std::function<int()> music_hint;
+    std::function<void(View&)> refresh_update;  // live updater state, polled in run()
+    std::function<void()> on_navigate;   // the provisional fairy, when asked for
+    std::function<void()> on_splash_done;  // optional; the intro plays on every open
 };
 
 struct BuildProgress {
@@ -171,6 +194,9 @@ public:
     int active_category() const { return category_; }
     void hide();
     void show();
+    // Headless screenshots (dummy video + software renderer): one composed
+    // frame of a synthetic view to a PNG, splash time injected, no GUI.
+    bool capture(View& view, int page, const std::string& path, double splash_t = -1, bool fade_only = false, int category = -1);
 
 private:
     struct Fonts;
@@ -198,11 +224,31 @@ private:
         // (after the rest: some stops are built with the fields in order)
         int control_mode = -1;   // the mapping page's chips: 0 On foot, 1 Train, 2 Boat
         int control_action = -1; // a vehicle action's row (vehicle_binds.hpp)
+        int ui = -1;             // suite home / game page / options control
+        int ui_arg = 0;
     };
 
     std::vector<Stop> layout(const View& view) const;
-    void draw(const View& view, const std::vector<Stop>& stops);
+    void draw(const View& view, const std::vector<Stop>& stops, bool present = true);
+    bool suite(const View& view) const;
+    void draw_picker(const View& view, const std::vector<Stop>& stops);
+    void draw_game_page(const View& view, const std::vector<Stop>& stops);
+    void draw_launcher_options(const View& view, const std::vector<Stop>& stops);
+    void draw_pc_rail(const View& view, const std::vector<Stop>& stops);
+    bool ui_hot(const std::vector<Stop>& stops, int ui, int arg = 0) const;
+    void pc_button(const SDL_FRect& r, const std::string& label, uint32_t accent, bool primary, bool hot,
+                   bool enabled = true);
+    // The scene whole (contain, never cover), or the game's continue picture
+    // whole when it is opted in and current; true when a picture was drawn.
+    bool scene_card(const GameEntry& g, int game, const SDL_FRect& r, bool picture);
+    void title_fit(const GameEntry& g, const SDL_FRect& box, bool centre);
+    std::vector<Stop> layout_suite(const View& view) const;
+    std::vector<int> launcher_rows(const View& view) const;
+    Action suite_key(View& view, int code);  // launcher_ux pages: one input vocabulary
+    void navigated(const View& view);
     void draw_background(const View& view);
+    void draw_splash(const View& view);
+    SDL_Texture* ensure_file_texture(const std::string& path,int* w,int* h);
     void draw_sidebar(const View& view, const std::vector<Stop>& stops, uint32_t accent);
     void draw_hero(const View& view, const std::vector<Stop>& stops, uint32_t accent);
     void draw_settings(const View& view, const std::vector<Stop>& stops, uint32_t accent);
@@ -254,7 +300,17 @@ private:
     uint64_t stick_next_ms_ = 0;
     bool keys_ = false;
     uint64_t start_ = 0;
+    launcher_ux::SplashClock splash_;
+    bool splash_active_ = false;
+    uint64_t splash_last_ = 0;
+    struct PictureTex { launcher_ux::PictureStamp stamp; SDL_Texture* tex = nullptr; int w = 0, h = 0; };
+    std::vector<PictureTex> pictures_;  // both games' continue pictures
     float smooth_build_pct_ = 0.0f;
+    bool suite_canvas_ = false;  // 1280x720 design units, scaled whole
+    int game_row_ = 0, opt_row_ = 0, return_page_ = 0, options_from_ = 0;
+    uint64_t stick_ready_ = 0;
+    std::string note_;
+    bool splash_swallow_ = false;  // the skip press, until released
 };
 
 }  // namespace ntr::launcher
