@@ -44,7 +44,7 @@ android {
                         "-DFETCHCONTENT_SOURCE_DIR_SDL3=${sdlSource}", "-DFETCHCONTENT_FULLY_DISCONNECTED=ON"
                 if (ninja) arguments "-DCMAKE_MAKE_PROGRAM=${slashes(ninja)}"
                 abiFilters 'arm64-v8a'
-                targets 'ntrbuild', 'ph_main', 'st_main'
+                targets 'ntrbuild', 'ph_main', 'st_main', 'ntrmusic'
             }
         }
     }

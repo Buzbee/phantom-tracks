@@ -11,6 +11,9 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.ImageView;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
@@ -221,6 +224,10 @@ public final class PhAchievementsUi {
         scroll.addView(list);
         container.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(dp, 340)));
 
+        final File iconDir = fallbackFile != null && fallbackFile.getParentFile() != null
+                && fallbackFile.getParentFile().getParentFile() != null
+                ? new File(fallbackFile.getParentFile().getParentFile(), "trophy-icons") : null;
+        final java.util.Map<String, Bitmap> iconCache = new java.util.HashMap<>();
         final Runnable[] rebuild = new Runnable[1];
         rebuild[0] = () -> {
             final Snapshot s = snapRef[0];
@@ -257,10 +264,43 @@ public final class PhAchievementsUi {
                 if (filter[0] == 2 && e.unlocked) continue;
                 shown++;
                 final LinearLayout card = new LinearLayout(activity);
-                card.setOrientation(LinearLayout.VERTICAL);
+                card.setOrientation(LinearLayout.HORIZONTAL);
                 card.setPadding(px(dp, 10), px(dp, 8), px(dp, 10), px(dp, 8));
                 card.setBackground(rounded(dp, e.unlocked ? GOLD_BG : ROW));
 
+                Bitmap icon = null; boolean lockArt = false;
+                if (iconDir != null) {
+                    String[] names = e.unlocked
+                            ? new String[] {e.number + ".png", "0" + e.number + ".png"}
+                            : new String[] {e.number + "_lock.png", e.number + ".png", "0" + e.number + ".png"};
+                    for (String nm : names) {
+                        if (iconCache.containsKey(nm)) { icon = iconCache.get(nm); }
+                        else {
+                            File f = new File(iconDir, nm);
+                            Bitmap b = null;
+                            if (f.isFile()) {
+                                BitmapFactory.Options o = new BitmapFactory.Options();
+                                o.inJustDecodeBounds = true; BitmapFactory.decodeFile(f.getPath(), o);
+                                if (o.outWidth > 0 && o.outWidth <= 512 && o.outHeight <= 512) {
+                                    o.inJustDecodeBounds = false; o.inSampleSize = Math.max(1, o.outWidth / 128);
+                                    b = BitmapFactory.decodeFile(f.getPath(), o);
+                                }
+                            }
+                            iconCache.put(nm, b); icon = b;
+                        }
+                        if (icon != null) { lockArt = nm.contains("_lock"); break; }
+                    }
+                }
+                if (icon != null) {
+                    final ImageView iv = new ImageView(activity);
+                    iv.setImageBitmap(icon);
+                    if (!e.unlocked && !lockArt) iv.setAlpha(.35f);
+                    LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(px(dp, 48), px(dp, 48));
+                    ilp.rightMargin = px(dp, 10); card.addView(iv, ilp);
+                }
+                final LinearLayout textCol = new LinearLayout(activity);
+                textCol.setOrientation(LinearLayout.VERTICAL);
+                card.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
                 final LinearLayout top = new LinearLayout(activity);
                 top.setGravity(Gravity.CENTER_VERTICAL);
                 final TextView title = makeText(activity, (e.unlocked ? "★ " : "☆ ") + e.title, 14,
@@ -269,13 +309,13 @@ public final class PhAchievementsUi {
                 final TextView pts = makeText(activity, "+" + e.points + " pts", 12,
                         e.unlocked ? GOLD : HINT, true);
                 top.addView(pts);
-                card.addView(top);
+                textCol.addView(top);
 
                 String descText = e.desc;
                 if (e.max > 0) descText += "  (" + e.cur + "/" + e.max + ")";
                 final TextView desc = makeText(activity, descText, 12, e.unlocked ? 0xFFE6E6F0 : HINT, false);
                 desc.setPadding(0, px(dp, 2), 0, 0);
-                card.addView(desc);
+                textCol.addView(desc);
 
                 final LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

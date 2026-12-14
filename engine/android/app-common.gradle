@@ -52,9 +52,9 @@ android {
                 abiFilters 'arm64-v8a'
                 if (shell) {
                     arguments "-D${U}_SHELL=ON"
-                    targets 'main', "${p}build"
+                    targets 'main', "${p}build", 'ntrmusic'
                 } else {
-                    targets 'main', "${p}_game"
+                    targets 'main', "${p}_game", 'ntrmusic'
                 }
             }
         }

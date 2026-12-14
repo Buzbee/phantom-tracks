@@ -210,7 +210,19 @@ final class ScopedPrefs {
                 if (games.get(idx).trainControls) e.putInt("zelda_move", sh.getInt("zelda_move", 0));
                 e.apply();
             }
-        } else if (category == 4) { // Launcher
+        } else if (category == 4) { // Launcher (the intro plays every open; splash_seen is retired)
+            final SharedPreferences.Editor ux =
+                    ctx.getSharedPreferences(LauncherUx.PREFS, Context.MODE_PRIVATE).edit()
+                    .putBoolean(LauncherUx.KEY_CONTINUE_PICTURE, false)
+                    .putBoolean(LauncherUx.KEY_SPLASH_FADE, false)
+                    .putInt(LauncherUx.KEY_VOLUME, LauncherUx.DEFAULT_VOLUME)
+                    .putInt(LauncherUx.KEY_LAUNCHER_SOUNDS, 0)
+                    .putInt(LauncherUx.KEY_LAYOUT, 0);
+            for (GameConfig g : registry.games()) {
+                ux.putBoolean(LauncherUx.continuePictureKey(g.gameId), false);
+                ux.remove(LauncherUx.musicKey(g.gameId));  // nothing stored is the title theme
+            }
+            ux.apply();
             sh.edit().putBoolean(UpdateCheck.PREF_ON, true).apply();
             for (GameConfig g : registry.games()) {
                 ctx.getSharedPreferences(g.prefsName, Context.MODE_PRIVATE).edit()

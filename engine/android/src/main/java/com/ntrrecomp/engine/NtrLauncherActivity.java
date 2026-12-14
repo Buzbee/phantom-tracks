@@ -34,7 +34,7 @@ import java.util.Locale;
  */
 public class NtrLauncherActivity extends Activity {
     private static final int PICK_ROM = 1, PICK_SAVE = 2, EXPORT_SAVE = 3, PICK_MODULE = 4, PICK_OLD_ROM = 5,
-            EXPORT_SUITE_BUNDLE = 6, IMPORT_SUITE_BUNDLE = 7, PICK_TEST_STATE = 8, PICK_SAVE_PACK = 9;
+            EXPORT_SUITE_BUNDLE = 6, IMPORT_SUITE_BUNDLE = 7, PICK_TEST_STATE = 8, PICK_SAVE_PACK = 9, PICK_TROPHY_ICONS = 10;
 
     private static final String MODULE_HELP = "The game is compiled from your ROM on this phone once, so nothing from "
             + "the game is downloaded. It takes a few minutes, once.";
@@ -44,7 +44,10 @@ public class NtrLauncherActivity extends Activity {
     private GameRegistry registry;
     private GameConfig cfg;
     private LauncherLook look;
+    private LauncherMusic music;
     private boolean building;
+    private boolean musicSuspended;  // launching or paused: a posted refresh must not restart it
+    private boolean launching;       // a jingle handoff is in flight: one launch only
 
     private File gameFiles() { return GameRegistry.filesDir(this, cfg); }
 
@@ -96,14 +99,52 @@ public class NtrLauncherActivity extends Activity {
             getWindow().getDecorView().postDelayed(() -> relaunchWhenGameGone(until), 100);
             return;
         }
+        musicSuspended = true;
+        if (music != null) music.stop();  // silence before the game, whatever the route in
         startActivity(new Intent(this, cfg.gameActivityClass)
                 .putExtra(NtrGameActivity.EXTRA_GAME_ID, cfg.gameId)
                 .putExtra(NtrGameActivity.EXTRA_CONTINUE, true));
     }
 
-    private void launchGame(Intent intent) {
+    private void launchGame(Intent intent) { launchGame(intent, false); }
+
+    private void launchGame(Intent intent, boolean userPlayOrContinue) {
+        if (launching) return;
+        launching = true;
+        musicSuspended = true;
         intent.putExtra(NtrGameActivity.EXTRA_GAME_ID, cfg.gameId);
+        final int sounds = getSharedPreferences(SUITE_PREFS, MODE_PRIVATE)
+                .getInt(LauncherUx.KEY_LAUNCHER_SOUNDS, 0);
+        if (userPlayOrContinue && music != null
+                && LauncherUx.launchJingleWanted(sounds, rom().isFile(), straightToGame())) {
+            // Music stops inside; the puzzle jingle (player ROM, in memory, preloaded) plays
+            // while the launcher is still in front, then the game starts. Capped, and any
+            // failure launches at once. Sounds off never delays anything.
+            music.playLaunchJingle(rom(), () -> look.root.post(() -> {
+                if (!isFinishing()) startActivity(intent);
+            }));
+            return;
+        }
+        if (music != null) music.stop();
         startActivity(intent);
+    }
+
+    /** A benchmark or a continue relaunch goes straight to the game: no intro, no music. */
+    private boolean straightToGame() {
+        final Intent in = getIntent();
+        return in != null && (in.getIntExtra("bench_frames", 0) > 0
+                || in.getBooleanExtra(EXTRA_RELAUNCH, false));
+    }
+
+    /** The selected game's track, from its own ROM (never a hardcoded path), at the end of
+     *  every refresh. The same want again is a no-op inside LauncherMusic. */
+    private void ensureMusic() {
+        if (music == null || musicSuspended || straightToGame()) return;
+        final SharedPreferences ux = getSharedPreferences(SUITE_PREFS, MODE_PRIVATE);
+        music.ensure(cfg.gameId, ux.getString(LauncherUx.musicKey(cfg.gameId), ""), rom(),
+                ux.getInt(LauncherUx.KEY_VOLUME, LauncherUx.DEFAULT_VOLUME));
+        if (LauncherUx.launchJingleWanted(ux.getInt(LauncherUx.KEY_LAUNCHER_SOUNDS, 0),
+                rom().isFile(), false)) music.preloadPuzzle(rom());
     }
 
     @Override
@@ -113,8 +154,17 @@ public class NtrLauncherActivity extends Activity {
         final String savedId = getSharedPreferences(SUITE_PREFS, MODE_PRIVATE).getString(PREF_SELECTED_GAME, "");
         cfg = registry.byId(savedId);
         look = new LauncherLook(this, cfg);
+        // A status change (making, on, failed) re-renders so the help line stays honest; posted,
+        // never re-entrant, and the refresh it causes is a same-key no-op for the music.
+        music = new LauncherMusic(this, () -> look.root.post(this::refresh));
+        look.setMusic(music);
         setContentView(look.root);
         refresh();
+        final Intent in = getIntent();
+        // Every time the launcher opens: a fresh onCreate only, so rotation, restore and
+        // returning from a game never replay it. splash_seen is retired, never read or written.
+        look.maybeShowSplash(in != null && in.getIntExtra("bench_frames", 0) > 0,
+                in != null && in.getBooleanExtra(EXTRA_RELAUNCH, false), false, state == null);
     }
 
     private void selectGame(GameConfig next) {
@@ -123,6 +173,20 @@ public class NtrLauncherActivity extends Activity {
         getSharedPreferences(SUITE_PREFS, MODE_PRIVATE).edit().putString(PREF_SELECTED_GAME, cfg.gameId).apply();
         look.setGameConfig(cfg);
         refresh();
+        // Provisional launcher sounds, default off, on game select (launch jingle: see launchGame). On is the puzzle candidate from this game's ROM; try-the-fairy is the
+        // fairy candidate from Phantom Hourglass's, as on PC. In memory only, silence without
+        // a ROM.
+        final int sounds = LauncherUx.clampSounds(getSharedPreferences(SUITE_PREFS, MODE_PRIVATE)
+                .getInt(LauncherUx.KEY_LAUNCHER_SOUNDS, 0));
+        if (music != null && sounds != 0 && !straightToGame()) {
+            if (sounds == 2) {
+                final GameConfig ph = registry.byId("ph");
+                music.triggerShot(LauncherMusic.SHOT_FAIRY,
+                        new File(GameRegistry.filesDir(this, ph), ph.romRelPath));
+            } else {
+                music.triggerShot(LauncherMusic.SHOT_PUZZLE, rom());
+            }
+        }
     }
 
     @Override
@@ -144,6 +208,8 @@ public class NtrLauncherActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        launching = false;
+        musicSuspended = false;
         look.hideSystemBars();
         refresh();
         UpdateCheck.maybeCheck(this, cfg, prefs(), this::refresh);
@@ -167,6 +233,13 @@ public class NtrLauncherActivity extends Activity {
             getIntent().removeExtra(EXTRA_RELAUNCH);
             if (resume("state").isFile()) relaunchWhenGameGone(System.currentTimeMillis() + 4000);
         }
+    }
+
+    @Override
+    protected void onPause() {
+        musicSuspended = true;
+        super.onPause();
+        if (music != null) music.stop();  // background or a game: silence; onResume restarts it
     }
 
     @Override
@@ -218,10 +291,10 @@ public class NtrLauncherActivity extends Activity {
             @Override public void onSelectGame(GameConfig g) { selectGame(g); }
             @Override public void onContinue() {
                 launchGame(new Intent(NtrLauncherActivity.this, cfg.gameActivityClass)
-                        .putExtra(NtrGameActivity.EXTRA_CONTINUE, true));
+                        .putExtra(NtrGameActivity.EXTRA_CONTINUE, true), true);
             }
             @Override public void onStartGame() {
-                launchGame(new Intent(NtrLauncherActivity.this, cfg.gameActivityClass));
+                launchGame(new Intent(NtrLauncherActivity.this, cfg.gameActivityClass), true);
             }
             @Override public void onBuildGame() { buildGame(false); }
             @Override public void onPickRom() { pick(PICK_ROM); }
@@ -248,6 +321,7 @@ public class NtrLauncherActivity extends Activity {
             @Override public void onViewLog() { showLogDialog(); }
             @Override public void onImportTestState() { pick(PICK_TEST_STATE); }
             @Override public void onImportSavePack() { pick(PICK_SAVE_PACK); }
+            @Override public void onImportTrophyIcons() { pick(PICK_TROPHY_ICONS); }
             @Override public void onLaunchTestState(File stateFile) {
                 launchGame(new Intent(NtrLauncherActivity.this, cfg.gameActivityClass)
                         .putExtra("dev", true)
@@ -255,6 +329,7 @@ public class NtrLauncherActivity extends Activity {
             }
             @Override public void onRefresh() { refresh(); }
         });
+        ensureMusic();  // at t=0 of the intro, and after every change; same key never restarts
     }
 
     private void showLogDialog() {
@@ -305,7 +380,6 @@ public class NtrLauncherActivity extends Activity {
                         .format(new Date(module().lastModified())) : "none") + "." + optimisedText() : ""))
                 .setPositiveButton("Choose ROM\u2026", (d, w) -> pick(PICK_ROM))
                 .setNegativeButton("Back", null);
-        if (cfg.shell) b.setNeutralButton("Rebuild game", (d, w) -> buildGame(false));
         b.show();
     }
 
@@ -378,6 +452,8 @@ public class NtrLauncherActivity extends Activity {
                     message = importTestState(uri);
                 } else if (request == PICK_SAVE_PACK) {
                     message = importSavePack(uri);
+                } else if (request == PICK_TROPHY_ICONS) {
+                    message = importTrophyIcons(uri);
                 } else message = exportSave(uri);
             } catch (IOException e) {
                 message = "That did not work: " + e.getMessage();
@@ -693,6 +769,55 @@ public class NtrLauncherActivity extends Activity {
             //noinspection ResultOfMethodCallIgnored
             zip.delete();
         }
+    }
+
+
+    /** Player-supplied trophy icons (.zip of N.png / N_lock.png, flat or one trophy-icons/
+     *  folder) into files/games/ph/trophy-icons. Nothing shipped or downloaded; strict names,
+     *  PNG magic, caps, no traversal (basenames only, normalized unpadded). */
+    private String importTrophyIcons(Uri uri) throws IOException {
+        if (!"ph".equals(cfg.gameId)) return "Trophy icons are for Phantom Hourglass.";
+        final File dir = new File(gameFiles(), "trophy-icons");
+        if (!dir.exists() && !dir.mkdirs()) throw new IOException("cannot create trophy-icons");
+        int ok = 0, locked = 0, skipped = 0, entries = 0;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IOException("cannot open the .zip");
+            final java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(in);
+            java.util.zip.ZipEntry e;
+            final byte[] buf = new byte[16384];
+            while ((e = zip.getNextEntry()) != null) {
+                if (e.isDirectory()) continue;
+                if (++entries > 400) { skipped++; continue; }
+                final String base = e.getName().replace('\\', '/');
+                final String name = base.substring(base.lastIndexOf('/') + 1).toLowerCase(Locale.US);
+                final java.util.regex.Matcher m = java.util.regex.Pattern
+                        .compile("^(\\d{1,2})(_lock)?\\.png$").matcher(name);
+                if (!m.matches()) { skipped++; continue; }
+                final int n = Integer.parseInt(m.group(1));
+                if (n < 1 || n > 67) { skipped++; continue; }
+                final java.io.ByteArrayOutputStream data = new java.io.ByteArrayOutputStream();
+                int r; boolean tooBig = false;
+                while ((r = zip.read(buf)) > 0) {
+                    if (data.size() + r > 512 * 1024) { tooBig = true; break; }
+                    data.write(buf, 0, r);
+                }
+                final byte[] bytes = data.toByteArray();
+                if (tooBig || bytes.length < 8 || (bytes[0] & 0xFF) != 0x89 || bytes[1] != 'P'
+                        || bytes[2] != 'N' || bytes[3] != 'G') { skipped++; continue; }
+                final android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+                if (o.outWidth <= 0 || o.outHeight <= 0 || o.outWidth > 512 || o.outHeight > 512) { skipped++; continue; }
+                final boolean lock = m.group(2) != null;
+                final File out = new File(dir, n + (lock ? "_lock.png" : ".png"));
+                final File tmp = new File(dir, out.getName() + ".part");
+                try (OutputStream os = new FileOutputStream(tmp)) { os.write(bytes); }
+                if (out.exists() && !out.delete()) { tmp.delete(); skipped++; continue; }
+                if (!tmp.renameTo(out)) { tmp.delete(); skipped++; continue; }
+                ok++; if (lock) locked++;
+            }
+        }
+        return "Imported " + ok + " trophy icons (" + locked + " locked), skipped " + skipped + ".";
     }
 
     private String importTestState(Uri uri) throws IOException {

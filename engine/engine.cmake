@@ -69,6 +69,10 @@ if(FFCC_BUILD_GAME)
   add_subdirectory(${NTR_GAME_DIR}/frontend frontend)
 endif()
 
+if(ANDROID)
+  include(${NTR_ENGINE_DIR}/cmake/LauncherMusic.cmake)  # libntrmusic.so: the launcher's own music
+endif()
+
 if(FFCC_BUILD_TESTS)
   enable_testing()
   add_subdirectory(${NTR_GAME_DIR}/tests tests)
