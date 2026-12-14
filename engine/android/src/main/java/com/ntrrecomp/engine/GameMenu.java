@@ -1347,6 +1347,21 @@ final class GameMenu {
 
     /** The Touch controls page: the on-screen controls. */
     private void touchPage(LinearLayout list) {
+        // (Joystick is the Left stick's Analog: one setting, a controller's stick and the on-screen one)
+        choiceRow(list, "touch.move_with", null, new String[] {"D-pad", "Joystick", "Floating joystick"},
+                !pad.stickMode() ? 0 : pad.stickFloat() ? 2 : 1, null, i -> {
+                    pad.setStickMode(i > 0);
+                    if (i > 0) pad.setStickFloat(i == 2);
+                });
+        if (pad.stickMode() && pad.stickFloat())
+            actionRow(list, "touch.stick_area", null, null, false, () -> {
+                close();
+                pad.startAreaEditing();
+            });
+        if (pad.stickMode()) {
+            stickRow(list, "touch.stick_size", DsPad.STICK_SIZES);
+            stickRow(list, "touch.stick_run", DsPad.STICK_RUNS);
+        }
         actionRow(list, "touch.edit", null, null, false, () -> {
             close();
             pad.startEditing();
@@ -1360,6 +1375,20 @@ final class GameMenu {
         choiceRow(list, "touch.opacity", null, pad.opacityNames(), pad.opacityIndex(), null, pad::setOpacityIndex);
         choiceRow(list, "touch.size", null, new String[] {"Small", "Normal", "Large"}, pad.sizeIndex(), null,
                 pad::setSizeIndex);
+        toggleRow(list, "touch.swap", null, pad.swapSides(), pad::setSwapSides);
+        toggleRow(list, "touch.hide_menus", null, pad.hideInMenus(), pad::setHideInMenus);
+        toggleRow(list, "touch.vibrate", null, pad.vibrate(), pad::setVibrate);
+        if (!pad.stickMode()) return;
+        stickRow(list, "touch.stick_push", DsPad.STICK_PUSHES);
+        stickRow(list, "touch.stick_dead", DsPad.STICK_DEADS);
+        if (!pad.stickFloat()) return;
+        toggleRow(list, "touch.stick_follow", null, pad.stickFollow(), pad::setStickFollow);
+        toggleRow(list, "touch.stick_hide", null, pad.stickHide(), pad::setStickHide);
+    }
+
+    private void stickRow(LinearLayout list, String key, String[] names) {
+        final String pref = key.substring("touch.".length());
+        choiceRow(list, key, null, names, pad.stickStep(pref), null, i -> pad.setStickStep(pref, i));
     }
 
     private int vehicleSet() { return st ? VehicleMap.TRAIN : ph ? VehicleMap.BOAT : -1; }

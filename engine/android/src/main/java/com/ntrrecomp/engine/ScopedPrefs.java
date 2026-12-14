@@ -170,13 +170,13 @@ final class ScopedPrefs {
             if (scope <= 0) {
                 putInt(ctx, registry, 0, "pad_mode", 0);
                 putBoolean(ctx, registry, 0, "pad_play", true);
-                putBoolean(ctx, registry, 0, "stick_mode", false);
+                putBoolean(ctx, registry, 0, "stick", false);
                 putString(ctx, registry, 0, PadMap.PREF, defPad);
             } else {
                 final SharedPreferences.Editor e = prefsForScope(ctx, registry, scope).edit();
                 e.putInt("pad_mode", sh.getInt("pad_mode", 0));
                 e.putBoolean("pad_play", sh.getBoolean("pad_play", true));
-                e.putBoolean("stick_mode", sh.getBoolean("stick_mode", false));
+                e.putBoolean("stick", sh.getBoolean("stick", false));
                 e.putString(PadMap.PREF, sh.getString(PadMap.PREF, defPad));
                 e.apply();
             }

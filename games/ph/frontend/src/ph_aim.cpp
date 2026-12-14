@@ -51,6 +51,8 @@ ntr::AimCtx context(const std::function<uint32_t(uint32_t)>& peek32, uint32_t he
     return c;
 }
 
+bool using_item() { return g_using > 0; }
+
 std::string debug_text() {
     char b[160];
     std::snprintf(b, sizeof b, "item %d out %d using %d link %.0f,%.0f", g_item, g_out ? 1 : 0, g_using, double(g_ax),

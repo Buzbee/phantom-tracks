@@ -118,6 +118,9 @@ For anyone who wants to join.
   screens, hold it to move it, pinch it to resize it, or hide it with the MAP button. It moves above dialogue boxes and
   hides in cutscenes.
 - Movable on-screen controls, portrait mode with both screens like a DS held open
+- A joystick in place of the D-pad, fixed or starting wherever the thumb lands in an area you set by dragging its
+  edges, in widescreen too (≡ menu → Controls → Touch controls: *Move with*, *Joystick area*); the stylus works on the
+  picture while the other thumb holds it
 - Dual-screen handhelds (AYN Thor, Ayaneo Pocket DS, a dual-screen add-on) or a TV: one DS screen on each display
   (on by default when a second display exists; ≡ menu → Display or the start screen's Settings: *Dual screen*,
   *Second display shows*, *Touch screen* for the AYN Thor). Phones with one screen are unchanged. Not yet tried on such a device.
@@ -329,7 +332,7 @@ Gamepads work too (the menu can make the left stick an analog stick).
 (Item aiming, in Features). Start taps the game's Menu button (on the touch screen), Select + Start opens the menu (on Android too, which a controller then drives the same way), L3 swaps the screen shown, R3 blows into the microphone, L3 + R3 together shout into it. In the menu: D-pad, A to choose, B to close, L / R for the settings' categories (Display, Graphics, Game, Dev), Select for the next page.
 
 **Android:** touch is the stylus. The small buttons are the menu (≡), TOP (the top screen), ⟳ (portrait), MAP (the
-minimap), MIC, BLOW and LID. The menu has the renderer, widescreen, HD text, save states, the analog stick and
+minimap), MIC, BLOW and LID. The menu has the renderer, widescreen, HD text, save states, the joystick and
 "Move and resize controls".
 
 The D-pad (or the stick) moves Link, Y + D-pad walks, B slashes (with a direction: the other slash), Y + B or X spins,

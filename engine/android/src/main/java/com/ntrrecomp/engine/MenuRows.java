@@ -244,7 +244,19 @@ final class MenuRows {
                 "Puts the vehicle's buttons back as they were at first.", true, BOTH_GAMES, "PHONE");
 
         // The Touch controls page.
-        add("touch.edit", CONTROLS, TOUCH, "TOUCH CONTROLS", "Move and resize controls", ACTION,
+        add("touch.move_with", CONTROLS, TOUCH, "TOUCH CONTROLS", "Move with", CHOICE,
+                "The on-screen control that walks Link. Joystick: he walks the way you push it, running at the rim. "
+                        + "Floating joystick: it starts wherever your thumb lands, and follows it. A controller's left "
+                        + "stick changes with it (Left stick).", true, BOTH_GAMES, "PHONE");
+        add("touch.stick_area", CONTROLS, TOUCH, "", "Joystick area", ACTION,
+                "Closes this menu: drag the two edges, and the floating joystick starts anywhere between them, over the "
+                        + "picture too while Link walks. A quick tap there still reaches the game.", true, BOTH_GAMES,
+                "PHONE");
+        add("touch.stick_size", CONTROLS, TOUCH, "", "Joystick size", CHOICE,
+                "How large the joystick is, apart from the other controls.", true, BOTH_GAMES, "PHONE");
+        add("touch.stick_run", CONTROLS, TOUCH, "", "Start running", CHOICE,
+                "How soon a push turns from a walk into a run. Always: any push runs.", true, BOTH_GAMES, "PHONE");
+        add("touch.edit", CONTROLS, TOUCH, "", "Move and resize controls", ACTION,
                 "Closes this menu: drag a control to move it, pinch to size it, then tap Done.", true, BOTH_GAMES,
                 "PHONE");
         add("touch.group", CONTROLS, TOUCH, "", "Shown controls", TOGGLE,
@@ -253,6 +265,25 @@ final class MenuRows {
                 "How solid the on-screen controls are.", true, BOTH_GAMES, "PHONE");
         add("touch.size", CONTROLS, TOUCH, "", "Size", CHOICE, "How large the on-screen controls are.", true,
                 BOTH_GAMES, "PHONE");
+        add("touch.swap", CONTROLS, TOUCH, "", "Swap sides", TOGGLE,
+                "For left-handed play: the D-pad or joystick on the right and A B X Y on the left. Controls you moved "
+                        + "yourself stay where they are.", true, BOTH_GAMES, "PHONE");
+        add("touch.hide_menus", CONTROLS, TOUCH, "", "Hide in menus", TOGGLE,
+                "The D-pad or joystick, A B X Y and L R go away in menus, maps and conversations, where the stylus does "
+                        + "everything, and come back after.", true, BOTH_GAMES, "PHONE");
+        add("touch.vibrate", CONTROLS, TOUCH, "", "Vibration", TOGGLE, "A short buzz when you touch a control.", true,
+                BOTH_GAMES, "PHONE");
+        add("touch.stick_push", CONTROLS, TOUCH, "ADVANCED JOYSTICK", "Push distance", CHOICE,
+                "How far the thumb goes for a full push. Short answers at once; Long gives finer control.", true,
+                BOTH_GAMES, "PHONE");
+        add("touch.stick_dead", CONTROLS, TOUCH, "", "Dead zone", CHOICE,
+                "How far the thumb moves before Link does. Larger if he walks when you only rest your thumb.", true,
+                BOTH_GAMES, "PHONE");
+        add("touch.stick_follow", CONTROLS, TOUCH, "", "Follow the thumb", TOGGLE,
+                "The floating joystick moves along when your thumb goes past its edge. Off: it stays where it started.",
+                true, BOTH_GAMES, "PHONE");
+        add("touch.stick_hide", CONTROLS, TOUCH, "", "Hide until touched", TOGGLE,
+                "The floating joystick is drawn only while your thumb is on it.", true, BOTH_GAMES, "PHONE");
 
         // ---- STATES and TROPHIES: their own layouts. TROPHIES on the phone: the game's own trophy list.
         add("trophies.open", TROPHIES, MAIN, "TROPHIES", "Trophies", ACTION,

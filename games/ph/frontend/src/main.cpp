@@ -1061,6 +1061,16 @@ public:
         if (dialogue != last_dialogue_ && ph::padhooks::debug())
             std::fprintf(stderr, "pad: dialogue %s (frame %llu)\n", dialogue ? "on" : "off", (unsigned long long)f);
         last_dialogue_ = dialogue;
+        // (the phone's floating joystick: a drag over the picture is the stylus's anywhere but here)
+        const bool walking = link_free && !cutscene && !message && !item && boat_mode == ntr::VehicleMode::None &&
+                             !ph::aim::using_item() && !ph::padhooks::rub_clash();
+        if (walking != ntr::pad::walking.exchange(walking) && ph::padhooks::debug())
+            std::fprintf(stderr, "pad: walking %s (frame %llu)\n", walking ? "on" : "off", (unsigned long long)f);
+        // (...and a menu, a map or a conversation, where its buttons may hide: DsPad waits until it has lasted a moment)
+        const bool stylus_only = (message || !link_free) && !item && !salvage_rd.on &&
+                             boat_mode == ntr::VehicleMode::None && !ph::aim::using_item() && !ph::padhooks::rub_clash();
+        if (stylus_only != ntr::pad::stylus_screen.exchange(stylus_only) && ph::padhooks::debug())
+            std::fprintf(stderr, "pad: stylus screen %s (frame %llu)\n", stylus_only ? "on" : "off", (unsigned long long)f);
         // A map the player opened in the conversation (ph_assist.hpp, MapInTalk): B or A taps its back arrow and the
         // talk goes on. Every input alike (a controller, the keyboard, the phone's on-screen buttons): the pointer
         // stays away in a conversation, so nothing else would. (The map key as the game sees it: Select + Down with

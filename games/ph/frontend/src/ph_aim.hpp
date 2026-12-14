@@ -33,6 +33,8 @@ constexpr ntr::AimProfile profile_of(int item) {
 // One frame (game thread): `peek32` reads the game's memory; `held`: the player's DS buttons; `link_free`: Link can
 // move this frame. The profile is None wherever the pointer stays (no item held ready, the temple's hall).
 ntr::AimCtx context(const std::function<uint32_t(uint32_t)>& peek32, uint32_t held, bool link_free);
+// The last frame given to context(): the game has the item in use (its button on the touch screen too, not only L / R).
+bool using_item();
 // The last context's raw readings, for the PH_PAD_DEBUG line ("item 5 using 1 ...").
 std::string debug_text();
 
