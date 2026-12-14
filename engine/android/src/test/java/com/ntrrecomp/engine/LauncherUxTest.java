@@ -188,6 +188,33 @@ public class LauncherUxTest {
         near(0, LauncherUx.fadeStep(1, 0, 32000, 32000));
     }
 
+    @Test public void pickerGeometry() {
+        // Exact picker split in landscape, mirrored; equal only mid-animation.
+        near(770.0 / 1280, LauncherUx.pickerSeamFraction(0, true));
+        near(510.0 / 1280, LauncherUx.pickerSeamFraction(1, true));
+        near(.5, LauncherUx.pickerSeamFraction(.5, true));
+        // Portrait: chosen game dominant, other a tappable sliver, never pinched shut.
+        near(.74, LauncherUx.pickerSeamFraction(0, false));
+        near(.26, LauncherUx.pickerSeamFraction(1, false));
+        assertTrue(LauncherUx.pickerSeamAt(0, false, 1, .46) < .86);
+        assertTrue(LauncherUx.pickerSeamAt(1, false, 0, .46) > .14);
+        // Slant leans right at the top, left at the bottom, exact at mid height.
+        assertTrue(LauncherUx.pickerSeamAt(0, true, 0, 1280.0 / 720) > 770.0 / 1280);
+        assertTrue(LauncherUx.pickerSeamAt(0, true, 1, 1280.0 / 720) < 770.0 / 1280);
+        near(770.0 / 1280, LauncherUx.pickerSeamAt(0, true, .5, 1280.0 / 720));
+        // 0.28 s linear side, smoothstep at draw; reduced motion lands at once.
+        near(0, LauncherUx.pickerRaw(0, 1, 0, false));
+        near(.5, LauncherUx.pickerRaw(0, 1, 140, false));
+        near(1, LauncherUx.pickerRaw(0, 1, 280, false));
+        near(1, LauncherUx.pickerRaw(0, 1, 1, true));
+        assertTrue(LauncherUx.pickerSeamFraction(.25, true) > .56);  // eased, not linear
+        near(1, LauncherUx.pickerOn(0, 0)); near(0, LauncherUx.pickerOn(0, 1));
+        assertEquals(0, LauncherUx.pickerHit(.2, .6));
+        assertEquals(1, LauncherUx.pickerHit(.8, .6));
+        near(1, LauncherUx.pickerLight(1, false)); near(.42, LauncherUx.pickerLight(0, false));
+        near(.52, LauncherUx.pickerLight(1, true)); near(.30, LauncherUx.pickerLight(0, true));
+    }
+
     @Test public void canonicalKeys() {
         assertEquals("splash_fade", LauncherUx.KEY_SPLASH_FADE);
         assertEquals("continue_picture", LauncherUx.KEY_CONTINUE_PICTURE);

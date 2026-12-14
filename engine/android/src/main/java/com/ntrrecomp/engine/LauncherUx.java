@@ -1,6 +1,6 @@
 package com.ntrrecomp.engine;
 
-/** Pure launcher-UX decisions shared in spirit with the Switch/PC launchers: same keys and
+/** Pure launcher-UX decisions shared in spirit with the picker/PC launchers: same keys and
  *  defaults, native Android rendering. No game data: the continue picture is the player's own
  *  resume picture read in place, the music is made on the phone from the player's own ROM, and
  *  the scenes and intro mark are original shape-drawn art. Everything here is unit-tested
@@ -18,7 +18,7 @@ final class LauncherUx {
     static final String KEY_LAYOUT = "launcher_layout"; // 0 original, 1 side by side
     static final long PICTURE_MAX_SKEW_MS = 10L * 60L * 1000L;
 
-    // Round-2 intro, generic (Android) ending: identical beats to the PC/Switch composition to
+    // Round-2 intro, generic (Android) ending: identical beats to the PC/picker composition to
     // 1.62 s, a longer settled dwell to 2.70 s, then a crossfade in place to the
     // already-composed Android home (no seam clone), control at 3.00, matching Windows.
     // Reduced motion: settled composition in over 300 ms, hold, out 1.40-1.70.
@@ -177,6 +177,35 @@ final class LauncherUx {
     static int clampLayout(int v) { return v == 1 ? 1 : 0; }
     static boolean focusLayout(int layout, boolean suite, int games) { return clampLayout(layout) == 1 && suite && games == 2; }
 
+    // ---- Side-by-side picker, the two-game picker -------------------------------------------------
+    // picker home, 1280x720: the chosen game is 770 px at the seam's mid height, the other
+    // 510, the seam slants 0.16 px right per px up, and the side moves linearly in 0.28 s
+    // with smoothstep applied at draw. Landscape keeps those exact proportions. Portrait has
+    // far less width to share, so the chosen game takes 74 percent and the other is a dimmed
+    // sliver you can still tap; the slant softens so the sliver never pinches shut.
+    static final long PICKER_MS = 280;
+    static double pickerRaw(double from, double to, long elapsedMs, boolean reduced) {
+        if (reduced || elapsedMs >= PICKER_MS) return to;
+        if (elapsedMs <= 0) return from;
+        return lerp(from, to, elapsedMs / (double) PICKER_MS);
+    }
+    static double pickerSeamFraction(double raw, boolean landscape) {
+        final double chosen = landscape ? 770.0 / 1280.0 : .74;
+        return lerp(chosen, 1 - chosen, smooth(raw));
+    }
+    /** Seam x as a fraction of width at a height fraction (0 top, 1 bottom). */
+    static double pickerSeamAt(double raw, boolean landscape, double yFrac, double aspect) {
+        final double slant = (landscape ? .16 : .07) / Math.max(.2, aspect);
+        return pickerSeamFraction(raw, landscape) + (.5 - clamp01(yFrac)) * slant;
+    }
+    static double pickerOn(double raw, int index) { return clamp01(1 - Math.abs(smooth(raw) - index)); }
+    static int pickerHit(double xFrac, double seamFrac) { return xFrac < seamFrac ? 0 : 1; }
+    /** picker light: scene chosen 1.00, other 0.42; a continue picture sits darker under
+     *  the titles, 0.52 chosen and 0.30 other. */
+    static double pickerLight(double on, boolean continuePicture) {
+        return continuePicture ? .30 + .22 * clamp01(on) : .42 + .58 * clamp01(on);
+    }
+
     /** Puzzle jingle on a user Play/Continue only: sounds on (either mode, as on PC), a ROM
      *  to make it from, and never in front of a benchmark or continue relaunch. */
     static boolean launchJingleWanted(int sounds, boolean hasRom, boolean straightToGame) {
@@ -190,7 +219,7 @@ final class LauncherUx {
         return Math.min(1500L, (samples / (long) channels) * 1000L / rate);
     }
 
-    /** 0..10, shown x10%, heard quadratic (the PC/Switch gain). */
+    /** 0..10, shown x10%, heard quadratic (the PC/picker gain). */
     static double volumeGain(int volume) {
         final double v = clampVolume(volume);
         return v * v / 100.0;
