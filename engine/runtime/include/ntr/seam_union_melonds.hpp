@@ -39,6 +39,7 @@ struct FfccUnion {
     std::array<Polygon*, 2048> saved{};
     u32 saved_n = 0;
     bool swapped = false;
+    bool last_probe = false;
     uint64_t frame = 0;
     double m[4][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
     double good_m[4][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};  // the last good fit's
@@ -113,6 +114,10 @@ inline void ffcc_union_before(GPU3D& g, FfccUnion*& u, int screen, int probe_onl
         return;
     }
     if (!u) u = new FfccUnion();
+    if (u->last_probe != (probe_only != 0)) {
+        u->last_probe = (probe_only != 0);
+        u->top.n = 0;
+    }
     u->frame++;
     const int n = (int)std::min<u32>(g.RenderNumPolygons, 2048);
     const auto key_of = [&](const Polygon* p, uint64_t& key, unsigned char& clipped) {

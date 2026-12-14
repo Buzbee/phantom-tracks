@@ -1773,7 +1773,7 @@ private:
         // the wide picture to a 4:3 one with black sides every frame, and the layout with it: a shaking, narrow scene.
         // While engine A changes screens every frame, each screen shows engine A's own (wide) picture from the frame
         // it was last there, kept by the presenter, and both screens are wide.
-        const int extra = view.wide ? frame.wide_extra : 0;  // (0 until the renderer has made the change)
+        const int extra = (view.wide || boss_cam_extra_ > 0) ? frame.wide_extra : 0;  // (0 until the renderer has made the change)
         // (Once per emulated frame: the pictures between frames at 120-240 Hz show the same screens.)
         const bool moved = count_game_frame && last_wide_layer_ >= 0 && frame.wide_layer != last_wide_layer_;
         const int before_wide_layer = last_wide_layer_;  // (the screen engine A was on in the frame before this one)
@@ -1781,7 +1781,7 @@ private:
             last_wide_layer_ = frame.wide_layer;
             dual_run_ = moved ? std::min(dual_run_ + 1, 1000) : 0;
             dual_still_ = moved ? 0 : std::min(dual_still_ + 1, 1000);
-            dual_3d_ = extra > 0 && frame.gl_texture && (dual_run_ >= 4 || (dual_3d_ && dual_still_ < 3));
+            dual_3d_ = frame.gl_texture && (dual_run_ >= 4 || (dual_3d_ && dual_still_ < 3));
             // 3D at the display's rate (frame_rate 2..5) when the renderer took it (a GL renderer; the software one
             // stays at 60 fps interpolation).
             static constexpr double kDisplayHz[6] = {0, 0, 120, 144, 165, 240};
@@ -1835,6 +1835,14 @@ private:
             want_boss_cam = ntr::one_camera_on(view.one_camera, boss, dual_3d_, frame.gl_texture,
                                                view.layout == Layout::Both, two_displays, false, wide_view);
             boss_cam = want_boss_cam && !union_off_;
+            const int want_cam_extra = boss_cam ? ntr::one_camera_wide_extra(w, h) : 0;
+            if (want_cam_extra != boss_cam_extra_) {
+                boss_cam_extra_ = want_cam_extra;
+                auto vs = video_for(view);
+                if (want_cam_extra > 0) vs.wide_extra = want_cam_extra;
+                rt_->set_video(vs);
+                video_asked_ = frames_;
+            }
             const int why = (boss ? 1 : 0) | (play ? 2 : 0) | (dual_3d_ ? 4 : 0) | (frame.gl_texture ? 8 : 0) |
                             (union_off_ ? 16 : 0) | (boss_cam ? 32 : 0) | (view.one_camera ? 64 : 0);
             const bool tick = boss_cam && ffcc_seam_union && frames_ - one_cam_logged_ >= 120;
@@ -2572,6 +2580,7 @@ private:
     ntr::SingleOneCamera one_cam_;   // two-screen 3D as one picture (single_draw.hpp, ntr/seam_camera.h)
     bool union_off_ = false;         // its halves were not one camera: the two halves for now (ntr::UnionLatch)
     ntr::UnionLatch union_latch_;
+    int boss_cam_extra_ = 0;         // (exact wide_extra requested for OneCamera's window aspect ratio)
     int one_cam_why_ = 0;            // (one camera: last logged reason bits)
     uint64_t one_cam_logged_ = 0;    // (and frame of the last 2s union log)
     int last_wide_layer_ = -1;    // two-screen 3D: the screen engine A was on last frame,

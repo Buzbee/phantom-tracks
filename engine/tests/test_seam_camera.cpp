@@ -569,7 +569,13 @@ static void test_boss_fights() {
     CHECK(st_l.update("b_last2", true, 0, st_bad));
     CHECK(!st_l.update("b_snow", true, 0, st_bad));    // new b_* scene resets latch
     CHECK(st_bad == 0);
-    // SeamView (s = 2.0, cy = 1, k = 1) + OneCameraHud framing on 16:9 (1920x1080, extra 43) and 20:9 (2712x1220, extra 90).
+    // one_camera_wide_extra: exact per-side wide columns for any window aspect > 4:3 (16:10, 16:9, 20:9, 21:9).
+    CHECK(one_camera_wide_extra(1024, 768) == 0);
+    CHECK(one_camera_wide_extra(1920, 1200) == 26);
+    CHECK(one_camera_wide_extra(1920, 1080) == 43);
+    CHECK(one_camera_wide_extra(2712, 1220) == 85);
+    CHECK(one_camera_wide_extra(2560, 1080) == 96);
+    // SeamView (s = 2.0, cy = 1, k = 1) + OneCameraHud framing on 16:9 (1920x1080, extra 43) and 20:9 (2712x1220, extra 85).
     const SeamView saved_sv = seam_view();
     seam_view() = SeamView{};
     {
@@ -580,11 +586,12 @@ static void test_boss_fights() {
         CHECK(near(f16.views.bottom.y, 540.0f, 0.5f) && near(f16.views.bottom.h, f16.picture.h / 2.0f, 0.5f));
         CHECK(near(f16.hud.w, 1920.0f, 0.5f) && f16.hud.x >= -0.5f && f16.hud.y >= 0.0f &&
               f16.hud.x + f16.hud.w <= 1920.5f && f16.hud.y + f16.hud.h <= 1080.5f);
-        const SingleViews f20 = compute_single_views(2712, 1220, SingleScene::OneCamera, 90, 2);
-        CHECK(near(f20.picture.h, 1220.0f, 0.5f) && near(f20.picture.x + f20.picture.w / 2, 1356.0f, 0.5f));
-        CHECK(near(f20.views.top.y, f20.picture.y, 0.5f) && near(f20.views.top.h, 1220.0f / 2.0f, 0.5f));
-        CHECK(near(f20.views.bottom.y, 610.0f, 0.5f) && near(f20.views.bottom.h, 1220.0f / 2.0f, 0.5f));
-        CHECK(near(f20.hud.w, 2712.0f, 0.5f) && f20.hud.x >= -0.5f && f20.hud.y >= 0.0f &&
+        const SingleViews f20 = compute_single_views(2712, 1220, SingleScene::OneCamera, 85, 2);
+        CHECK(near(f20.picture.h, 1220.0f, 3.0f) && near(f20.picture.w, 2712.0f, 0.5f));
+        CHECK(near(f20.views.top.y, f20.picture.y, 0.5f) && near(f20.views.top.h, f20.picture.h / 2.0f, 0.5f));
+        CHECK(near(f20.views.bottom.y, 610.0f, 0.5f) && near(f20.views.bottom.h, f20.picture.h / 2.0f, 0.5f));
+        CHECK(near(f20.hud.h, 1220.0f, 0.5f) && near(f20.hud.w, 2712.0f, 6.0f) &&
+              f20.hud.x >= 0.0f && f20.hud.y >= -0.5f &&
               f20.hud.x + f20.hud.w <= 2712.5f && f20.hud.y + f20.hud.h <= 1220.5f);
     }
     seam_view() = saved_sv;

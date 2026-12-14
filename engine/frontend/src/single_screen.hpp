@@ -418,6 +418,15 @@ inline bool boss_course_st(const char* course) {
     return course && course[0] == 'b' && course[1] == '_' && course[2] != 0;
 }
 
+// Exact widescreen extra columns per side (clamped to 0..96 -> at most 448 px wide) for the window's aspect ratio,
+// so OneCamera fills any aspect ratio > 4:3 (16:10, 16:9, 20:9, 21:9) with no black bars and pins the HUD to the
+// four corners.
+inline int one_camera_wide_extra(int win_w, int win_h) {
+    if (win_w <= 0 || win_h <= 0 || int64_t(win_w) * 3 <= int64_t(win_h) * 4) return 0;
+    const int extra = int(std::lround((192.0f * float(win_w) / float(win_h) - 256.0f) * 0.5f));
+    return std::clamp(extra, 1, 96);
+}
+
 // Whether the one camera takes the window this frame. `boss_fight`: the game's test (in play, a boss course), `dual_3d`:
 // 3D on both screens, `gpu`: a GPU renderer (layer renders), `both`: the Screen setting is Both, `two_displays`: a
 // second display shows one screen, `halves`: the union said the halves are two cameras (UnionLatch), `wide`: the
