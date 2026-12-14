@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <cstring>
 
+#include "continue_capture.hpp"
 #include "font8x8_basic.h"
 #include "frontend/glad/glad.h"  // (melonDS's GL loader, which the runtime's GPU renderer uses too)
 #include "stb_truetype.h"
@@ -257,11 +258,13 @@ void GlPresenter::shutdown() {
 }
 
 
-void GlPresenter::begin(int width, int height) {
+void GlPresenter::begin(int width, int height) { begin_to(0, width, height); }
+
+void GlPresenter::begin_to(unsigned framebuffer, int width, int height) {
     width_ = width > 0 ? width : 1;
     height_ = height > 0 ? height : 1;
     // The runtime's GPU renderer leaves its own state behind: set everything this draw relies on.
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
     glViewport(0, 0, width_, height_);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_STENCIL_TEST);
@@ -1119,6 +1122,73 @@ bool GlPresenter::read_screens(const ntr::Frame& frame, std::vector<uint32_t>& o
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
     if (kEs)  // (RGBA bytes: to 0xAARRGGBB)
         for (uint32_t& p : out) p = (p & 0xFF00FF00u) | (p & 0xFFu) << 16 | (p >> 16 & 0xFFu);
+    return true;
+}
+
+bool GlPresenter::read_continue_screen(const ntr::Frame& frame, int layer, std::vector<uint32_t>& out, int& width,
+                                       int& height) {
+    if (!program_ || layer < 0 || layer > 1 || !(frame.gl_texture || (frame.top && frame.bottom))) return false;
+    int source = 1;  // the software renderer pointers are DS size
+    if (frame.gl_texture) {
+        int w = 0, h = 0;
+        glBindTexture(GL_TEXTURE_2D_ARRAY, frame.gl_texture);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &w);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_HEIGHT, &h);
+        if (w <= 0 || h < 192 || h % 192) return false;
+        source = h / 192;
+    }
+    const bool wide = frame.gl_texture && frame.wide_extra > 0 && layer == frame.wide_layer;
+    const int scale = continue_capture::canvas_scale(source);
+    const int w = (256 + (wide ? 2 * frame.wide_extra : 0)) * scale, h = 192 * scale;
+    int most = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &most);
+    if (most > 0 && (w > most || h > most)) return false;
+
+    // One texture and framebuffer, made and let go here: a capture at quit keeps no state of its own.
+    GLuint tex = 0, fbo = 0;
+    glGenTextures(1, &tex);
+    glGenFramebuffers(1, &fbo);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+    const bool whole = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    if (!whole) {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glDeleteFramebuffers(1, &fbo);
+        glDeleteTextures(1, &tex);
+        return false;
+    }
+    const int was_w = width_, was_h = height_;
+    begin_to(fbo, w, h);
+    // Nearest: at the renderer's own scale this is its pixels exactly, below 4x their exact blocks (no detail
+    // invented, none blurred away). No menu, FPS counter, touch zones or layout boards: the screen and its words.
+    screen(frame, layer, {0, 0, float(w), float(h)}, false, wide);
+    HudMove hud[32]{};
+    const int hud_count = wide ? std::clamp(frame.hud_moves, 0, 32) : 0;
+    for (int i = 0; i < hud_count; i++) {
+        const auto& m = frame.hud_move[i];
+        hud[i] = {m.x0, m.y0, m.x1, m.y1, m.dx};
+    }
+    draw_hd_text(layer, {0, 0, float(w), float(h)}, wide ? frame.wide_extra : 0, hud_count ? hud : nullptr, hud_count);
+    out.resize(size_t(w) * h);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+    glReadPixels(0, 0, w, h, kEs ? GL_RGBA : GL_BGRA, GL_UNSIGNED_BYTE, out.data());
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindVertexArray(0);
+    glUseProgram(0);
+    glDeleteFramebuffers(1, &fbo);
+    glDeleteTextures(1, &tex);
+    width_ = was_w, height_ = was_h;  // (the next begin() sets the rest, as it always does)
+    // A framebuffer reads back bottom row first; the picture is rows top to bottom.
+    for (int y = 0; y < h / 2; y++)
+        for (int x = 0; x < w; x++) std::swap(out[size_t(y) * w + x], out[size_t(h - 1 - y) * w + x]);
+    if (kEs)  // (RGBA bytes: to 0xAARRGGBB)
+        for (uint32_t& p : out) p = (p & 0xFF00FF00u) | (p & 0xFFu) << 16 | (p >> 16 & 0xFFu);
+    width = w, height = h;
     return true;
 }
 

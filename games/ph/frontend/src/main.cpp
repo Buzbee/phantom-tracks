@@ -103,6 +103,7 @@
 #include "ph_warp.hpp"  // (the Android menu's warp rows)
 #include "ph_text.hpp"
 #include "ph_dialogue.hpp"
+#include "continue_capture.hpp"
 #include "png.hpp"
 #include "gl_present.hpp"
 #include "button_map.hpp"
@@ -1540,6 +1541,7 @@ public:
             resume_cleared_ = true;
             std::error_code ec;
             for (const char* ext : {"state", "png", "txt"}) fs::remove(slot_file(s_.state_dir, kResumeSlot, ext), ec);
+            ntr::continue_capture::clear(s_.state_dir);  // (its continue picture with it)
             s_.states_version++;
         }
     }
@@ -1556,6 +1558,9 @@ public:
         if (resume_pending_) resume_pending_ = false, s_.state_save = kResumeSlot;  // (asked for during this one)
         if (state.empty()) return s_.say("Could not save now: try again in a moment");
         if (slot == kDevSlot) return save_dev_state(state);
+        // The old continue picture goes before the new state replaces the old one, so a blank frame or a failed
+        // write leaves none, never an old picture beside a newer state (continue_capture.hpp).
+        if (slot == kResumeSlot) ntr::continue_capture::clear(s_.state_dir);
         if (!write_file_atomic(slot_file(s_.state_dir, slot, "state"), state))
             return s_.say("Could not write slot " + std::to_string(slot));
         if (!thumb_.empty()) ntr::write_png(slot_file(s_.state_dir, slot, "png").string(), thumb_.data(), kW, kH * 2);
@@ -1563,6 +1568,11 @@ public:
         char when[32] = "saved";
         if (const std::tm* t = std::localtime(&now)) std::strftime(when, sizeof when, "%m-%d %H:%M", t);
         std::ofstream(slot_file(s_.state_dir, slot, "txt"), std::ios::trunc) << when << "\n";
+        // Last, after resume.png, so the launcher takes this one (the newest current picture, a tie to it).
+        if (slot == kResumeSlot && !resume_picture_.empty() &&
+            !ntr::continue_capture::write(s_.state_dir, resume_picture_, ntr::write_png))
+            std::fprintf(stderr, "state: no continue picture (the resume state is written)\n");
+        resume_picture_ = {};
         s_.states_version++;
         if (slot == kResumeSlot) {
             resume_cleared_ = false;  // (a new one: the next cartridge save makes it old again)
@@ -1637,6 +1647,20 @@ private:
             for (int y = 0; y < kH * 2; y++)
                 for (int x = 0; x < kW; x++)
                     thumb_[size_t(y) * kW + size_t(x)] = pixels[size_t(y * h / (kH * 2)) * size_t(w) + size_t(x * w / kW)];
+        resume_picture_ = {};
+        if (slot == kResumeSlot) {
+            // The launcher continue picture, from the frame being shown: the renderer's own resolution with its
+            // vector HD text, no reconfigured renderer and no extra emulated frame (continue_capture.hpp). The
+            // state itself is taken at the game's next moment, as the thumbnail always was. Every failure is no
+            // picture: the launcher falls back to resume.png, and saving and quitting go on.
+#ifndef __ANDROID__
+            if (!(gl_ && have_last_ &&
+                  gl_->read_continue_screen(last_, 1, resume_picture_.px, resume_picture_.w, resume_picture_.h)))
+#endif
+                resume_picture_ = ntr::continue_capture::bottom_half(
+                    pixels, w, h, have_last_ ? last_.wide_extra : 0, have_last_ ? last_.wide_layer : 0);
+            ntr::continue_capture::prepare(resume_picture_);  // (blank or oversize: no picture)
+        }
         save_slot_ = slot;
         std::fprintf(stderr, "state: saving to slot %d (at the game's next moment)\n", slot);
         rt_->set_state_flags(s_.sandboxed.load() ? ntr::kStateSandbox : 0u);
@@ -2534,6 +2558,7 @@ private:
     bool resume_cleared_ = false;  // the resume state was deleted as older than a cartridge save
     bool resume_pending_ = false;  // the resume state was asked for while another state was being saved
     std::vector<uint32_t> thumb_;        // the picture of the state being saved
+    ntr::continue_capture::Picture resume_picture_;  // the launcher continue picture, the resume slot only
     uint64_t frames_ = 0;
     uint64_t video_asked_ = 0;  // the frame of the last renderer change asked for
     uint64_t fps_since_ = 0, fps_frames_ = 0;  // (the FPS counter)
