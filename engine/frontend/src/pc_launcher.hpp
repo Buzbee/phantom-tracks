@@ -308,6 +308,9 @@ private:
     float smooth_build_pct_ = 0.0f;
     bool suite_canvas_ = false;  // 1280x720 design units, scaled whole
     int game_row_ = 0, opt_row_ = 0, return_page_ = 0, options_from_ = 0;
+    // The page the controller map goes back to. Kept apart from return_page_ (where Settings and About go back to):
+    // sharing it, Settings > Controls > the map > Back left Settings going back to itself, with no way home by Esc or B.
+    int map_return_ = 1;
     uint64_t stick_ready_ = 0;
     std::string note_;
     bool splash_swallow_ = false;  // the skip press, until released

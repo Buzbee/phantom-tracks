@@ -2413,7 +2413,7 @@ Action Window::activate(View& view, const std::vector<Stop>& stops, int index) {
             case kUiReport: return Action::ReportBug;
             case kUiGitHub: return Action::OpenGitHub;
             case kUiFolder: return Action::OpenFolder;
-            case kUiRemap: return_page_ = page_; page_ = 3; focus_ = 0; return Action::None;
+            case kUiRemap: map_return_ = page_; page_ = 3; focus_ = 0; return Action::None;
             case kUiPlay: return suite_key(view, kInConfirm);
             case kUiDetails: return suite_key(view, kInDetails);
             case kUiOptions: return page_ == 5 ? Action::None : suite_key(view, kInOptions);
@@ -2524,7 +2524,7 @@ Action Window::activate(View& view, const std::vector<Stop>& stops, int index) {
         return Action::None;
     }
     if (s.action == Action::OpenControllerMap) {
-        return_page_ = page_; page_ = 3;
+        map_return_ = page_; page_ = 3;
         listening_ds_ = -1;
         listening_extra_ = -1;
         listening_action_ = -1;
@@ -2532,7 +2532,7 @@ Action Window::activate(View& view, const std::vector<Stop>& stops, int index) {
         return Action::None;
     }
     if (s.action == Action::CloseControllerMap) {
-        page_ = return_page_;
+        page_ = map_return_;
         listening_ds_ = -1;
         listening_extra_ = -1;
         listening_action_ = -1;
@@ -2731,7 +2731,7 @@ Action Window::run(View& view) {
                     continue;
                 }
                 if (sc == SDL_SCANCODE_ESCAPE && page_ != 0) {
-                    page_ = (page_ == 3) ? return_page_ : (suite(view) ? return_page_ : 0);
+                    page_ = (page_ == 3) ? map_return_ : (suite(view) ? return_page_ : 0);
                     continue;
                 }
                 if (page_ == 1 && (sc == SDL_SCANCODE_PAGEDOWN || sc == SDL_SCANCODE_PAGEUP))
@@ -2794,7 +2794,7 @@ Action Window::run(View& view) {
                     const Action a = activate(view, stops, focus_);
                     if (a != Action::None) return a;
                 } else if ((pad_b == ntr::kPadEast || pad_b == ntr::kPadWest) && page_ != 0) {
-                    page_ = (page_ == 3) ? return_page_ : (suite(view) ? return_page_ : 0);
+                    page_ = (page_ == 3) ? map_return_ : (suite(view) ? return_page_ : 0);
                 }
             }
         } while (SDL_PollEvent(&e));
