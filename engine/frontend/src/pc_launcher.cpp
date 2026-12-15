@@ -9,6 +9,14 @@
 
 #include "stb_truetype.h"
 
+// The controller illustrations (cmake/ControllerArt.cmake): Kenney's Input Prompts, CC0.
+namespace ntr_controller_art {
+extern const unsigned char kSwitchProData[];
+extern const size_t kSwitchProDataSize;
+extern const unsigned char kXboxSeriesData[];
+extern const size_t kXboxSeriesDataSize;
+}  // namespace ntr_controller_art
+
 namespace ntr::launcher {
 namespace {
 
@@ -188,6 +196,81 @@ std::string key_label(int sc) {
     if (sc <= 0) return "None";
     const char* n = SDL_GetScancodeName(static_cast<SDL_Scancode>(sc));
     return (n && *n) ? std::string(n) : ("Key " + std::to_string(sc));
+}
+
+// The mapping page's controller: a full Kenney illustration (a Switch Pro pad for the Nintendo layout, an Xbox
+// Series pad for the Xbox one), not a shell drawn from rounded rectangles. The art is a white silhouette on a
+// 64 by 64 canvas with the sticks, the dpad and the face buttons cut out of it, and every centre below is read
+// from the pack's own vector file, so the chips and the clickable spots sit on the illustrated controls rather
+// than near them. The pack draws no shoulders and no Back or Start, so those four are pills where the real pad
+// has them: the shoulders above the shell, Back and Start either side of the middle. One table feeds both the
+// layout (the hit spots) and the drawing, so the two cannot drift apart.
+struct PadArt {
+    const unsigned char* png;
+    size_t png_size;
+    float lstick[2], rstick[2], dpad[2];
+    float dpad_reach;  // the dpad's centre to one direction's centre (a cross on the Pro, a disc on the Xbox)
+    float back[2], start[2];
+    float north[2], south[2], west[2], east[2];
+};
+const PadArt kSwitchProArt{ntr_controller_art::kSwitchProData, ntr_controller_art::kSwitchProDataSize,
+                           {19, 24}, {38, 32}, {25, 32}, 2.0f, {26.5f, 18.2f}, {37.5f, 18.2f},
+                           {45, 22}, {45, 28}, {41, 25}, {49, 25}};
+const PadArt kXboxSeriesArt{ntr_controller_art::kXboxSeriesData, ntr_controller_art::kXboxSeriesDataSize,
+                            {20.5f, 23.5f}, {36, 32}, {25.5f, 32.5f}, 2.2f, {26.8f, 20}, {37.2f, 20},
+                            {43, 21}, {43, 29}, {39, 25}, {47, 25}};
+
+// Which pad to show. An exact preset shows its own; a custom map shows the preset it matches in more buttons
+// (the Xbox one on a tie, as it is the default), and the chips on it always name the DS button really bound
+// there, so a custom map never claims a button it does not have.
+const PadArt& pad_art_for(const ntr::ButtonMap& m) {
+    const ntr::ButtonMap nin = ntr::nintendo_button_map(), xbox = ntr::xbox_button_map();
+    int nin_same = 0, xbox_same = 0;
+    for (int ds = 0; ds < ntr::kDsButtons; ds++) {
+        nin_same += m.pad[size_t(ds)] == nin.pad[size_t(ds)] ? 1 : 0;
+        xbox_same += m.pad[size_t(ds)] == xbox.pad[size_t(ds)] ? 1 : 0;
+    }
+    return nin_same > xbox_same ? kSwitchProArt : kXboxSeriesArt;
+}
+
+struct PadSpot {
+    SDL_FRect at;   // in the art's 64 by 64 canvas
+    float radius;   // likewise
+};
+PadSpot pad_spot(const PadArt& a, int pad_b) {
+    auto spot = [](float cx, float cy, float w, float h, float r) {
+        return PadSpot{{cx - w * 0.5f, cy - h * 0.5f, w, h}, r};
+    };
+    const float d = a.dpad_reach;
+    switch (pad_b) {
+        case ntr::kPadLeftShoulder: return spot(17.5f, 12.2f, 8.5f, 2.7f, 1.2f);
+        case ntr::kPadRightShoulder: return spot(46.5f, 12.2f, 8.5f, 2.7f, 1.2f);
+        case ntr::kPadBack: return spot(a.back[0], a.back[1], 3.6f, 2.2f, 1.1f);
+        case ntr::kPadStart: return spot(a.start[0], a.start[1], 3.6f, 2.2f, 1.1f);
+        case ntr::kPadUp: return spot(a.dpad[0], a.dpad[1] - d, 2.5f, 2.3f, 0.6f);
+        case ntr::kPadDown: return spot(a.dpad[0], a.dpad[1] + d, 2.5f, 2.3f, 0.6f);
+        case ntr::kPadLeft: return spot(a.dpad[0] - d, a.dpad[1], 2.3f, 2.5f, 0.6f);
+        case ntr::kPadRight: return spot(a.dpad[0] + d, a.dpad[1], 2.3f, 2.5f, 0.6f);
+        case ntr::kPadNorth: return spot(a.north[0], a.north[1], 3.9f, 3.9f, 1.95f);
+        case ntr::kPadSouth: return spot(a.south[0], a.south[1], 3.9f, 3.9f, 1.95f);
+        case ntr::kPadWest: return spot(a.west[0], a.west[1], 3.9f, 3.9f, 1.95f);
+        case ntr::kPadEast: return spot(a.east[0], a.east[1], 3.9f, 3.9f, 1.95f);
+        default: return spot(32, 32, 3, 3, 1.5f);
+    }
+}
+
+// The art's canvas placed in the diagram's box: the shoulders at the top and the grips at the bottom both fit,
+// with the pad as large as the box allows.
+struct Diagram {
+    float ox = 0, oy = 0, unit = 1;
+    SDL_FRect rect(const SDL_FRect& art) const {
+        return {ox + art.x * unit, oy + art.y * unit, art.w * unit, art.h * unit};
+    }
+    SDL_FRect canvas() const { return rect({0, 0, 64, 64}); }
+};
+Diagram controller_diagram(float x, float y, float w, float h) {
+    const float unit = std::min(w / 51.0f, h / 41.0f);
+    return {x + w * 0.5f - 32.0f * unit, y + h * 0.48f - 29.5f * unit, unit};
 }
 
 }  // namespace
@@ -714,14 +797,13 @@ std::vector<Window::Stop> Window::layout(const View& view) const {
         const float right_x = px + left_w + 18.0f;
         const float right_w = pw - left_w - 18.0f;
 
-        // Diagram clickable hotspots for each mapped physical pad button
+        // Diagram clickable hotspots for each mapped physical pad button, on the illustrated controls
         const float diag_x = px + 18.0f;
         const float diag_y = card_y + 46.0f;
         const float diag_w = left_w - 36.0f;
         const float diag_h = std::max(180.0f, card_h - 160.0f);
-        const float gcx = diag_x + diag_w * 0.5f;
-        const float gcy = diag_y + diag_h * 0.48f;
-        const float sc = std::min(diag_w / 340.0f, diag_h / 210.0f);
+        const Diagram diag = controller_diagram(diag_x, diag_y, diag_w, diag_h);
+        const PadArt& art = pad_art_for(view.buttons);
 
         if (view.vehicle_pages && controls_mode_ > 0) {  // a vehicle's page: its reset, its actions down the right
             const ntr::VehicleSet set = ntr::VehicleSet(controls_mode_ - 1);
@@ -742,28 +824,16 @@ std::vector<Window::Stop> Window::layout(const View& view) const {
             }
             return stops;
         }
-        auto add_pad_spot = [&](int pad_b, SDL_FRect r) {
+        for (const int pad_b : {ntr::kPadLeftShoulder, ntr::kPadRightShoulder, ntr::kPadBack, ntr::kPadStart,
+                                ntr::kPadUp, ntr::kPadDown, ntr::kPadLeft, ntr::kPadRight, ntr::kPadNorth,
+                                ntr::kPadSouth, ntr::kPadWest, ntr::kPadEast}) {
             const int ds = ntr::ds_of_pad(view.buttons, pad_b);
-            if (ds < 0) return;
+            if (ds < 0) continue;
             Stop s;
-            s.at = r;
+            s.at = diag.rect(pad_spot(art, pad_b).at);
             s.control_ds = ds;
             stops.push_back(s);
-        };
-        add_pad_spot(ntr::kPadLeftShoulder, {gcx - 118 * sc, gcy - 86 * sc, 56 * sc, 20 * sc});
-        add_pad_spot(ntr::kPadRightShoulder, {gcx + 62 * sc, gcy - 86 * sc, 56 * sc, 20 * sc});
-        add_pad_spot(ntr::kPadBack, {gcx - 36 * sc, gcy - 28 * sc, 26 * sc, 16 * sc});
-        add_pad_spot(ntr::kPadStart, {gcx + 10 * sc, gcy - 28 * sc, 26 * sc, 16 * sc});
-        const float dpx = gcx - 86 * sc, dpy = gcy - 18 * sc, dpr = 16 * sc;
-        add_pad_spot(ntr::kPadUp, {dpx - 10 * sc, dpy - dpr - 10 * sc, 20 * sc, 20 * sc});
-        add_pad_spot(ntr::kPadDown, {dpx - 10 * sc, dpy + dpr - 10 * sc, 20 * sc, 20 * sc});
-        add_pad_spot(ntr::kPadLeft, {dpx - dpr - 10 * sc, dpy - 10 * sc, 20 * sc, 20 * sc});
-        add_pad_spot(ntr::kPadRight, {dpx + dpr - 10 * sc, dpy - 10 * sc, 20 * sc, 20 * sc});
-        const float fcx = gcx + 86 * sc, fcy = gcy - 18 * sc, fcr = 22 * sc, fbr = 12 * sc;
-        add_pad_spot(ntr::kPadNorth, {fcx - fbr, fcy - fcr - fbr, fbr * 2, fbr * 2});
-        add_pad_spot(ntr::kPadSouth, {fcx - fbr, fcy + fcr - fbr, fbr * 2, fbr * 2});
-        add_pad_spot(ntr::kPadWest, {fcx - fcr - fbr, fcy - fbr, fbr * 2, fbr * 2});
-        add_pad_spot(ntr::kPadEast, {fcx + fcr - fbr, fcy - fbr, fbr * 2, fbr * 2});
+        }
 
         // 4 preset buttons at the bottom of left card
         const float pbw = (left_w - 36.0f - 18.0f) / 4.0f;
@@ -1638,7 +1708,7 @@ void Window::draw_splash(const View& view) {
     }
 }
 
-bool Window::capture(View& view, int page, const std::string& path, double splash_t, bool fade_only, int category, int window_w) {
+bool Window::capture(View& view, int page, const std::string& path, double splash_t, bool fade_only, int category, int window_w, int controls_mode) {
     if (!renderer_) return false;
     suite_canvas_ = suite(view);
     SDL_SetWindowSize(window_, window_w, 720);
@@ -1646,6 +1716,7 @@ bool Window::capture(View& view, int page, const std::string& path, double splas
     page_ = page;
     picker_from_ = picker_to_ = std::clamp(view.selected_game, 0, 1);  // a settled seam in a still
     if (category >= 0) { category_ = category; scroll_y_ = 0; }
+    if (controls_mode >= 0) controls_mode_ = controls_mode;  // the mapping page: On foot, Train or Boat
     hover_ = -1;
     splash_active_ = splash_t >= 0;
     if (splash_active_) {
@@ -1920,75 +1991,97 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
         active_pad = act >= 0 ? vbinds.pad[size_t(act)] : ntr::kPadNone;
     }
 
-    // Draw gamepad geometry
+    // The controller itself: Kenney's illustration for the layout in use, tinted down from its white so it
+    // sits in the card, with a chip on every bindable control naming what is bound there.
     const float diag_x = px + 18.0f;
     const float diag_y = card_y + 46.0f;
     const float diag_w = left_w - 36.0f;
     const float diag_h = std::max(180.0f, card_h - 160.0f);
-    const float gcx = diag_x + diag_w * 0.5f;
-    const float gcy = diag_y + diag_h * 0.48f;
-    const float sc = std::min(diag_w / 340.0f, diag_h / 210.0f);
-
-    // Grips + main shell
-    round_rect({gcx - 134 * sc, gcy - 18 * sc, 64 * sc, 108 * sc}, 26 * sc, kBg, 255);
-    round_border({gcx - 134 * sc, gcy - 18 * sc, 64 * sc, 108 * sc}, 26 * sc, kBorder, 255);
-    round_rect({gcx + 70 * sc, gcy - 18 * sc, 64 * sc, 108 * sc}, 26 * sc, kBg, 255);
-    round_border({gcx + 70 * sc, gcy - 18 * sc, 64 * sc, 108 * sc}, 26 * sc, kBorder, 255);
-    round_rect({gcx - 136 * sc, gcy - 66 * sc, 272 * sc, 118 * sc}, 46 * sc, kBg, 255);
-    round_border({gcx - 136 * sc, gcy - 66 * sc, 272 * sc, 118 * sc}, 46 * sc, kBorder, 255);
+    const Diagram diag = controller_diagram(diag_x, diag_y, diag_w, diag_h);
+    const PadArt& art = pad_art_for(view.buttons);
+    if (SDL_Texture* tex = ensure_png_texture(art.png, art.png_size)) {
+        SDL_SetTextureColorMod(tex, R(0xC9D4E3), G(0xC9D4E3), B(0xC9D4E3));
+        SDL_SetTextureAlphaMod(tex, 255);
+        const SDL_FRect dst = diag.canvas();
+        SDL_RenderTexture(renderer_, tex, nullptr, &dst);
+    } else {  // no picture: a plain shell under the same controls, so the page still works
+        const SDL_FRect shell = diag.rect({8, 15, 48, 24});
+        round_rect(shell, 8 * diag.unit, kBg, 255);
+        round_border(shell, 8 * diag.unit, kBorder, 255);
+    }
 
     auto ds_short = [](int ds) -> const char* {
         static const char* const kShort[ntr::kDsButtons] = {"A", "B", "X", "Y", "L", "R", "St", "Se", "^", "v", "<", ">"};
         return (ds >= 0 && ds < ntr::kDsButtons) ? kShort[ds] : "";
     };
-
-    auto draw_pad_rect = [&](int pad_b, const SDL_FRect& r, float rad, const char* fallback) {
-        const int ds = ntr::ds_of_pad(view.buttons, pad_b);
-        // (a vehicle's page: the action on the button, the rest dimmed)
-        const int act = vehicle ? ntr::vehicle_action_of_pad(vbinds, vset, pad_b) : -1;
-        const bool hi = vehicle ? (act >= 0 && pad_b == active_pad) : (ds >= 0 && ds == active_ds);
-        round_rect(r, rad, hi ? accent : kCardBg, hi ? 65 : 255);
-        round_border(r, rad, hi ? accent : ((vehicle ? act : ds) >= 0 ? kMuted : kBorder), 255);
-        const char* lbl = vehicle ? (act >= 0 ? ntr::vehicle_action(vset, act).short_label : fallback)
-                                  : ds >= 0 ? ds_short(ds) : fallback;
-        const bool lit = vehicle ? act >= 0 : ds >= 0;
-        const float tw = text_width(lbl, kSmall);
-        text(r.x + (r.w - tw) * 0.5f, r.y + (r.h - 12.0f) * 0.5f, lbl, kSmall, hi ? accent : (lit ? kText : kDim));
+    // One dark chip with its label centred in it. The highlight is an accent ring grown out of the chip plus
+    // the label in the accent, which reads at a glance on the pale pad and on the dark card alike.
+    auto chip = [&](const SDL_FRect& r, float rad, const char* lbl, bool hi, bool lit, int size) {
+        if (hi) round_rect({r.x - 3, r.y - 3, r.w + 6, r.h + 6}, rad + 3, accent, 255);
+        round_rect(r, rad, kBg, 255);
+        round_border(r, rad, hi ? accent : (lit ? kDim : kBorder), 255);
+        if (!*lbl) return;
+        text(r.x + (r.w - text_width(lbl, size)) * 0.5f, r.y + (r.h - kSizes[size]) * 0.5f, lbl, size,
+             hi ? accent : (lit ? kText : kDim));
     };
+    const int face_size = diag.unit >= 7.5f ? kBody : kSmall;
 
-    // Bumpers (LB / RB)
-    draw_pad_rect(ntr::kPadLeftShoulder, {gcx - 118 * sc, gcy - 86 * sc, 56 * sc, 20 * sc}, 8 * sc, "LB");
-    draw_pad_rect(ntr::kPadRightShoulder, {gcx + 62 * sc, gcy - 86 * sc, 56 * sc, 20 * sc}, 8 * sc, "RB");
+    // The sticks are cut out of the art already; they only need naming.
+    for (const auto& stick : {std::pair<const float*, const char*>{art.lstick, "L3"}, {art.rstick, "R3"}}) {
+        const SDL_FRect r = diag.rect({stick.first[0] - 2, stick.first[1] - 2, 4, 4});
+        text(r.x + (r.w - text_width(stick.second, kSmall)) * 0.5f, r.y + (r.h - kSizes[kSmall]) * 0.5f,
+             stick.second, kSmall, kMuted);
+    }
 
-    // Back / Start
-    draw_pad_rect(ntr::kPadBack, {gcx - 36 * sc, gcy - 28 * sc, 26 * sc, 16 * sc}, 6 * sc, "-");
-    draw_pad_rect(ntr::kPadStart, {gcx + 10 * sc, gcy - 28 * sc, 26 * sc, 16 * sc}, 6 * sc, "+");
-
-    // D-Pad cross
-    const float dpx = gcx - 86 * sc, dpy = gcy - 18 * sc, dpr = 16 * sc;
-    round_rect({dpx - 11 * sc, dpy - dpr - 11 * sc, 22 * sc, (dpr + 11 * sc) * 2.0f}, 5 * sc, kCardHover, 255);
-    round_rect({dpx - dpr - 11 * sc, dpy - 11 * sc, (dpr + 11 * sc) * 2.0f, 22 * sc}, 5 * sc, kCardHover, 255);
-    draw_pad_rect(ntr::kPadUp, {dpx - 10 * sc, dpy - dpr - 10 * sc, 20 * sc, 20 * sc}, 4 * sc, "^");
-    draw_pad_rect(ntr::kPadDown, {dpx - 10 * sc, dpy + dpr - 10 * sc, 20 * sc, 20 * sc}, 4 * sc, "v");
-    draw_pad_rect(ntr::kPadLeft, {dpx - dpr - 10 * sc, dpy - 10 * sc, 20 * sc, 20 * sc}, 4 * sc, "<");
-    draw_pad_rect(ntr::kPadRight, {dpx + dpr - 10 * sc, dpy - 10 * sc, 20 * sc, 20 * sc}, 4 * sc, ">");
-
-    // Left & Right Thumbsticks (L3 / R3)
-    const float lsx = gcx - 42 * sc, lsy = gcy + 24 * sc, sr = 20 * sc;
-    const float rsx = gcx + 42 * sc, rsy = gcy + 24 * sc;
-    round_rect({lsx - sr, lsy - sr, sr * 2, sr * 2}, sr, kCardBg, 255);
-    round_border({lsx - sr, lsy - sr, sr * 2, sr * 2}, sr, kBorder, 255);
-    round_rect({rsx - sr, rsy - sr, sr * 2, sr * 2}, sr, kCardBg, 255);
-    round_border({rsx - sr, rsy - sr, sr * 2, sr * 2}, sr, kBorder, 255);
-    text(lsx - text_width("L3", kSmall) * 0.5f, lsy - 6.0f, "L3", kSmall, kDim);
-    text(rsx - text_width("R3", kSmall) * 0.5f, rsy - 6.0f, "R3", kSmall, kDim);
-
-    // Face buttons (N, S, W, E)
-    const float fcx = gcx + 86 * sc, fcy = gcy - 18 * sc, fcr = 22 * sc, fbr = 12 * sc;
-    draw_pad_rect(ntr::kPadNorth, {fcx - fbr, fcy - fcr - fbr, fbr * 2, fbr * 2}, fbr, "N");
-    draw_pad_rect(ntr::kPadSouth, {fcx - fbr, fcy + fcr - fbr, fbr * 2, fbr * 2}, fbr, "S");
-    draw_pad_rect(ntr::kPadWest, {fcx - fcr - fbr, fcy - fbr, fbr * 2, fbr * 2}, fbr, "W");
-    draw_pad_rect(ntr::kPadEast, {fcx + fcr - fbr, fcy - fbr, fbr * 2, fbr * 2}, fbr, "E");
+    const struct {
+        int pad;
+        const char* fallback;
+    } kControls[] = {{ntr::kPadLeftShoulder, "LB"}, {ntr::kPadRightShoulder, "RB"}, {ntr::kPadBack, "-"},
+                     {ntr::kPadStart, "+"},          {ntr::kPadUp, "^"},             {ntr::kPadDown, "v"},
+                     {ntr::kPadLeft, "<"},           {ntr::kPadRight, ">"},          {ntr::kPadNorth, "N"},
+                     {ntr::kPadSouth, "S"},          {ntr::kPadWest, "W"},           {ntr::kPadEast, "E"}};
+    for (const auto& c : kControls) {
+        const PadSpot spot = pad_spot(art, c.pad);
+        const SDL_FRect r = diag.rect(spot.at);
+        const float rad = spot.radius * diag.unit;
+        const bool face = c.pad >= ntr::kPadSouth && c.pad <= ntr::kPadNorth;
+        if (!vehicle) {
+            const int ds = ntr::ds_of_pad(view.buttons, c.pad);
+            chip(r, rad, ds >= 0 ? ds_short(ds) : c.fallback, ds >= 0 && ds == active_ds, ds >= 0,
+                 face ? face_size : kSmall);
+            continue;
+        }
+        // A vehicle's page: only the buttons its actions are on, marked where they are. An action's name is
+        // a word, far wider than a dpad arm, so the word sits clear of the cluster on a short leader line
+        // instead of covering the buttons beside it. The rows on the right are the clickable part, as before.
+        const int act = ntr::vehicle_action_of_pad(vbinds, vset, c.pad);
+        if (act < 0) continue;
+        const bool hi = c.pad == active_pad;
+        chip(r, rad, "", hi, true, kSmall);
+        const float cx = r.x + r.w * 0.5f, cy = r.y + r.h * 0.5f;
+        round_rect({cx - 3, cy - 3, 6, 6}, 3, accent, 255);
+        float dx = 0, dy = 0;  // out of the cluster the button belongs to, in the art's units
+        switch (c.pad) {
+            case ntr::kPadUp: dy = -5.0f; break;
+            case ntr::kPadDown: dy = 5.0f; break;
+            case ntr::kPadLeft: dx = -6.5f; break;
+            case ntr::kPadRight: dx = 5.2f; break;  // (clear of the right stick's name)
+            case ntr::kPadNorth: dy = -4.8f; break;
+            case ntr::kPadSouth: dy = 4.8f; break;
+            case ntr::kPadWest: dx = -5.5f; break;
+            case ntr::kPadEast: dx = 5.5f; break;
+            default: break;  // a shoulder, Back or Start: the word goes on the pill itself
+        }
+        const char* lbl = ntr::vehicle_action(vset, act).short_label;
+        const float w = std::max(r.w, text_width(lbl, kSmall) + 14.0f), h = 20.0f;
+        SDL_FRect tag{cx + dx * diag.unit - w * 0.5f, cy + dy * diag.unit - h * 0.5f, w, h};
+        tag.x = std::clamp(tag.x, px + 8.0f, px + left_w - 8.0f - w);
+        if (dx != 0 || dy != 0) {
+            SDL_SetRenderDrawColor(renderer_, R(accent), G(accent), B(accent), hi ? 255 : 150);
+            SDL_RenderLine(renderer_, cx, cy, tag.x + tag.w * 0.5f, tag.y + tag.h * 0.5f);
+        }
+        chip(tag, 6, lbl, hi, true, kSmall);
+    }
 
     // Legend & Presets at bottom of left card
     const char* stick_note = !vehicle ? "L3: Swap screens  •  R3: Blow  •  L3 + R3: Shout"

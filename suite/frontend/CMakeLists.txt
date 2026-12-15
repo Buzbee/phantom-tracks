@@ -69,6 +69,10 @@ suite_embed_png(SUITE_PH_SCENE_SRC ${CMAKE_CURRENT_SOURCE_DIR}/res/scene_ph.png 
 suite_embed_png(SUITE_ST_SCENE_SRC ${CMAKE_CURRENT_SOURCE_DIR}/res/scene_st.png kStSceneData)
 suite_embed_png(SUITE_PH_TITLE_SRC ${CMAKE_CURRENT_SOURCE_DIR}/res/title_ph.png kPhTitleData)
 suite_embed_png(SUITE_ST_TITLE_SRC ${CMAKE_CURRENT_SOURCE_DIR}/res/title_st.png kStTitleData)
+# The mapping page's controller illustrations (Kenney, CC0)
+include(${NTR_ENGINE_DIR}/cmake/ControllerArt.cmake)
+ntr_controller_art(SUITE_CONTROLLER_ART_SRC)
+
 suite_embed_png(SUITE_MARK_SRC ${CMAKE_CURRENT_SOURCE_DIR}/res/hourglass_mark.png kMarkData)
 
 # Embedded TinyCC + runtime headers + both PH and ST recompiler configs
@@ -111,6 +115,7 @@ add_executable(PhantomTracks
   ${SUITE_PH_TITLE_SRC}
   ${SUITE_ST_TITLE_SRC}
   ${SUITE_MARK_SRC}
+  ${SUITE_CONTROLLER_ART_SRC}
   ${NTR_ENGINE_SRC}/pc_launcher_music.cpp
   ${NTR_ENGINE_SRC}/title_music.cpp
   ${TCC_DIR}/libtcc.c

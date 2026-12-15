@@ -971,8 +971,9 @@ int run_screenshots(ntr::launcher::Window& win, const fs::path& dir) {
         return v;
     };
     int ok = 0, n = 0;
-    auto shot = [&](ntr::launcher::View v, int page, const char* name, double t = -1, bool fade = false, int cat = -1) {
-        n++; ok += win.capture(v, page, u8(dir / name), t, fade, cat) ? 1 : 0;
+    auto shot = [&](ntr::launcher::View v, int page, const char* name, double t = -1, bool fade = false, int cat = -1,
+                    int mode = -1) {
+        n++; ok += win.capture(v, page, u8(dir / name), t, fade, cat, 1280, mode) ? 1 : 0;
     };
     shot(make(0), 0, "home-ph.png");
     shot(make(1), 0, "home-st.png");
@@ -989,6 +990,19 @@ int run_screenshots(ntr::launcher::Window& win, const fs::path& dir) {
     shot(make(0), 1, "settings-files.png", -1, false, 5);
     shot(make(0), 1, "settings-advanced.png", -1, false, 6);
     shot(make(0), 2, "about.png");
+    // The Kenney controller map: both presets on their own pad, a custom map on the pad it is closest to
+    // (a letter on the dpad, L unbound and showing its physical fallback), and the two vehicle pages.
+    { auto v = make(0); v.buttons = ntr::xbox_button_map(); v.vehicle_pages = true;
+      shot(v, 3, "controller-xbox.png", -1, false, -1, 0); }
+    { auto v = make(0); v.buttons = ntr::nintendo_button_map(); v.vehicle_pages = true;
+      shot(v, 3, "controller-nintendo.png", -1, false, -1, 0); }
+    { auto v = make(0); v.vehicle_pages = true;
+      v.buttons.pad[ntr::kDsA] = ntr::kPadUp; v.buttons.pad[ntr::kDsUp] = ntr::kPadSouth;
+      v.buttons.pad[ntr::kDsL] = ntr::kPadNone; shot(v, 3, "controller-custom.png", -1, false, -1, 0); }
+    { auto v = make(0); v.buttons = ntr::nintendo_button_map(); v.vehicle_pages = true;
+      v.buttons.pad[ntr::kDsL] = ntr::kPadNone; shot(v, 3, "controller-custom-nintendo.png", -1, false, -1, 0); }
+    { auto v = make(1); v.vehicle_pages = true; shot(v, 3, "controller-train.png", -1, false, -1, 1); }
+    { auto v = make(0); v.vehicle_pages = true; shot(v, 3, "controller-boat.png", -1, false, -1, 2); }
     shot(make(0, false), 4, "game-no-rom.png");
     { auto v = make(0); v.launcher_layout = 1; shot(v, 0, "side-by-side-ph.png"); }
     { auto v = make(1); v.launcher_layout = 1; shot(v, 0, "side-by-side-st.png"); }
