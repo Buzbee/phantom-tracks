@@ -1502,6 +1502,7 @@ final class LauncherLook {
         // repository LICENSE and NOTICE files are the detailed source of truth.
         aboutCard(wrap, "Project and contributors", new String[][]{
                 {"dguillot-gh", "Creator and maintainer, the shared engine, both games, and most of everything else."},
+                {"Eladerino", "Performance work, controller and touch controls, menus, the launcher features, and the Switch port."},
                 {"chouette-cc", "Language selection, European release support, HD dialogue text, and achievements."},
                 {"Krutonium", "Linux and Nix builds, and button-controls ROM support."},
                 {"CyrosX", "macOS support and the unified build workflows."},
@@ -1509,7 +1510,7 @@ final class LauncherLook {
         }, "Some commits were made with Claude, as the project history shows.");
         aboutCard(wrap, "Built on earlier work", new String[][]{
                 {"JonathanDC64", "FFCCEOT-Recomp, whose game-agnostic recompiler and DS runtime this engine grew from."},
-                {"LinkFarore", "PH-PC-Recomp and ST-PC-Recomp, the origin of a long list of features and methods, credited part by part in the NOTICE files."},
+                {"LinkFarore", "PH-PC-Recomp and ST-PC-Recomp, an inspiration for this project and the origin of a long list of features and methods, credited part by part in the NOTICE files."},
                 {"zeldaret", "The zeldaret/ph and zeldaret/st decompilation projects, for names and other facts."},
                 {"melonDS", "For the parts of the DS that are not recompiled."},
         }, null);

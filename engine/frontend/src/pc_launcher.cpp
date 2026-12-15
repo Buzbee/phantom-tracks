@@ -2231,6 +2231,9 @@ void Window::draw_about(const View& view, const std::vector<Stop>& stops, uint32
     entry("dguillot-gh",
           "Creator and maintainer, the shared engine, both games, and most of everything else.");
     heading("Contributors");
+    entry("Eladerino",
+          "Performance work, controller and touch controls, menus, the launcher features, "
+          "and the Switch port.");
     entry("chouette-cc",
           "Language selection, European release support, HD dialogue text, and achievements.");
     entry("Krutonium", "Linux and Nix builds, and button-controls ROM support.");
@@ -2241,7 +2244,8 @@ void Window::draw_about(const View& view, const std::vector<Stop>& stops, uint32
     entry("JonathanDC64's FFCCEOT-Recomp",
           "The game-agnostic recompiler and DS runtime this engine grew from.");
     entry("LinkFarore's PH-PC-Recomp and ST-PC-Recomp",
-          "The origin of a long list of features and methods, credited part by part in the NOTICE files.");
+          "An inspiration for this project, and the origin of a long list of features and methods, "
+          "credited part by part in the NOTICE files.");
     entry("zeldaret/ph and zeldaret/st", "The decompilation projects, for names and other facts.");
     entry("melonDS", "For the parts of the DS that are not recompiled.");
     heading("Open source parts");

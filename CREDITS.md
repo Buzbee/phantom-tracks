@@ -13,6 +13,8 @@ This is an unofficial fan project. It is not made by, affiliated with or endorse
 
 ## Contributors
 
+- [Eladerino](https://github.com/Eladerino): performance work, controller and touch controls, menus, the
+  launcher features, and the Switch port.
 - [chouette-cc](https://github.com/chouette-cc): language selection, European release support, HD dialogue text,
   and achievements.
 - [Krutonium](https://github.com/Krutonium): Linux and Nix builds, and button-controls ROM support.
@@ -27,8 +29,8 @@ Some commits were made with Claude, as the project history shows.
   [FFCCEOT-Recomp](https://github.com/JonathanDC64/FFCCEOT-Recomp), whose game-agnostic recompiler and DS runtime
   this engine grew from.
 - [LinkFarore](https://github.com/LinkFarore)'s [PH-PC-Recomp](https://github.com/LinkFarore/PH-PC-Recomp) and
-  [ST-PC-Recomp](https://github.com/LinkFarore/ST-PC-Recomp), the origin of a long list of features and methods,
-  credited part by part in the NOTICE files.
+  [ST-PC-Recomp](https://github.com/LinkFarore/ST-PC-Recomp), an inspiration for this project and the origin of
+  a long list of features and methods, credited part by part in the NOTICE files.
 - The [zeldaret/ph](https://github.com/zeldaret/ph) and [zeldaret/st](https://github.com/zeldaret/st) decompilation
   projects, for names and other facts.
 - [melonDS](https://github.com/melonDS-emu/melonDS), for the parts of the DS that are not recompiled.
