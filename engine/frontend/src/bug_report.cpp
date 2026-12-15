@@ -128,8 +128,10 @@ fs::path write_bug_report(const BugReportInfo& info, std::string& error) {
     out << "\n";
     out << "GPU:      " << first_line(read_text(d / "gpu.txt", 400)) << "  (OpenGL version, renderer)\n";
     out << "Renderer: " << info.renderer << "\n";
-    out << "Data:     " << (fs::exists(d.parent_path() / "portable.txt", ec) ? "portable (data\\ beside the program)"
-                                                                            : "per user") << "\n";
+    // (portable.txt beside the program: a game's own data\ is d; the launcher's data\games\<id> is three up)
+    const bool portable = fs::exists(d.parent_path() / "portable.txt", ec) ||
+                          fs::exists(d.parent_path().parent_path().parent_path() / "portable.txt", ec);
+    out << "Data:     " << (portable ? "portable (data\\ beside the program)" : "per user") << "\n";
     if (fs::exists(d / "game" / (NTR_GAME_SHORT "_game.dll"), ec))
         out << "Game:     game/" NTR_GAME_SHORT "_game.dll, " << (fs::file_size(d / "game" / (NTR_GAME_SHORT "_game.dll"), ec) >> 10)
             << " KB, built by the exe with SHA-1 " << first_line(read_text(d / "game" / (NTR_GAME_SHORT "_game.id"), 100)) << "\n";

@@ -50,6 +50,7 @@
 #include "pc_updater.hpp"
 #include "save_pack.hpp"
 #include "renderer_choice.hpp"
+#include "suite_paths.hpp"
 #include "suite_settings.hpp"
 #ifdef NTR_PC_CLANG
 #include "pc_optimizer.hpp"
@@ -165,6 +166,20 @@ fs::path current_exe_dir() {
     if (!ec && !p.empty()) return p.parent_path();
 #endif
     return fs::current_path();
+}
+
+// The program to start again after Make portable: the .AppImage file itself on Linux (not the mount it runs from).
+fs::path current_exe_path() {
+#ifdef _WIN32
+    const std::string p = ntr::win_exe_path();
+    if (!p.empty()) return fs::u8path(p);
+#elif defined(__linux__)
+    if (const char* appimage = std::getenv("APPIMAGE"); appimage && *appimage) return fs::u8path(appimage);
+    std::error_code ec;
+    const fs::path p = fs::read_symlink("/proc/self/exe", ec);
+    if (!ec) return p;
+#endif
+    return {};
 }
 
 std::string current_exe_sha1() {
@@ -433,6 +448,52 @@ bool build_game_with_progress(ntr::launcher::Window& win, const ntr::launcher::V
         fs::create_directories(id_path.parent_path(), ec);
         std::ofstream(id_path) << exe_id << '\n';
     }
+    return true;
+}
+
+// Copies the launcher's data into a portable folder (suite_paths.hpp), on a thread, with the build screen's progress bar:
+// a ROM and two built games can take a while on a USB stick.
+std::string copy_data_with_progress(ntr::launcher::Window& win, const ntr::launcher::View& view, const fs::path& from,
+                                    const fs::path& to) {
+    std::atomic<int> pct{0};
+    std::atomic<bool> done{false};
+    std::string err;
+    std::thread worker([&] {
+        err = ntr::suite_paths::copy_data(from, to, &pct);
+        done = true;
+    });
+    const uint64_t t0 = SDL_GetTicks();
+    while (!done) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e))
+            if (e.type == SDL_EVENT_WINDOW_RESIZED || e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
+                e.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED)
+                win.on_resize_event();
+        ntr::launcher::BuildProgress bp;
+        bp.title = "Making a portable copy";
+        bp.stage_label = "Copying games, saves and settings...";
+        bp.footer_note = "The copy on this PC stays as it is.";
+        bp.stage_index = 2;
+        bp.percent = std::clamp(pct.load(), 0, 100);
+        bp.elapsed_sec = (SDL_GetTicks() - t0) / 1000;
+        bp.cover_png = suite::kSuiteIconData;
+        bp.cover_png_size = suite::kSuiteIconDataSize;
+        win.render_build_progress(view, bp);
+        SDL_Delay(16);
+    }
+    worker.join();
+    return err;
+}
+
+// Starts this program again (after Make portable, so it opens on the new data folder) without waiting for it.
+bool relaunch_self() {
+    const fs::path exe = current_exe_path();
+    if (exe.empty()) return false;
+    const std::string exe_s = u8(exe);
+    const char* argv[] = {exe_s.c_str(), nullptr};
+    SDL_Process* p = SDL_CreateProcess(argv, false);
+    if (!p) return false;
+    SDL_DestroyProcess(p);  // (does not end it: the new launcher runs on its own)
     return true;
 }
 
@@ -1046,16 +1107,33 @@ int run_screenshots(ntr::launcher::Window& win, const fs::path& dir) {
 }  // namespace
 
 int main(int argc, char* argv[]) {
-    fs::path data_root = suite_default_data_root();
+    fs::path cli_data_dir;
     std::string cli_game, cli_shots;
     bool cli_continue = false;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
-        if (a == "--data-dir" && i + 1 < argc) data_root = fs::u8path(argv[++i]);
+        if (a == "--data-dir" && i + 1 < argc) cli_data_dir = fs::u8path(argv[++i]);
         else if (a == "--game" && i + 1 < argc) cli_game = argv[++i];
         else if (a == "--continue") cli_continue = true;
         else if (a == "--screenshots" && i + 1 < argc) cli_shots = argv[++i];
     }
+
+    // --data-dir, else data/ beside the program with portable.txt (a USB stick, another drive), else per user
+    const fs::path program_dir = ntr::suite_paths::program_folder(current_exe_dir(), std::getenv("APPIMAGE"));
+    const fs::path per_user_root = suite_default_data_root();
+    ntr::suite_paths::DataRoot root = ntr::suite_paths::resolve(cli_data_dir, program_dir, per_user_root);
+    std::string portable_error;
+    if (root.kind == ntr::suite_paths::RootKind::Portable) {
+        std::error_code ec;
+        fs::create_directories(root.path, ec);
+        if (!fs::is_directory(root.path, ec)) {  // (read-only media: say so, and run from the per-user folder)
+            portable_error = "portable.txt is beside the program, but " + u8(root.path) +
+                             " cannot be created, so this run uses " + u8(per_user_root) + ".";
+            root = {per_user_root, ntr::suite_paths::RootKind::PerUser};
+        }
+    }
+    const fs::path data_root = root.path;
+    const bool portable = root.kind == ntr::suite_paths::RootKind::Portable;
 
     const auto games = ntr::game::registry();
     if (games.empty()) return 1;
@@ -1097,6 +1175,32 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     if (!cli_shots.empty()) { const int rc = run_screenshots(win, fs::u8path(cli_shots)); SDL_Quit(); return rc; }
+
+    if (!portable_error.empty())
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Portable copy", portable_error.c_str(), nullptr);
+    // A new portable copy (an empty data folder) on a PC that has the launcher's data: offer to bring it along.
+    {
+        std::error_code ec;
+        if (portable && !fs::exists(data_root / "games", ec) && !fs::exists(data_root / "shared.ini", ec) &&
+            fs::is_directory(per_user_root / "games", ec)) {
+            const SDL_MessageBoxButtonData buttons[] = {
+                {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Copy"},
+                {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Start empty"},
+            };
+            const std::string msg = "This is a portable copy (portable.txt). Copy your games, saves and settings from "
+                                    "this PC into it?\n\nFrom: " + u8(per_user_root) + "\nTo: " + u8(data_root) +
+                                    "\n\nThe copy on this PC stays as it is.";
+            const SDL_MessageBoxData box{SDL_MESSAGEBOX_INFORMATION, nullptr, "Portable copy", msg.c_str(), 2, buttons,
+                                         nullptr};
+            int choice = 0;
+            if (SDL_ShowMessageBox(&box, &choice) && choice == 1) {
+                ntr::launcher::View v;
+                v.app_name = "Phantom Tracks";
+                const std::string err = copy_data_with_progress(win, v, per_user_root, data_root);
+                if (!err.empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Portable copy", err.c_str(), nullptr);
+            }
+        }
+    }
 
     const fs::path shared_ini_path = data_root / "shared.ini";
     if (cli_game.empty()) {  // Opens on: last played, or a named game
@@ -1291,6 +1395,11 @@ int main(int argc, char* argv[]) {
         view.rom_note = active_ge.rom_note;
         view.game_line = active_ge.game_line;
         view.data_dir = u8(active_dir);
+        view.portable_line = portable ? "On: everything is in " + u8(data_root)
+                           : root.kind == ntr::suite_paths::RootKind::CommandLine
+                               ? "Off: --data-dir " + u8(data_root)
+                               : "Off: keep games, saves and settings beside the program (USB stick, other drive)";
+        view.can_make_portable = root.kind == ntr::suite_paths::RootKind::PerUser;
         view.resume_time = active_ge.resume_time;
         view.can_play = active_ge.can_play, view.old_build = active_ge.old_build;
 
@@ -1604,6 +1713,31 @@ int main(int argc, char* argv[]) {
                     ntr::suite_cfg::save_ini(gp, gc);
                 }
             }
+            continue;
+        }
+        if (act == ntr::launcher::Action::MakePortable && view.can_make_portable) {
+            const fs::path to = program_dir / ntr::suite_paths::kDataFolder;
+            const SDL_MessageBoxButtonData buttons[] = {
+                {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Make portable"},
+                {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
+            };
+            const std::string msg = "Keep Phantom Tracks' games, saves and settings beside the program from now on?\n\n"
+                                    "They are copied to " + u8(to) + " and the launcher starts again from there. "
+                                    "The copy in " + u8(data_root) + " stays as it is.";
+            const SDL_MessageBoxData box{SDL_MESSAGEBOX_INFORMATION, nullptr, "Make portable", msg.c_str(), 2, buttons,
+                                         nullptr};
+            int choice = 0;
+            if (!SDL_ShowMessageBox(&box, &choice) || choice != 1) continue;
+            // (the copy first, the marker last: a copy cut short leaves the launcher on the per-user folder)
+            std::string err = ntr::suite_paths::check_writable(program_dir);
+            if (err.empty()) err = copy_data_with_progress(win, view, data_root, to);
+            if (err.empty()) err = ntr::suite_paths::write_marker(program_dir);
+            if (!err.empty()) {
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Make portable", err.c_str(), nullptr);
+                continue;
+            }
+            if (relaunch_self()) break;
+            toast_msg = "Portable copy ready: start PhantomTracks again to use it";
             continue;
         }
         if (act == ntr::launcher::Action::OpenFolder) {

@@ -32,6 +32,7 @@ One app for **The Legend of Zelda: Phantom Hourglass** and **The Legend of Zelda
 ## Data Isolation
 
 - **PC**: `%APPDATA%\PhantomTracks\games\<ph|st>\` (`~/.local/share/PhantomTracks/games/<ph|st>/` on Linux), with shared display defaults in `shared.ini`.
+- **PC, portable**: with a file named `portable.txt` next to `PhantomTracks.exe` (next to the `.AppImage` on Linux), everything goes in `data\` beside it instead, so the whole install can live on a USB stick or another drive. **Settings > Files > Portable copy > Make portable** does it for you: it copies your games, saves and settings there (the per-user copy stays) and restarts. A new portable copy on a PC that already has Phantom Tracks offers the same copy on first start. `--data-dir <folder>` overrides both.
 - **Android**: `files/games/<ph|st>/` inside `com.phantomtracks.app`, with each game running in its own `:game` process.
 - **Uninstalling a game**: removes the ROM and compiled game module while keeping your saves and save states unless you explicitly choose to delete them.
 

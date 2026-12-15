@@ -638,6 +638,7 @@ std::vector<Window::Stop> Window::layout(const View& view) const {
                 {Action::ChangeRom, true},
                 {Action::Rebuild, !view.rom_line.empty()},
                 {Action::OpenFolder, true},
+                {Action::MakePortable, view.can_make_portable},
                 {Action::Uninstall, !view.rom_line.empty()},
                 {Action::ImportLegacy, has_games && view.games[size_t(std::clamp(view.selected_game, 0, int(view.games.size()) - 1))].can_import_legacy},
                 {Action::Migrate, view.can_migrate},
@@ -645,6 +646,7 @@ std::vector<Window::Stop> Window::layout(const View& view) const {
             for (const auto& row : rows) {
                 if (row.act == Action::ImportLegacy && !row.enabled) continue;
                 if (row.act == Action::Migrate && !row.enabled) continue;
+                if (row.act == Action::MakePortable && !view.suite_settings) continue;  // (the suite's data only)
                 const SDL_FRect btn{ctrl_x + 36.0f, ry + 5.0f, 168.0f, 32.0f};
                 if (in_view(btn)) {
                     Stop s;
@@ -2052,6 +2054,8 @@ void Window::draw_settings(const View& view, const std::vector<Stop>& stops, uin
         draw_action_row("Game ROM", rom_row, Action::ChangeRom, has_rom ? "Change ROM..." : "Choose ROM...");
         draw_action_row("Built game", view.game_line, Action::Rebuild, "Rebuild");
         draw_action_row("Data folder", view.data_dir, Action::OpenFolder, "Open folder");
+        // (drawn even when the button is off: its line says where the data is)
+        if (view.suite_settings) draw_action_row("Portable copy", view.portable_line, Action::MakePortable, "Make portable");
         draw_action_row("Uninstall game", "Removes ROM and compiled binary; keeps saves", Action::Uninstall, "Uninstall");
         if (!view.games.empty() &&
             view.games[size_t(std::clamp(view.selected_game, 0, int(view.games.size()) - 1))].can_import_legacy) {

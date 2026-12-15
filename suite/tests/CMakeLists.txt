@@ -40,6 +40,11 @@ add_executable(test_game_id ${NTR_ENGINE_DIR}/tests/test_game_id.cpp)
 target_include_directories(test_game_id PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME game_id COMMAND test_game_id)
 
+# Portable mode (frontend/src/suite_paths.hpp, header only): which data folder the launcher uses, the copy into it.
+add_executable(test_suite_paths ${NTR_ENGINE_DIR}/tests/test_suite_paths.cpp)
+target_include_directories(test_suite_paths PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME suite_paths COMMAND test_suite_paths)
+
 add_executable(test_suite_launcher
   ${NTR_ENGINE_DIR}/tests/test_suite_launcher.cpp
   ${NTR_ENGINE_DIR}/frontend/src/pc_updater.cpp
