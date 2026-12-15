@@ -155,14 +155,20 @@ static void test_touch() {
                 }
         }
     }
-    // Both screens whole (s 2, cy 1): the top screen the upper half of the picture, the touch screen the lower.
-    seam_view() = SeamView{};
+    // Both screens just whole (s 2, cy 1): the top screen the upper half of the picture, the touch screen the lower.
+    seam_view() = SeamView{2.0f, 1.0f, 1};
     const SingleViews s = compute_single_views(1920, 1080, SingleScene::OneCamera, kExtra, 2);
     CHECK(near(s.views.top.y, s.picture.y, 0.5f) && near(s.views.top.h, s.picture.h / 2, 0.5f));
     CHECK(near(s.views.bottom.y, s.picture.y + s.picture.h / 2, 0.5f));
     CHECK(near(s.views.bottom.y + s.views.bottom.h, s.picture.y + s.picture.h, 0.5f));
     CHECK(near(s.views.bottom.w, s.picture.w / 2, 0.5f));
     CHECK(near(s.views.bottom.x + s.views.bottom.w / 2, 960, 0.5f));
+    // The framing in use (2.0, 1): LinkFarore's union/seam framing, both screens filling the picture height.
+    seam_view() = SeamView{};
+    const SingleViews d = compute_single_views(1920, 1080, SingleScene::OneCamera, kExtra, 2);
+    CHECK(near(d.views.bottom.y, d.picture.y + d.picture.h / 2, 0.5f));
+    CHECK(near(d.views.bottom.h, d.picture.h / 2.0f, 0.5f) && near(d.views.top.h, d.picture.h / 2.0f, 0.5f));
+    CHECK(near(d.views.top.y, d.picture.y, 0.5f) && near(d.views.bottom.y + d.views.bottom.h, d.picture.y + d.picture.h, 0.5f));
     // His seam framing (1.5, 1): the line between the screens in the middle, a quarter of each screen out of view.
     seam_view() = SeamView{1.5f, 1.0f, 0};
     const SingleViews h = compute_single_views(1920, 1080, SingleScene::OneCamera, kExtra, 2);
@@ -343,6 +349,257 @@ static void test_union() {
     CHECK(ffcc_seam_half(1, 0, 0) == 1 && ffcc_seam_half(0, 0, 1) == 0);
 }
 
+// Widescreen: the seam camera's picture fills the wide texture without stretching (ffcc_seam_narrow_x), covers the
+// window (his place_one_camera), and the touch screen's HUD is over the window's height, touched where it has pixels.
+// The seam's shift (ffcc_union_shift_fit): the halves one camera, y moved by b w, a room's polygons all on one plane
+// (its floor: the 4x4 fit has no hold off it), a boss above it on the top list only.
+static void test_union_shift() {
+    const double b = -0.9;
+    const double truth[4][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, b, 0, 1}};
+    UnionLists L;
+    for (int i = 0; i < 150; i++) {  // (the floor: y = 0.3 w at each vertex, a plane through the camera's view)
+        std::array<int32_t, 4> v[3], m[3];
+        L.triangle(v);
+        for (int k = 0; k < 3; k++) {
+            v[k][1] = int32_t(0.3 * v[k][3]);
+            ffcc_union_map(truth, v[k].data(), m[k].data());
+        }
+        L.top.push_back(L.poly(2000 + i * 2, v, 3));
+        L.touch.push_back(L.poly(2000 + i * 2, m, 3));
+    }
+    for (int i = 0; i < 10; i++) {  // (repeated tiles: a key the top list has, the touch list another instance of)
+        std::array<int32_t, 4> v[3], u[3];
+        L.triangle(v);
+        L.triangle(u);
+        L.top.push_back(L.poly(9000 + i * 2, v, 3));
+        L.touch.push_back(L.poly(9000 + i * 2, u, 3));
+    }
+    std::array<int32_t, 4> boss[3];
+    L.triangle(boss);
+    L.top.push_back(L.poly(77777, boss, 3));
+    double m[4][4];
+    int matched = 0, inliers = 0;
+    CHECK(ffcc_union_shift_fit(L.touch.data(), int(L.touch.size()), L.top.data(), int(L.top.size()), m, &matched,
+                               &inliers) == 1);
+    CHECK(matched == 160 && inliers >= 150);
+    CHECK(map_near(m, truth, 1e-3));
+    int32_t a[4], e[4];
+    ffcc_union_map(m, boss[0].data(), a);
+    ffcc_union_map(truth, boss[0].data(), e);
+    CHECK(std::abs(a[0] - e[0]) <= 2 && std::abs(a[1] - e[1]) <= 2 && a[3] == e[3]);
+    // Two cameras (a cutscene: unrelated places): no shift fits.
+    UnionLists K;
+    for (int i = 0; i < 100; i++) {
+        std::array<int32_t, 4> v[3], u[3];
+        K.triangle(v);
+        K.triangle(u);
+        K.top.push_back(K.poly(100 + i * 2, v, 3));
+        K.touch.push_back(K.poly(100 + i * 2, u, 3));
+    }
+    CHECK(ffcc_union_shift_fit(K.touch.data(), int(K.touch.size()), K.top.data(), int(K.top.size()), m, &matched,
+                               &inliers) == 0);
+    CHECK(matched == 100 && inliers < 60);
+    // Too few polygons both lists have: none.
+    UnionLists F;
+    CHECK(ffcc_union_shift_fit(F.touch.data(), 0, F.top.data(), 0, m, &matched, &inliers) == 0);
+}
+
+static void test_wide() {
+    // A point at clip x (4:3, 256 pixels over -1..1) lands on the same DS pixel in the wide viewport after the narrowing.
+    for (const int extra : {0, 43, 90}) {
+        const float W = 256.0f + 2 * extra;
+        int32_t m[16];
+        identity(m);
+        ffcc_seam_clip(m, 0x2000, 0x1000, 1);
+        int32_t n[16];
+        std::memcpy(n, m, sizeof m);
+        ffcc_seam_narrow_x(n, extra);
+        for (const float x : {-0.9f, -0.25f, 0.0f, 0.6f}) {
+            const int64_t in[4] = {int64_t(std::lround(x * 4096)), 0, 0, 0x1000};
+            int64_t a[4], b[4];
+            transform(m, in, a);  // (the 4:3 viewport: 256 pixels)
+            transform(n, in, b);  // (the wide one: W pixels, the DS's 256 in the middle)
+            const float pa = (float(a[0]) / 4096 + 1) * 128 + extra, pb = (float(b[0]) / 4096 + 1) * W / 2;
+            CHECK(near(pa, pb, 0.2f));
+        }
+        CHECK(n[4] == m[4] && n[5] == m[5]);  // (y untouched)
+    }
+    // Covering: the window's height at least, its width at least, centred; the HUD over the height.
+    constexpr int kExtra = 90;
+    const float width = 256.0f + 2 * kExtra;
+    for (const auto& win : {std::pair<float, float>{2712, 1220}, {1920, 1080}, {1024, 768}}) {
+        const SingleViews s = compute_single_views(win.first, win.second, SingleScene::OneCamera, kExtra, 2);
+        CHECK(s.picture.x <= 0.5f && s.picture.y <= 0.5f);
+        CHECK(s.picture.x + s.picture.w >= win.first - 0.5f && s.picture.y + s.picture.h >= win.second - 0.5f);
+        CHECK(near(s.picture.x + s.picture.w / 2, win.first / 2, 0.5f) && near(s.picture.y + s.picture.h / 2, win.second / 2, 0.5f));
+        CHECK(near(s.picture.w / s.picture.h, width / 192.0f, 0.01f));
+        // (the HUD inside the window, its corners at the window's: as tall as the window, or as wide when the picture
+        // is wider than the window - 2712 x 1220 with 436 DS pixels)
+        CHECK(s.hud.x >= -0.5f && s.hud.y >= -0.5f && s.hud.x + s.hud.w <= win.first + 0.5f &&
+              s.hud.y + s.hud.h <= win.second + 0.5f);
+        CHECK(near(s.hud.h, win.second, 0.01f) || near(s.hud.w, win.first, 0.5f));
+        CHECK(near(s.hud.w / s.hud.h, width / 192.0f, 0.01f));
+        CHECK(near(s.hud.x + s.hud.w / 2, win.first / 2, 0.5f) && near(s.hud.y + s.hud.h / 2, win.second / 2, 0.5f));
+    }
+    // The HUD: a heart at the top left (DS 4..20, 2..12, moved out 90 to the wide edge) and Items at the bottom right.
+    OneCameraHud hud;
+    hud.width = int(width);
+    hud.where = {0, 0, width * 4, 192 * 4};
+    hud.opaque.assign(size_t(hud.width) * 192u, 0);
+    auto paint = [&](int x0, int y0, int x1, int y1) {
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++) hud.opaque[size_t(y) * size_t(hud.width) + size_t(x)] = 1;
+    };
+    paint(4, 2, 20, 12);                           // (the heart, at wide x 4..20: DS x 4..20 moved by -90)
+    paint(hud.width - 40, 170, hud.width - 2, 190);  // (Items, at the right edge)
+    hud.moves[0] = {4, 2, 20, 12, -kExtra};
+    hud.moves[1] = {216, 170, 254, 190, kExtra};
+    hud.moves_count = 2;
+    int tx = 0, ty = 0;
+    CHECK(hud.to_ds(10 * 4 + 2, 6 * 4 + 2, tx, ty) && std::abs(tx - 10) <= 1 && std::abs(ty - 6) <= 1);
+    CHECK(hud.to_ds((hud.width - 20) * 4 + 2, 180 * 4 + 2, tx, ty) && std::abs(tx - 236) <= 1 && std::abs(ty - 180) <= 1);
+    CHECK(hud.to_ds(21 * 4 + 1, 6 * 4, tx, ty));        // (a finger a pixel off still has it)
+    CHECK(!hud.to_ds(128 * 4, 96 * 4, tx, ty));         // (the scene: not the HUD)
+    CHECK(!hud.to_ds(-5, 10, tx, ty));
+    hud.clear();
+    CHECK(!hud.to_ds(10 * 4, 6 * 4, tx, ty));
+}
+
+// The one camera is for boss fights, in any Screen setting but Both; the union's fallback to the halves lasts until play
+// begins again (after a boss's opening cutscene) or the course changes.
+static void test_boss_fights() {
+    // (the boss courses: Phantom Hourglass's boss_ ones but Crayk's lair; Spirit Tracks' b_ scenes)
+    for (const char* c : {"boss_wind", "boss_flame", "boss_water", "boss_power", "boss_wisdom", "boss_ghost",
+                          "boss_last1", "boss_last2", "boss_last3"})
+        CHECK(boss_course_ph(c));
+    for (const char* c : {"boss_pluck", "sea", "isle_main", "wind_dngn", "bossLast1", "", "boss"})
+        CHECK(!boss_course_ph(c));
+    CHECK(!boss_course_ph(nullptr));
+    for (const char* c : {"b_forest", "b_snow", "b_water", "b_flame", "b_sand", "b_deago", "b_last1", "b_last23"})
+        CHECK(boss_course_st(c));
+    for (const char* c : {"d_main", "battle01", "t_area0", "e3_boss", "b_", "f_hyral"}) CHECK(!boss_course_st(c));
+    CHECK(!boss_course_st(nullptr));
+
+    // (setting, boss fight, dual 3D, GPU, Both, two displays, halves, wide > 4:3)
+    CHECK(one_camera_on(true, true, true, true, false, false, false, true));   // Touch, Top or Single alike when > 4:3
+    CHECK(!one_camera_on(true, true, true, true, false, false, false, false)); // 4:3 stays on the Screen setting
+    CHECK(!one_camera_on(false, true, true, true, false, false, false, true));
+    CHECK(!one_camera_on(true, false, true, true, false, false, false, true));  // not a boss fight: the Screen setting
+    CHECK(!one_camera_on(true, true, false, true, false, false, false, true));  // one screen's 3D: the Screen setting
+    CHECK(!one_camera_on(true, true, true, false, false, false, false, true));  // the software renderer
+    CHECK(!one_camera_on(true, true, true, true, true, false, false, true));    // Both
+    CHECK(!one_camera_on(true, true, true, true, false, true, false, true));    // two displays
+    CHECK(!one_camera_on(true, true, true, true, false, false, true, true));    // the union's halves
+
+    // The Gleeok fight: its opening cutscene (two cameras: bad fits) leaves the one camera; play brings it back.
+    UnionLatch l;
+    int bad = 0;
+    CHECK(!l.update("boss_water", false, 0, bad));
+    for (int i = 0; i < 3; i++) {
+        bad++;
+        CHECK(!l.update("boss_water", false, 0, bad));
+    }
+    CHECK(bad == 3);
+    bad++;
+    CHECK(l.update("boss_water", false, 0, bad));  // (more than 3 in a row: the halves)
+    CHECK(l.update("boss_water", false, 0, bad));
+    CHECK(!l.update("boss_water", true, 0, bad));  // the fight in play: the one camera again, counting from 0
+    CHECK(bad == 0);
+    for (int i = 0; i < 20; i++) CHECK(!l.update("boss_water", true, 1, bad));  // good fits: stays
+    // In play, a few bad fits in a row: the halves, until a good fit re-arms it, play begins again, or the course changes.
+    for (int i = 0; i < 4; i++) bad++, l.update("boss_water", true, 0, bad);
+    CHECK(l.update("boss_water", true, 0, bad));
+    CHECK(l.update("boss_water", true, 0, bad));
+    CHECK(!l.update("boss_water", true, 1, bad));  // a subsequent good fit re-arms One Camera mid-fight
+    CHECK(bad == 0);
+    for (int i = 0; i < 4; i++) bad++, l.update("boss_water", true, 0, bad);
+    CHECK(l.update("boss_water", true, 0, bad));
+    CHECK(l.update("boss_water", false, 0, bad));  // (a cutscene in the fight)
+    CHECK(!l.update("boss_water", true, 0, bad));  // play again
+    for (int i = 0; i < 5; i++) bad++, l.update("boss_water", true, 0, bad);
+    CHECK(l.update("boss_water", true, 0, bad));
+    CHECK(!l.update("boss_wind", true, 0, bad));  // a new course
+    CHECK(bad == 0);
+    // (a bad fit or two between good ones: the count starts over at each good fit, ffcc_union_bad)
+    bad = 3;
+    CHECK(!l.update("boss_wind", true, 0, bad));
+    // A boss fight in play keeps the last good fit's map when a fit is weak (low data: few polygons both lists have);
+    // elsewhere, before any good fit, or when many shared polygons actively contradict one camera (e.g. Gleeok Phase 2:
+    // matched >= 50, inliers 0-1), nothing is added and the fit counts as bad so UnionLatch trips.
+    double fit[4][4] = {{2, 0, 0, 0}, {0, 2, 0, 0}, {0, 0, 2, 0}, {0, 0, 0, 2}}, last[4][4] = {{0}};
+    int have = 0;
+    CHECK(ffcc_union_pick(0, 1, 4, 0, &have, fit, last) == nullptr);  // (no good fit yet)
+    CHECK(ffcc_union_pick(1, 0, 100, 100, &have, fit, last) == (const double(*)[4])fit);
+    CHECK(have == 1 && last[0][0] == 2 && last[3][3] == 2);
+    fit[0][0] = 9;  // (a weak low-data fit's own map: not used, last good kept)
+    CHECK(ffcc_union_pick(0, 1, 4, 0, &have, fit, last) == (const double(*)[4])last);
+    CHECK(ffcc_union_pick(0, 1, 64, 4, &have, fit, last) == (const double(*)[4])last);  // (fast motion in Cyclok: kept)
+    CHECK(last[0][0] == 2);
+    CHECK(ffcc_union_pick(0, 0, 4, 0, &have, fit, last) == nullptr);  // (not in a boss fight in play: the halves' rule)
+    // Contradicting fit: high matched count with near-zero inliers rejects keep and trips UnionLatch.
+    CHECK(ffcc_union_pick(0, 1, 50, 0, &have, fit, last) == nullptr);
+    CHECK(ffcc_union_pick(0, 1, 672, 1, &have, fit, last) == nullptr);
+    UnionLatch g2;
+    int g2_bad = 0;
+    CHECK(!g2.update("boss_water", true, 1, g2_bad));  // (Phase 1: single camera in play)
+    for (int i = 0; i < 4; i++) {
+        const double(*u)[4] = ffcc_union_pick(0, 1, 672, 1, &have, fit, last);
+        CHECK(u == nullptr);
+        g2_bad = u ? 0 : g2_bad + 1;
+        CHECK(g2.update("boss_water", true, 0, g2_bad) == (i == 3));
+    }
+    // Returning to a single split camera mid-fight produces a good fit and re-arms UnionLatch.
+    CHECK(ffcc_union_pick(1, 1, 120, 115, &have, fit, last) == (const double(*)[4])fit);
+    g2_bad = 0;
+    CHECK(!g2.update("boss_water", true, 1, g2_bad));
+    CHECK(g2_bad == 0);
+    // Spirit Tracks boss scenes (b_*): same Option A fallback, mid-fight re-arm, and course-change reset.
+    UnionLatch st_l;
+    int st_bad = 0;
+    CHECK(!st_l.update("b_forest", true, 1, st_bad));
+    for (int i = 0; i < 4; i++) {
+        const double(*u)[4] = ffcc_union_pick(0, 1, 180, 0, &have, fit, last);
+        CHECK(u == nullptr);
+        st_bad = u ? 0 : st_bad + 1;
+        CHECK(st_l.update("b_forest", true, 0, st_bad) == (i == 3));
+    }
+    CHECK(!st_l.update("b_forest", true, 1, st_bad));  // re-arms on good fit
+    CHECK(st_bad == 0);
+    CHECK(!st_l.update("b_last2", true, 1, st_bad));
+    for (int i = 0; i < 4; i++) st_bad++, st_l.update("b_last2", true, 0, st_bad);
+    CHECK(st_l.update("b_last2", true, 0, st_bad));
+    CHECK(!st_l.update("b_snow", true, 0, st_bad));    // new b_* scene resets latch
+    CHECK(st_bad == 0);
+    // one_camera_wide_extra: exact per-side wide columns for any window aspect > 4:3 (16:10, 16:9, 20:9, 21:9).
+    CHECK(one_camera_wide_extra(1024, 768) == 0);
+    CHECK(one_camera_wide_extra(1920, 1200) == 26);
+    CHECK(one_camera_wide_extra(1920, 1080) == 43);
+    CHECK(one_camera_wide_extra(2712, 1220) == 85);
+    CHECK(one_camera_wide_extra(2560, 1080) == 96);
+    // SeamView (s = 2.0, cy = 1, k = 1) + OneCameraHud framing on 16:9 (1920x1080, extra 43) and 20:9 (2712x1220, extra 85).
+    const SeamView saved_sv = seam_view();
+    seam_view() = SeamView{};
+    {
+        const SingleViews f16 = compute_single_views(1920, 1080, SingleScene::OneCamera, 43, 2);
+        CHECK(near(f16.picture.h, 1080.0f, 0.5f) && near(f16.picture.w, 342.0f * (1080.0f / 192.0f), 0.5f));
+        CHECK(near(f16.picture.y + f16.picture.h / 2, 540.0f, 0.5f));
+        CHECK(near(f16.views.top.y, f16.picture.y, 0.5f) && near(f16.views.top.h, f16.picture.h / 2.0f, 0.5f));
+        CHECK(near(f16.views.bottom.y, 540.0f, 0.5f) && near(f16.views.bottom.h, f16.picture.h / 2.0f, 0.5f));
+        CHECK(near(f16.hud.w, 1920.0f, 0.5f) && f16.hud.x >= -0.5f && f16.hud.y >= 0.0f &&
+              f16.hud.x + f16.hud.w <= 1920.5f && f16.hud.y + f16.hud.h <= 1080.5f);
+        const SingleViews f20 = compute_single_views(2712, 1220, SingleScene::OneCamera, 85, 2);
+        CHECK(near(f20.picture.h, 1220.0f, 3.0f) && near(f20.picture.w, 2712.0f, 0.5f));
+        CHECK(near(f20.views.top.y, f20.picture.y, 0.5f) && near(f20.views.top.h, f20.picture.h / 2.0f, 0.5f));
+        CHECK(near(f20.views.bottom.y, 610.0f, 0.5f) && near(f20.views.bottom.h, f20.picture.h / 2.0f, 0.5f));
+        CHECK(near(f20.hud.h, 1220.0f, 0.5f) && near(f20.hud.w, 2712.0f, 6.0f) &&
+              f20.hud.x >= 0.0f && f20.hud.y >= -0.5f &&
+              f20.hud.x + f20.hud.w <= 2712.5f && f20.hud.y + f20.hud.h <= 1220.5f);
+    }
+    seam_view() = saved_sv;
+    have = 0;  // (a new course)
+    CHECK(ffcc_union_pick(0, 1, 4, 0, &have, fit, last) == nullptr);
+}
+
 int main() {
     test_clip();
     test_render_choice();
@@ -350,6 +607,9 @@ int main() {
     test_scene_and_text();
     test_held_2d();
     test_union();
+    test_union_shift();
+    test_wide();
+    test_boss_fights();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

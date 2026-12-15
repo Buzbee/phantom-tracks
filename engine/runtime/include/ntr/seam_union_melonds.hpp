@@ -39,8 +39,10 @@ struct FfccUnion {
     std::array<Polygon*, 2048> saved{};
     u32 saved_n = 0;
     bool swapped = false;
+    bool last_probe = false;
     uint64_t frame = 0;
     double m[4][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};
+    double good_m[4][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}};  // the last good fit's
 };
 
 // A mapped polygon made ready for the renderers as GPU3D::SubmitPolygon makes one (screen positions, bounds, sort key,
@@ -103,13 +105,19 @@ inline FfccUPoly ffcc_union_poly(const Polygon& p, uint64_t key, unsigned char c
     return u;
 }
 
-// Before the render starting now, for screen `screen` (0 top, 1 touch; -1: the union is off).
-inline void ffcc_union_before(GPU3D& g, FfccUnion*& u, int screen) {
+// Before the render starting now, for screen `screen` (0 top, 1 touch; -1: the union is off). When `probe_only` is
+// non-zero, only the fit metrics (ffcc_union_good, etc.) are updated so UnionLatch can re-arm without altering the
+// render list.
+inline void ffcc_union_before(GPU3D& g, FfccUnion*& u, int screen, int probe_only = 0) {
     if (screen < 0) {
         if (u) u->top.n = 0;
         return;
     }
     if (!u) u = new FfccUnion();
+    if (u->last_probe != (probe_only != 0)) {
+        u->last_probe = (probe_only != 0);
+        u->top.n = 0;
+    }
     u->frame++;
     const int n = (int)std::min<u32>(g.RenderNumPolygons, 2048);
     const auto key_of = [&](const Polygon* p, uint64_t& key, unsigned char& clipped) {
@@ -139,9 +147,24 @@ inline void ffcc_union_before(GPU3D& g, FfccUnion*& u, int screen) {
         u->b[i] = ffcc_union_poly(*g.RenderPolygonRAM[i], key, clipped);
     }
     for (int i = 0; i < u->top.n; i++) u->t[i] = ffcc_union_poly(u->top.poly[i], u->top.key[i], u->top.clipped[i]);
-    ffcc_union_good = ffcc_union_merge(u->b, n, u->t, u->top.n, u->m, u->top_only);
-    ffcc_union_bad = ffcc_union_good ? 0 : ffcc_union_bad + 1;
-    if (!ffcc_union_good) return;
+    ffcc_union_good = ffcc_union_merge_counted(u->b, n, u->t, u->top.n, u->m, u->top_only, &ffcc_union_matched,
+                                               &ffcc_union_inliers);
+    ffcc_union_model = ffcc_union_good ? 1 : 0;
+    {  // (the seam's shift first: it holds off the plane a room's polygons may all lie in, ffcc_union_shift_fit; the
+       // 4x4 when it does not fit, a camera the shift cannot say)
+        int sm = 0, si = 0;
+        double shift[4][4];
+        if (ffcc_union_shift_fit(u->b, n, u->t, u->top.n, shift, &sm, &si)) {
+            memcpy(u->m, shift, sizeof shift);
+            ffcc_union_good = 1, ffcc_union_model = 2, ffcc_union_matched = sm, ffcc_union_inliers = si;
+        }
+    }
+    if (probe_only) return;
+    ffcc_union_added = 0;
+    const double(*use)[4] = ffcc_union_pick(ffcc_union_good, ffcc_union_keep, ffcc_union_matched, ffcc_union_inliers,
+                                            &ffcc_union_have_good, u->m, u->good_m);
+    ffcc_union_bad = use ? 0 : ffcc_union_bad + 1;
+    if (!use) return;
     int nm = 0;
     for (int i = 0; i < u->top.n && n + nm < 2048; i++) {
         if (!u->top_only[i]) continue;
@@ -150,11 +173,12 @@ inline void ffcc_union_before(GPU3D& g, FfccUnion*& u, int screen) {
         for (u32 k = 0; k < q.NumVertices && k < 10; k++) {
             Vertex& v = u->mapped_vert[nm * 10 + k];
             v = *u->top.poly[i].Vertices[k];
-            ffcc_union_map(u->m, u->top.poly[i].Vertices[k]->Position, v.Position);
+            ffcc_union_map(use, u->top.poly[i].Vertices[k]->Position, v.Position);
             q.Vertices[k] = &v;
         }
         if (ffcc_union_finish(g, q)) nm++;
     }
+    ffcc_union_added = nm;
     if (nm == 0) return;
     for (int i = 0; i < n; i++) u->list[i] = g.RenderPolygonRAM[i];
     for (int i = 0; i < nm; i++) u->list[n + i] = &u->mapped[i];

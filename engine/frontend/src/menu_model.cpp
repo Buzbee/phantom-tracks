@@ -212,11 +212,13 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
                        "minimap. L3 swaps them while you play.");
     r.section = "SCREENS";
     out.push_back(std::move(r));
-    // (Single: a scene the DS splits over both screens, a boss fight, as its two halves one above the other or as one
-    // picture from one camera taking in both: single_screen.hpp, ntr/seam_camera.h. One camera needs a GPU renderer.)
+    // (A boss fight the DS splits over both screens, as the Screen setting shows it or as one picture from one camera
+    // taking in both, in any layout but Both: single_screen.hpp's one_camera_on, ntr/seam_camera.h. One camera needs a
+    // GPU renderer.)
     out.push_back(choice(kRowTwoScreen, "display.two_screen", "Two-screen scenes", {"Two halves", "One camera"},
                          s.one_camera ? 1 : 0,
-                         "With Single: a boss fight on both screens as two halves, one above the other, or as one picture from one camera (needs OpenGL)."));
+                         "A boss fight on both screens: as the Screen setting shows it, or as one wide picture from "
+                         "one camera, the HUD at its edges, whatever the Screen setting but Both (needs OpenGL)."));
 #ifndef __SWITCH__
     r = toggle(kRowFullscreen, "display.fullscreen", "Fullscreen", s.fullscreen,
                "The game fills the whole display. F11 or Alt+Enter does it too.");

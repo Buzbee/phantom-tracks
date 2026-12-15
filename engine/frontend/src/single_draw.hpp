@@ -4,6 +4,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <string>
 #include <vector>
 
@@ -459,17 +460,18 @@ inline void draw_shop(GlPresenter& gl, const Frame& f, const SingleViews& s, con
 }
 
 // The one-camera scene (SingleScene::OneCamera; LinkFarore's seam camera, his single.c place_one_camera): the 3D,
-// which the seam camera keeps to one wide view of both screens (ntr/seam_camera.h), over the whole picture; on it each
-// screen's 2D (the HUD, the touch screen's buttons, text) where that screen is in the view, at the view's scale, so
-// what is seen is where it is touched. The 3D is engine A's BG0 alone (its 2D layers are not in it); the 2D comes from
-// both engines without their bitmaps (the copies of the other screen's last picture the DS shows meanwhile).
+// which the seam camera keeps to one wide view of both screens (ntr/seam_camera.h), covering the window; on it the top
+// screen's 2D where that screen is in the view, at the view's scale, and the touch screen's (engine A's: the hearts,
+// Menu, Items) at the field's size over the window's height, its pieces at the edges, as his draw_hud (a touch on them:
+// OneCameraHud). The 3D is engine A's BG0 alone (its 2D layers are not in it); the 2D comes from the engines without
+// their bitmaps (the copies of the other screen's last picture the DS shows meanwhile).
 class SingleOneCamera {
 public:
     // Once a frame in Single with a GL frame: the layer renders the scene needs from the next frame on (`on`: the
     // scene is up or may come; off forgets what was kept).
     void want(LayerWants& wants, bool on) {
         if (!on) {
-            if (on_) held_.clear();
+            if (on_) held_.clear(), hud_.clear();
             on_ = false;
             return;
         }
@@ -482,7 +484,22 @@ public:
         if (!on_ || !count_game_frame) return;
         for (int e = 0; e < 2; e++) {
             int w = 0;
-            if (const uint32_t* px = find_layer_pixels(f, k2d_[e], &w)) held_.keep(e, wide_layer_before, px, w);
+            if (const uint32_t* px = find_layer_pixels(f, k2d_[e], &w)) {
+                held_.keep(e, wide_layer_before, px, w);
+                if (e == 0 && wide_layer_before == 1) {  // (the touch screen's HUD: where its pixels are, its moves)
+                    hud_.opaque.resize(size_t(w) * 192u);
+                    for (size_t i = 0; i < hud_.opaque.size(); i++) hud_.opaque[i] = (px[i] >> 24) != 0;
+                    hud_.width = w;
+                    hud_.moves = moves_before_;
+                    hud_.moves_count = moves_before_count_;
+                }
+            }
+        }
+        // (the pictures read back are a frame old: the HUD's moves kept for the next frame's)
+        moves_before_count_ = std::min(f.hud_moves, int(moves_before_.size()));
+        for (int i = 0; i < moves_before_count_; i++) {
+            const auto& m = f.hud_move[i];
+            moves_before_[size_t(i)] = {m.x0, m.y0, m.x1, m.y1, m.dx};
         }
     }
     // Another scene drawn this frame: the image slots may hold its pictures, so the kept ones are uploaded again.
@@ -491,22 +508,30 @@ public:
             for (int e = 0; e < 2; e++) held_.at(screen, e).dirty = held_.at(screen, e).width > 0;
     }
     // Draws the scene: false when the frame has no 3D picture yet (the frontend then draws the screen the view is of).
-    bool draw(GlPresenter& gl, const Frame& f, const SingleViews& s, bool smooth) {
+    // `hud`: where the touch screen's HUD is this frame, for touches (cleared when it is not drawn).
+    bool draw(GlPresenter& gl, const Frame& f, const SingleViews& s, bool smooth, OneCameraHud* hud = nullptr) {
+        if (hud) hud->clear();
         const int i3d = find_layer(f, k3d_);
         if (i3d < 0 || s.picture.w <= 0) return false;
         gl.fill(s.picture, 0xFF000000u);
         gl.layer(f, i3d, s.picture, smooth, true);
         const float width = 256.0f + 2.0f * float(f.wide_extra);
         for (int screen = 0; screen < 2; screen++) {
-            const Rect& r = screen == 0 ? s.views.top : s.views.bottom;
+            // (the touch screen: engine A's 2D, the HUD, over the window's height; engine B's there is not shown, as on
+            // his: in two-screen 3D it is the copy of the last picture's)
+            const Rect& r = screen == 0 ? s.views.top : s.hud.w > 0 ? s.hud : s.views.bottom;
             for (int e = 1; e >= 0; e--) {  // (engine B's under engine A's)
                 HeldScreens2D::Picture& p = held_.at(screen, e);
-                if (p.width <= 0) continue;
+                if (p.width <= 0 || (screen == 1 && e == 1 && s.hud.w > 0)) continue;
                 // (a 256-pixel picture is the screen's DS pixels, the middle of its wide place)
                 const float side = (width - float(p.width)) * 0.5f / width;
                 const Rect where{r.x + r.w * side, r.y, r.w * float(p.width) / width, r.h};
                 gl.image(screen * 2 + e, p.dirty ? p.px.data() : nullptr, p.width, 192, where, smooth);
                 p.dirty = false;
+                if (hud && screen == 1 && e == 0 && s.hud.w > 0 && hud_.width == p.width) {
+                    *hud = hud_;
+                    hud->where = where;
+                }
             }
         }
         // (the layer renders are made before the screens' fade, MASTER_BRIGHT: faded here as the DS screen would be)
@@ -521,6 +546,9 @@ public:
 private:
     bool on_ = false;
     HeldScreens2D held_;
+    OneCameraHud hud_;  // (the touch screen's HUD as kept: its pixels and moves; `where` set when drawn)
+    std::array<HudMove, 32> moves_before_{};
+    int moves_before_count_ = 0;
     // The 3D (engine A's BG0, its backdrop where it is clear) and each engine's 2D without bitmaps, read back.
     const LayerJob k3d_{0, LayerJob::BG0, true, false, false};
     const LayerJob k2d_[2] = {
