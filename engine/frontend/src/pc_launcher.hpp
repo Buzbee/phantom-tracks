@@ -231,6 +231,9 @@ private:
     std::vector<Stop> layout(const View& view) const;
     void draw(const View& view, const std::vector<Stop>& stops, bool present = true);
     bool suite(const View& view) const;
+    void rail_stops(const View& view, std::vector<Stop>& stops) const;
+    bool side_page() const;  // Settings, About or the controller map
+    Action to_side_page(int page);
     void draw_picker(const View& view, const std::vector<Stop>& stops);
     void draw_game_page(const View& view, const std::vector<Stop>& stops);
     void draw_launcher_options(const View& view, const std::vector<Stop>& stops);

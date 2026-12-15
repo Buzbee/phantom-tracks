@@ -445,31 +445,35 @@ std::vector<Window::Stop> Window::layout(const View& view) const {
     if (suite(view) && (page_ == 0 || page_ == 4 || page_ == 5)) return layout_suite(view);
     std::vector<Stop> stops;
     const bool has_games = !view.games.empty();
-
-    // Sidebar stops
-    float sy = 84.0f;
-    if (has_games) {
-        sy += 22.0f;  // "GAMES" label
-        for (size_t i = 0; i < view.games.size(); i++) {
-            stops.push_back({{12, sy, kSidebarW - 24, 48}, Action::SelectGame, 0, int(i)});
-            sy += 54.0f;
+    // Settings, About and the controller map get the same rail as the suite pages. Two different sidebars moved
+    // every button under the cursor when going between Home and Settings, and the old one had no Home, Launcher
+    // options or music. The rail goes first so Up and Down still start in it, as they did in the old sidebar.
+    if (suite(view)) rail_stops(view, stops);
+    else {
+        // Sidebar stops
+        float sy = 84.0f;
+        if (has_games) {
+            sy += 22.0f;  // "GAMES" label
+            for (size_t i = 0; i < view.games.size(); i++) {
+                stops.push_back({{12, sy, kSidebarW - 24, 48}, Action::SelectGame, 0, int(i)});
+                sy += 54.0f;
+            }
+        } else {
+            stops.push_back({{12, sy, kSidebarW - 24, 44}, Action::None, 0, -1});
+            sy += 50.0f;
         }
-    } else {
-        stops.push_back({{12, sy, kSidebarW - 24, 44}, Action::None, 0, -1});
-        sy += 50.0f;
+
+        const float nav_y = std::max(sy + 18.0f, h_ - 196.0f);
+        stops.push_back({{12, nav_y, kSidebarW - 24, 40}, Action::None, 1, -1});
+        stops.push_back({{12, nav_y + 44, kSidebarW - 24, 40}, Action::None, 2, -1});
+        stops.push_back({{12, nav_y + 88, kSidebarW - 24, 40}, Action::Quit, -1, -1});
+
+        // Sidebar footer links
+        stops.push_back({{12, h_ - 40, (kSidebarW - 28) * 0.5f, 28}, Action::OpenGitHub, -1, -1});
+        stops.push_back({{16 + (kSidebarW - 28) * 0.5f, h_ - 40, (kSidebarW - 28) * 0.5f, 28}, Action::ReportBug, -1, -1});
     }
 
-    const float nav_y = std::max(sy + 18.0f, h_ - 196.0f);
-    stops.push_back({{12, nav_y, kSidebarW - 24, 40}, Action::None, 1, -1});
-    stops.push_back({{12, nav_y + 44, kSidebarW - 24, 40}, Action::None, 2, -1});
-    stops.push_back({{12, nav_y + 88, kSidebarW - 24, 40}, Action::Quit, -1, -1});
-
-    // Sidebar footer links
-    stops.push_back({{12, h_ - 40, (kSidebarW - 28) * 0.5f, 28}, Action::OpenGitHub, -1, -1});
-    stops.push_back({{16 + (kSidebarW - 28) * 0.5f, h_ - 40, (kSidebarW - 28) * 0.5f, 28}, Action::ReportBug, -1, -1});
-
     const float cx = kSidebarW;
-    const float cw = w_ - kSidebarW;
 
     if (page_ == 0) {
         // Hero view
@@ -683,12 +687,6 @@ std::vector<Window::Stop> Window::layout(const View& view) const {
             rd.action = Action::RestoreDefaults;
             stops.push_back(rd);
         }
-    } else if (page_ == 2) {
-        // About view: GitHub & Report Bug buttons on left card
-        const float left_x = cx + 28.0f;
-        const float left_w = (cw - 76.0f) * 0.5f;
-        stops.push_back({{left_x + 24.0f, h_ - 134.0f, left_w - 48.0f, 38.0f}, Action::OpenGitHub});
-        stops.push_back({{left_x + 24.0f, h_ - 88.0f, left_w - 48.0f, 38.0f}, Action::ReportBug});
     } else if (page_ == 3) {
         // Interactive Controller Mapping view
         const float px = cx + 24.0f;
@@ -907,6 +905,8 @@ SDL_FRect home_scene() { return {248, 92, float(kHomeSceneW), float(kHomeSceneH)
 SDL_FRect home_play() { return {954, 284, 276, 56}; }
 SDL_FRect home_continue() { return {954, 352, 276, 50}; }
 SDL_FRect home_details() { return {954, 414, 132, 44}; }
+// With no ROM there is nothing to resume, so the resume button is left out and Details takes its place under Play.
+SDL_FRect home_details_no_rom() { return {954, 352, 276, 44}; }
 SDL_FRect home_rom() { return {1098, 414, 132, 44}; }
 SDL_FRect home_switch() { return {748, 622, 140, 42}; }
 SDL_FRect back_rect() { return {248, 22, 96, 40}; }
@@ -938,9 +938,21 @@ std::vector<int> Window::launcher_rows(const View& view) const {
         if (view.options[i].category == 99) rows.push_back(int(i));
     return rows;
 }
+bool Window::side_page() const { return page_ == 1 || page_ == 2 || page_ == 3; }
+// Settings and About reached from one another, or from the controller map, keep going back where the user first
+// came from (return_page_), so Esc or B always ends on a suite page and never loops between the two.
+Action Window::to_side_page(int page) {
+    if (page_ == 3 && (map_return_ == 0 || map_return_ == 4 || map_return_ == 5)) return_page_ = map_return_;
+    page_ = page;
+    scroll_y_ = 0;
+    listening_ds_ = listening_extra_ = listening_action_ = -1;
+    return Action::None;
+}
 bool Window::ui_hot(const std::vector<Stop>& stops, int ui, int arg) const {
     for (size_t i = 0; i < stops.size(); i++)
-        if (stops[i].ui == ui && stops[i].ui_arg == arg && int(i) == hover_) return true;
+        if (stops[i].ui == ui && stops[i].ui_arg == arg &&
+            (int(i) == hover_ || (keys_ && side_page() && int(i) == focus_)))
+            return true;
     return false;
 }
 void Window::pc_button(const SDL_FRect& r, const std::string& label, uint32_t accent, bool primary, bool hot,
@@ -1081,12 +1093,12 @@ void Window::draw_picker(const View& view, const std::vector<Stop>& stops) {
                              : g.has_save ? "Save found. No resume point yet." : "No save yet.";
     text(1092 - text_width(fit(line, kNote, 276), kNote) / 2, 234, fit(line, kNote, 276), kNote, kMuted);
     pc_button(home_play(), g.installed ? "Play" : "Choose ROM", kGameLight[sel], true, ui_hot(stops, kUiPlay));
-    pc_button(home_continue(), g.resume_time.empty() ? "No resume point" : "Resume where you quit", kGameLight[sel],
-              false, ui_hot(stops, kUiContinue), g.installed && !g.resume_time.empty());
     if (g.installed) {
+        pc_button(home_continue(), g.resume_time.empty() ? "No resume point" : "Resume where you quit", kGameLight[sel],
+                  false, ui_hot(stops, kUiContinue), !g.resume_time.empty());
         pc_button(home_details(), "Details", kGameLight[sel], false, ui_hot(stops, kUiDetails));
         pc_button(home_rom(), "Change ROM", kGameLight[sel], false, ui_hot(stops, kUiChangeRom));
-    } else pc_button({954, 414, 276, 44}, "Details", kGameLight[sel], false, ui_hot(stops, kUiDetails));
+    } else pc_button(home_details_no_rom(), "Details", kGameLight[sel], false, ui_hot(stops, kUiDetails));
     SDL_SetRenderDrawColor(renderer_, R(kBorder), G(kBorder), B(kBorder), 255);
     SDL_RenderLine(renderer_, 954, 482, 1230, 482);
     text(954, 496, fit(g.installed ? g.rom_line : "No ROM installed", kNote, 276), kNote, kMuted);
@@ -1236,7 +1248,7 @@ std::vector<Window::Stop> Window::layout_suite(const View& view) const {
     if (page_ == 0) {
         add(home_play(), kUiPlay);
         if (g.installed && !g.resume_time.empty()) add(home_continue(), kUiContinue);
-        add(g.installed ? home_details() : SDL_FRect{954, 414, 276, 44}, kUiDetails);
+        add(g.installed ? home_details() : home_details_no_rom(), kUiDetails);
         if (g.installed) add(home_rom(), kUiChangeRom);
         add(home_switch(), kUiSelect, 1 - sel);
         add({248, 591, 500, 101}, kUiSelect, 1 - sel);  // the other game's card itself
@@ -1260,6 +1272,12 @@ std::vector<Window::Stop> Window::layout_suite(const View& view) const {
             add({264, geom.row_y[i], 616, 32}, kUiOptRow, int(i));
         }
     }
+    rail_stops(view, stops);
+    return stops;
+}
+
+void Window::rail_stops(const View& view, std::vector<Stop>& stops) const {
+    auto add = [&](SDL_FRect at, int ui, int arg = 0) { Stop s; s.at = at; s.ui = ui; s.ui_arg = arg; stops.push_back(s); };
     add(rail_home(), kUiHome);
     for (int i = 0; i < 2; i++) add(rail_game(i), kUiSelect, i);
     add(rail_nav(0), kUiOptions);
@@ -1269,7 +1287,6 @@ std::vector<Window::Stop> Window::layout_suite(const View& view) const {
     add(rail_report(), kUiReport);
     add(rail_github(), kUiGitHub);
     add(rail_quit(), kUiQuit);
-    return stops;
 }
 
 // One input vocabulary for keyboard, gamepad and stick on the suite pages.
@@ -1496,7 +1513,7 @@ void Window::draw_sidebar(const View& view, const std::vector<Stop>& stops, uint
 
         if (s.action == Action::OpenGitHub || s.action == Action::ReportBug) {
             if (hot) round_rect(s.at, 6, kCardHover, 255);
-            const char* lbl = s.action == Action::OpenGitHub ? "GitHub" : "Report Bug";
+            const char* lbl = s.action == Action::OpenGitHub ? "GitHub" : "Report a bug";
             const float tw = text_width(lbl, kNote);
             text(s.at.x + (s.at.w - tw) * 0.5f, s.at.y + 6.0f, lbl, kNote, hot ? kText : kMuted);
             continue;
@@ -2164,16 +2181,7 @@ void Window::draw_about(const View& view, const std::vector<Stop>& stops, uint32
     text(lx, ly + 48.0f, "Includes no original Nintendo game data.", kNote, kText);
     text(lx, ly + 68.0f, "Plays exclusively from your own dumped .nds ROMs.", kNote, kMuted);
 
-    for (size_t i = 0; i < stops.size(); i++) {
-        const auto& s = stops[i];
-        if (s.at.x < cx) continue;
-        const bool hot = int(i) == hover_ || (keys_ && int(i) == focus_);
-        round_rect(s.at, 8, hot ? kCardHover : kBg, 255);
-        round_border(s.at, 8, kBorder, 255);
-        const char* lbl = s.action == Action::OpenGitHub ? "Open GitHub Repository" : "Report a Bug / Issue";
-        const float tw = text_width(lbl, kBody);
-        text(s.at.x + (s.at.w - tw) * 0.5f, s.at.y + 10.0f, lbl, kBody, hot ? accent : kText);
-    }
+    // GitHub and Report a bug are not repeated here: the sidebar has them on every page, About included.
 
     // Right card: Credits & Open Source
     const float rx = right.x + 24.0f;
@@ -2208,7 +2216,8 @@ void Window::draw(const View& view, const std::vector<Stop>& stops, bool present
         else draw_launcher_options(view, stops);
     } else {
         draw_background(view);
-        draw_sidebar(view, stops, accent);
+        if (suite(view)) draw_pc_rail(view, stops);
+        else draw_sidebar(view, stops, accent);
         if (page_ == 0) draw_hero(view, stops, accent);
         else if (page_ == 1) draw_settings(view, stops, accent);
         else if (page_ == 2) draw_about(view, stops, accent);
@@ -2405,7 +2414,7 @@ Action Window::activate(View& view, const std::vector<Stop>& stops, int index) {
                 if (s.ui_arg == std::clamp(view.selected_game, 0, 1)) return Action::None;
                 view.selected_game = s.ui_arg; navigated(view); return Action::SelectGame;
             case kUiHome: page_ = 0; return Action::None;
-            case kUiAbout: return_page_ = page_; page_ = 2; return Action::None;
+            case kUiAbout: if (side_page()) return to_side_page(2); return_page_ = page_; page_ = 2; return Action::None;
             case kUiContinue: return Action::Continue;
             case kUiInstall: return Action::Install;
             case kUiUpdate: return view.update_downloading ? Action::None
@@ -2416,11 +2425,13 @@ Action Window::activate(View& view, const std::vector<Stop>& stops, int index) {
             case kUiRemap: map_return_ = page_; page_ = 3; focus_ = 0; return Action::None;
             case kUiPlay: return suite_key(view, kInConfirm);
             case kUiDetails: return suite_key(view, kInDetails);
-            case kUiOptions: return page_ == 5 ? Action::None : suite_key(view, kInOptions);
+            case kUiOptions:
+                if (side_page()) { options_from_ = page_; page_ = 5; navigated(view); return Action::None; }
+                return page_ == 5 ? Action::None : suite_key(view, kInOptions);
             case kUiQuit: return Action::Quit;
             case kUiMusic: return Action::ToggleMusic;
             case kUiBack: return suite_key(view, kInCancel);
-            case kUiSettings: return suite_key(view, kInSettings);
+            case kUiSettings: if (side_page()) return to_side_page(1); return suite_key(view, kInSettings);
             case kUiChangeRom: return Action::ChangeRom;
             case kUiFlip: return suite_key(view, kInFlip);
             case kUiRow: game_row_ = s.ui_arg; return suite_key(view, kInConfirm);
