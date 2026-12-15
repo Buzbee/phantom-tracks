@@ -42,6 +42,11 @@ python3 games/st/scripts/build.py build --rom "/path/to/your dump.nds" --tests
 
 or with CMake directly: `cmake --preset release` in `games/ph` or `games/st`.
 
+## Credits
+
+The people behind Phantom Tracks, the earlier work it grew from, and its open source parts are listed in
+[CREDITS.md](CREDITS.md), and on the launcher's About page.
+
 ## License
 
 GPL-3.0 ([LICENSE](LICENSE)). Each game's NOTICE.md lists the third-party code and where its parts came from.
