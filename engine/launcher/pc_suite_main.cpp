@@ -875,7 +875,7 @@ void append_launcher_rows(std::vector<ntr::launcher::Option>& opts,
                           const std::map<std::string, std::string>& shared,
                           const std::map<std::string, std::string>& cfg, const std::string& game,
                           const std::vector<std::string>& files, const std::string& music_help,
-                          const std::string& update_status = "") {
+                          const std::string& update_status = "", bool two_games = true) {
     using Kind = ntr::launcher::Option::Kind;
     namespace ux = ntr::launcher_ux;
     (void)cfg;
@@ -902,6 +902,11 @@ void append_launcher_rows(std::vector<ntr::launcher::Option>& opts,
     // only: no second copy here writing a different scope.
     row("Volume", volumes, std::clamp(std::atoi(cfg_get(shared, "volume", "8").c_str()), 0, 10), Kind::Stepper,
         "Launcher music volume, for both games.", "volume");
+    if (two_games)  // the same row, key and default as Android; one game stays Original
+        row("Home layout", {"Original", "Side by side"},
+            ux::clamp_layout(std::atoi(cfg_get(shared, "launcher_layout", "0").c_str())), Kind::Stepper,
+            "Original is the library. Side by side is the two games split by a slanted seam.",
+            "launcher_layout");
     row("Opens on", {"Last played", "Phantom Hourglass", "Spirit Tracks"},
         std::clamp(std::atoi(cfg_get(shared, "start", "0").c_str()), 0, 2), Kind::Stepper,
         "The game chosen when the launcher opens.", "start");
@@ -983,6 +988,13 @@ int run_screenshots(ntr::launcher::Window& win, const fs::path& dir) {
     shot(make(0), 1, "settings-advanced.png", -1, false, 6);
     shot(make(0), 2, "about.png");
     shot(make(0, false), 4, "game-no-rom.png");
+    { auto v = make(0); v.launcher_layout = 1; shot(v, 0, "side-by-side-ph.png"); }
+    { auto v = make(1); v.launcher_layout = 1; shot(v, 0, "side-by-side-st.png"); }
+    { auto v = make(0, false); v.launcher_layout = 1; shot(v, 0, "side-by-side-no-rom.png"); }
+    { auto v = make(1, false); v.launcher_layout = 1; shot(v, 0, "side-by-side-one-rom.png"); }
+    { auto v = make(0); v.launcher_layout = 1; v.update_available = true; v.update_banner = "Update available";
+      shot(v, 0, "side-by-side-update.png"); }
+    { auto v = make(0); v.launcher_layout = 1; shot(v, 0, "side-by-side-splash.png", 2.7); }
     shot(make(0), 0, "splash-0.7.png", 0.7);
     shot(make(0), 0, "splash-1.9.png", 1.9);
     shot(make(0), 0, "splash-2.7.png", 2.7);
@@ -1382,10 +1394,12 @@ int main(int argc, char* argv[]) {
                 else if (active_rom.empty()) help = "No ROM to take it from. Your own .wav files in the music folder play too.";
                 else if (music.status() == ntr::launcher::Music::Status::Failed) help = "This one could not be made from your ROM.";
             }
-            append_launcher_rows(view.options, shared_cfg, active_merged, active_desc.id, music_files, help, view.launcher_update_status);
+            append_launcher_rows(view.options, shared_cfg, active_merged, active_desc.id, music_files, help, view.launcher_update_status, games.size() == 2);
         }
         {
             view.splash_fade = cfg_get(shared_cfg, "splash_fade", "0") != "0";
+            view.launcher_layout = ntr::launcher_ux::clamp_layout(
+                std::atoi(cfg_get(shared_cfg, "launcher_layout", "0").c_str()));
             // Every time the launcher is opened, not first launch only: the
             // old splash_seen key is retired and never read for gating (the
             // value is passed only so the tested rule says so). Skip, reduced
@@ -1534,7 +1548,7 @@ int main(int argc, char* argv[]) {
                     if (key == "ov_tex_filter") erase_scoped_key(shared_ini_path, game_inis, scope, "textures");
                     if (key == "ov_frame_rate") erase_scoped_key(shared_ini_path, game_inis, scope, "interpolate");
                 }
-            } else if (key == "volume" || key == "start" || key == "launcher_sounds" || key == "splash_fade") {
+            } else if (key == "volume" || key == "start" || key == "launcher_sounds" || key == "splash_fade" || key == "launcher_layout") {
                 auto sh = ntr::suite_cfg::load_ini(shared_ini_path);
                 sh[key] = std::to_string(chosen);
                 ntr::suite_cfg::save_ini(shared_ini_path, sh);

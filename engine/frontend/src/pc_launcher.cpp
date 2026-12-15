@@ -922,12 +922,32 @@ struct OptGeom { std::vector<float> row_y, section_y; };
 OptGeom opt_geom(int rows) {
     OptGeom g; float y = 128;
     for (int i = 0; i < rows; i++) {
-        if (i == 0 || i == 2 || i == 7) { if (i) y += 8; g.section_y.push_back(y); y += 26; }
+        if (i == 0 || i == 2 || i == rows - 2) { if (i) y += 8; g.section_y.push_back(y); y += 26; }  // Updates is the last two, with or without the layout row
         g.row_y.push_back(y); y += 40;
     }
     return g;
 }
 SDL_FRect frect(const RectD& r) { return {float(r.x), float(r.y), float(r.w), float(r.h)}; }
+// Side by side chrome, shared by drawing and the mouse: the same destinations
+// as the rail, as pills over the scenes (Report a bug and GitHub stay in the
+// rail on Settings and About, never repeated here), and the chosen game's
+// actions centred along the foot.
+SDL_FRect sbs_update() { return {18, 18, 260, 38}; }
+SDL_FRect sbs_options() { return {592, 18, 168, 38}; }
+SDL_FRect sbs_settings() { return {770, 18, 104, 38}; }
+SDL_FRect sbs_about() { return {884, 18, 82, 38}; }
+SDL_FRect sbs_music() { return {976, 18, 150, 38}; }
+SDL_FRect sbs_quit() { return {1136, 18, 126, 38}; }
+struct SbsActions { SDL_FRect play, resume, details; };
+SbsActions sbs_actions(bool resume) {
+    const float total = 220.0f + (resume ? 232.0f : 0.0f) + 152.0f;
+    float x = (1280 - total) / 2;
+    SbsActions a{{x, 640, 220, 52}, {}, {}};
+    x += 232;
+    if (resume) { a.resume = {x, 640, 220, 52}; x += 232; }
+    a.details = {x, 640, 140, 52};
+    return a;
+}
 }  // namespace
 
 bool Window::suite(const View& view) const { return view.suite_settings && view.games.size() >= 2; }
@@ -1063,6 +1083,140 @@ std::string update_label(const View& view) {
            : view.update_downloading ? "Downloading update..." : view.update_banner;
 }
 }  // namespace
+
+bool Window::side_by_side_home(const View& view) const {
+    return launcher_ux::side_by_side(view.launcher_layout, suite(view), int(view.games.size()));
+}
+double Window::picker_travel(const View& view) const {
+    const double target = std::clamp(view.selected_game, 0, 1);
+    const uint64_t now = SDL_GetTicks();
+    if (picker_to_ < 0 || view.splash_fade) {  // first open, or reduced motion: already there
+        picker_from_ = picker_to_ = target;
+        picker_start_ = now;
+        return target;
+    }
+    if (target != picker_to_) {  // retarget from the actual seam, never from an end
+        picker_from_ = launcher_ux::picker_raw(picker_from_, picker_to_,
+                                               double(now - picker_start_) / 1000.0, false);
+        picker_to_ = target;
+        picker_start_ = now;
+    }
+    return launcher_ux::picker_raw(picker_from_, picker_to_, double(now - picker_start_) / 1000.0, false);
+}
+
+// Side by side: the slanted two-game picker as an opt-in home, on the current
+// seams only. The intro parts over it (draw_splash is last), music follows
+// the real selection route, the continue picture is the current per-game one
+// (stamp cache, stale and blank gates in ensure_file_texture), every pill
+// uses the shared rounded perimeter, and Settings, About, Launcher options,
+// music, Quit and the updater are the same stops the rail uses, so Esc, B and
+// the returns behave exactly as in Original. Clicking the other game selects
+// it and never launches; clicking the chosen scene does nothing.
+void Window::draw_side_by_side(const View& view, const std::vector<Stop>& stops) {
+    const int sel = std::clamp(view.selected_game, 0, 1);
+    const double raw = picker_travel(view);
+    const float seam_top = float(picker_seam_x(raw, 0)), seam_bot = float(picker_seam_x(raw, 720));
+    const float seam_mid = float(picker_seam_mid(raw));
+    round_rect({0, 0, 1280, 720}, 0, kInkS, 255);
+    for (int i = 0; i < 2; i++) {
+        const auto& g = view.games[size_t(i)];
+        const double on = picker_on(raw, i);
+        const float centre = i == 0 ? seam_mid / 2 : (seam_mid + 1280) / 2;
+        // A current continue picture when opted in, else the scene.
+        SDL_Texture* tex = nullptr;
+        int iw = 0, ih = 0;
+        SDL_FRect src{};
+        bool picture = false;
+        if (g.continue_picture && !g.resume_picture.empty()) {
+            tex = ensure_file_texture(g.resume_picture, &iw, &ih);
+            if (tex && iw > 0 && ih > 0) {
+                const double sh = g.resume_bottom_half ? ih / 2.0 : ih;
+                src = {0, float(g.resume_bottom_half ? ih / 2.0 : 0), float(iw), float(sh)};
+                picture = true;
+            } else tex = nullptr;
+        }
+        if (!tex) {
+            tex = ensure_png_texture(g.scene_png, g.scene_png_size, &iw, &ih);
+            src = {0, 0, float(iw), float(ih)};
+        }
+        if (tex && iw > 0 && ih > 0 && src.w > 0 && src.h > 0) {
+            // Fixed scale for the whole travel, centred on the moving side:
+            // the seam reveals the scene, it never zooms it. Drawn in thin
+            // clipped bands along the seam, not as two huge textured
+            // triangles: the software renderer drops those (the first
+            // screenshots came back with whole triangles missing), and the
+            // gold seam covers the bands' 0.8-unit steps.
+            const float scale = std::max(720.0f / src.h, 1280 * .80f / src.w);
+            const SDL_FRect dst{centre - src.w * scale / 2, (720 - src.h * scale) / 2,
+                                src.w * scale, src.h * scale};
+            const Uint8 light = Uint8(a255(picker_light(on, picture)));
+            SDL_SetTextureColorMod(tex, light, light, light);
+            for (int band = 0; band < 144; band++) {
+                const float y = band * 5.0f, seam = float(picker_seam_x(raw, y + 2.5));
+                const SDL_Rect clip = i == 0 ? SDL_Rect{0, int(y), int(seam + .5f), 5}
+                                             : SDL_Rect{int(seam + .5f), int(y), 1280 - int(seam + .5f), 5};
+                SDL_SetRenderClipRect(renderer_, &clip);
+                SDL_RenderTexture(renderer_, tex, &src, &dst);
+            }
+            SDL_SetRenderClipRect(renderer_, nullptr);
+            SDL_SetTextureColorMod(tex, 255, 255, 255);
+        }
+        if (picture && i == sel) {
+            const std::string tag = "Where you left off";
+            const float tw = text_width(tag, kBody) + 24;
+            round_rect({centre - tw / 2, 70, tw, 28}, 14, kInkS, 225);
+            text(centre - tw / 2 + 12, bl(89, kBody), tag, kBody, kWhite);
+        }
+    }
+    gradient({0, 470, 1280, 250}, kInkS, 0, kInkS, 205);  // ink shade under the titles
+    thick_line(renderer_, seam_top, 0, seam_bot, 720, 5, kGold, 255);
+    for (int i = 0; i < 2; i++) {
+        const auto& g = view.games[size_t(i)];
+        const double on = picker_on(raw, i);
+        const float centre = i == 0 ? seam_mid / 2 : (seam_mid + 1280) / 2;
+        const float side_w = i == 0 ? seam_mid : 1280 - seam_mid;
+        const float tw = std::min(side_w - 56, float(300 + 90 * on));
+        title_fit(g, {centre - tw / 2, 486, tw, 72}, true);
+        const auto [status, colour] = picker_status(g);
+        const float pw = text_width(status, kBody) + 34;
+        round_rect({centre - pw / 2, 570, pw, 28}, 14, kInkS, a255(.55 + .45 * on));
+        round_rect({centre - pw / 2 + 12, 580, 8, 8}, 4, colour, 255);
+        text(centre - pw / 2 + 26, bl(589, kBody), status, kBody, colour);
+    }
+    const auto& g = view.games[size_t(sel)];
+    if (view.update_available || view.update_ready) {
+        pc_button(sbs_update(), update_label(view), kGold, false, ui_hot(stops, kUiUpdate), !view.update_downloading);
+        if (view.update_downloading)
+            round_rect({22, 58, 252 * std::clamp(view.update_progress, 0.0f, 1.0f), 3}, 2, kGold, 255);
+    }
+    pc_button(sbs_options(), "Launcher options", kGameLight[sel], false, ui_hot(stops, kUiOptions));
+    pc_button(sbs_settings(), "Settings", kGameLight[sel], false, ui_hot(stops, kUiSettings));
+    pc_button(sbs_about(), "About", kGameLight[sel], false, ui_hot(stops, kUiAbout));
+    const int music = view.music_hint ? view.music_hint() : 0;
+    if (music)
+        pc_button(sbs_music(), music == 2 ? "Unmute music" : music == 3 ? "Making music..." : "Mute music",
+                  kGameLight[sel], false, ui_hot(stops, kUiMusic));
+    pc_button(sbs_quit(), "Quit", kGameLight[sel], false, ui_hot(stops, kUiQuit));
+    if (!g.installed) {
+        const std::string line = "Bring your own dump of the game, or drop a .nds ROM anywhere here.";
+        text(640 - text_width(line, kNote) / 2, 614, line, kNote, kSoft);
+    } else if (!g.resume_time.empty()) {
+        const std::string line = "Resume point " + g.resume_time;
+        text(640 - text_width(fit(line, kNote, 600), kNote) / 2, 614, fit(line, kNote, 600), kNote, kSoft);
+    }
+    const auto acts = home_actions(g.installed, !g.resume_time.empty());
+    const SbsActions at = sbs_actions(acts.resume);
+    pc_button(at.play, g.installed ? "Play" : "Choose ROM", kGameLight[sel], true, ui_hot(stops, kUiPlay));
+    if (acts.resume)
+        pc_button(at.resume, "Resume where you quit", kGameLight[sel], false, ui_hot(stops, kUiContinue));
+    pc_button(at.details, "Details", kGameLight[sel], false, ui_hot(stops, kUiDetails));
+    if (!note_.empty()) {
+        const float w = std::min(980.0f, text_width(note_, kBody) + 36);
+        round_rect({640 - w / 2, 70, w, 34}, 8, kCardBg, 250);
+        round_border({640 - w / 2, 70, w, 34}, 8, kGameLight[sel], 255);
+        text(640 - w / 2 + 18, bl(92, kBody), fit(note_, kBody, w - 36), kBody, kWhite);
+    }
+}
 
 void Window::draw_picker(const View& view, const std::vector<Stop>& stops) {
     const int sel = std::clamp(view.selected_game, 0, 1);
@@ -1244,7 +1398,30 @@ std::vector<Window::Stop> Window::layout_suite(const View& view) const {
     const auto& g = view.games[size_t(sel)];
     // The page first, then the rail: nothing overlaps, and the page's own
     // controls would win a hit test if it ever did.
-    if (page_ != 5 && (view.update_available || view.update_ready)) add(update_rect(), kUiUpdate);  // options has Game settings there; update rows are on that page
+    const bool sbs = page_ == 0 && side_by_side_home(view);
+    if (page_ != 5 && (view.update_available || view.update_ready))
+        add(sbs ? sbs_update() : update_rect(), kUiUpdate);  // options has Game settings there; update rows are on that page
+    if (sbs) {
+        const auto acts = home_actions(g.installed, !g.resume_time.empty());
+        const SbsActions at = sbs_actions(acts.resume);
+        add(at.play, kUiPlay);
+        if (acts.resume) add(at.resume, kUiContinue);
+        add(at.details, kUiDetails);
+        add(sbs_options(), kUiOptions);
+        add(sbs_settings(), kUiSettings);
+        add(sbs_about(), kUiAbout);
+        if (view.music_hint && view.music_hint()) add(sbs_music(), kUiMusic);
+        add(sbs_quit(), kUiQuit);
+        // The other game's side, in bands along the actual seam (the buttons
+        // above win a hit test). Selecting is all a click there can do.
+        const double raw = picker_travel(view);
+        for (int band = 0; band < 24; band++) {
+            const float y = band * 30.0f, seam = float(picker_seam_x(raw, y + 15));
+            add(sel == 0 ? SDL_FRect{seam, y, 1280 - seam, 30} : SDL_FRect{0, y, seam, 30},
+                kUiSelect, 1 - sel);
+        }
+        return stops;  // full-bleed: no second, inconsistent sidebar
+    }
     if (page_ == 0) {
         add(home_play(), kUiPlay);
         if (g.installed && !g.resume_time.empty()) add(home_continue(), kUiContinue);
@@ -1448,6 +1625,7 @@ bool Window::capture(View& view, int page, const std::string& path, double splas
     SDL_SetWindowSize(window_, 1280, 720);
     fit_window();
     page_ = page;
+    picker_from_ = picker_to_ = std::clamp(view.selected_game, 0, 1);  // a settled seam in a still
     if (category >= 0) { category_ = category; scroll_y_ = 0; }
     hover_ = -1;
     splash_active_ = splash_t >= 0;
@@ -2211,7 +2389,8 @@ void Window::draw(const View& view, const std::vector<Stop>& stops, bool present
     if (suite(view) && (page_ == 0 || page_ == 4 || page_ == 5)) {
         SDL_SetRenderDrawColor(renderer_, R(kMidnight), G(kMidnight), B(kMidnight), 255);
         SDL_RenderClear(renderer_);
-        if (page_ == 0) draw_picker(view, stops);
+        if (page_ == 0 && side_by_side_home(view)) draw_side_by_side(view, stops);
+        else if (page_ == 0) draw_picker(view, stops);
         else if (page_ == 4) draw_game_page(view, stops);
         else draw_launcher_options(view, stops);
     } else {
@@ -2638,7 +2817,9 @@ Action Window::run(View& view) {
             }
         }
         SDL_Event e;
-        if (!SDL_WaitEventTimeout(&e, 50)) continue;
+        const bool seam_moving = page_ == 0 && side_by_side_home(view) && !view.splash_fade &&
+                                 SDL_GetTicks() - picker_start_ < 300;
+        if (!SDL_WaitEventTimeout(&e, seam_moving ? 16 : 50)) continue;
         do {
             if (e.type == SDL_EVENT_QUIT) return Action::Quit;
             if (e.type == SDL_EVENT_WINDOW_RESIZED || e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||

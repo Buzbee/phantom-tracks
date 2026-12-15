@@ -86,5 +86,27 @@ int main() {
     assert(!picture_cache_current(was, {"states/resume.png", 0, 0, false}));       // gone
     assert(!picture_cache_current(was, {"other/resume.png", 1000, 5000, true}));
     assert(clamp_sounds(9) == 2 && clamp_sounds(-1) == 0);
+    // Home layout: Android's naming and default, suite two games only.
+    assert(clamp_layout(0) == 0 && clamp_layout(1) == 1 && clamp_layout(2) == 0 && clamp_layout(-1) == 0);
+    assert(!side_by_side(0, true, 2) && side_by_side(1, true, 2));
+    assert(!side_by_side(1, true, 1) && !side_by_side(1, false, 2) && !side_by_side(1, true, 3));
+    // The seam: 770/510 at mid height, slant 0.16 right per unit up.
+    assert(near(picker_seam_mid(0), 770) && near(picker_seam_mid(1), 510) && near(picker_seam_mid(.5), 640));
+    assert(near(picker_seam_x(0, 360), 770) && near(picker_seam_x(0, 0), 770 + 57.6));
+    assert(near(picker_seam_x(0, 720), 770 - 57.6) && near(picker_seam_x(1, 0), 510 + 57.6));
+    assert(picker_hit(0, 769, 360) == 0 && picker_hit(0, 771, 360) == 1);
+    assert(picker_hit(0, 800, 0) == 0 && picker_hit(0, 800, 720) == 1);  // the slant decides
+    // 0.28 s travel, retargeting from the actual seam; reduced lands at once.
+    assert(near(picker_raw(0, 1, 0, false), 0) && near(picker_raw(0, 1, .14, false), .5));
+    assert(near(picker_raw(0, 1, .28, false), 1) && near(picker_raw(0, 1, 9, false), 1));
+    assert(near(picker_raw(.5, 0, .14, false), .25));  // reversed mid-travel, from .5
+    assert(near(picker_raw(0, 1, 0, true), 1) && near(picker_raw(1, 0, .01, true), 0));
+    assert(near(picker_on(0, 0), 1) && near(picker_on(0, 1), 0) && near(picker_on(1, 1), 1));
+    assert(near(picker_light(1, false), 1.00) && near(picker_light(0, false), .42));
+    assert(near(picker_light(1, true), .52) && near(picker_light(0, true), .30));
+    // One action set: no disabled resume on Home, no resume without a ROM.
+    assert(home_actions(true, true).resume && !home_actions(true, false).resume);
+    assert(!home_actions(false, true).resume && home_actions(false, false).play);
+    assert(home_actions(false, false).details && home_actions(true, true).details);
     std::printf("launcher ux ok\n");
 }

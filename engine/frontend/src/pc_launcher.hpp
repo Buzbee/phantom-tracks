@@ -157,6 +157,7 @@ struct View {
     bool splash_pending = false;
     bool splash_fade = false;       // reduced motion
     bool continue_picture = false;  // opt-in, default off (standalone)
+    int launcher_layout = 0;  // launcher_layout: 0 Original (default), 1 Side by side, suite two games only
     const unsigned char* mark_png = nullptr;  // shape-drawn hourglass mark
     size_t mark_png_size = 0;
     // 0 = no music hint, 1 = on, 2 = off, 3 = making; read live when set.
@@ -235,6 +236,9 @@ private:
     bool side_page() const;  // Settings, About or the controller map
     Action to_side_page(int page);
     void draw_picker(const View& view, const std::vector<Stop>& stops);
+    void draw_side_by_side(const View& view, const std::vector<Stop>& stops);
+    bool side_by_side_home(const View& view) const;
+    double picker_travel(const View& view) const;  // seam raw 0..1, retargeted
     void draw_game_page(const View& view, const std::vector<Stop>& stops);
     void draw_launcher_options(const View& view, const std::vector<Stop>& stops);
     void draw_pc_rail(const View& view, const std::vector<Stop>& stops);
@@ -317,6 +321,10 @@ private:
     uint64_t stick_ready_ = 0;
     std::string note_;
     bool splash_swallow_ = false;  // the skip press, until released
+    // The slanted seam's travel, kept across the view rebuild a selection
+    // causes so it moves from where it actually was (mutable: layout is const).
+    mutable double picker_from_ = 0, picker_to_ = -1;
+    mutable uint64_t picker_start_ = 0;
 };
 
 }  // namespace ntr::launcher

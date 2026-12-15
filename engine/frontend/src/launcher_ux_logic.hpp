@@ -216,4 +216,46 @@ inline bool picture_cache_current(const PictureStamp& cached, const PictureStamp
            cached.size == now.size;
 }
 inline int clamp_sounds(int v) { return std::clamp(v, 0, 2); }
+
+// ---- Home layout: Original / Side by side -----------------------------------
+// The same row, key and default as Android: "Home layout", launcher_layout,
+// 0 Original (the PC library, the default), 1 Side by side. Side by side is
+// the two-game suite only; a one-game or standalone launcher stays Original
+// whatever a stale key says.
+inline int clamp_layout(int v) { return v == 1 ? 1 : 0; }
+inline bool side_by_side(int layout, bool suite, int games) {
+    return clamp_layout(layout) == 1 && suite && games == 2;
+}
+// The slanted picker, 1280x720 design units (the Switch/Android audit): the
+// chosen game is 770 at the seam's mid height, the other 510, the seam
+// slants 0.16 units right per unit up, and it travels in 0.28 s, linear in
+// time with smoothstep at draw, retargeting from where it actually was.
+// Reduced motion lands at once. Raw 0 is the first game chosen, 1 the second.
+inline constexpr double kPickerSeconds = 0.28;
+inline constexpr double kPickerChosen = 770, kPickerSlant = 0.16;
+inline double picker_raw(double from, double to, double elapsed_s, bool reduced) {
+    if (reduced || elapsed_s >= kPickerSeconds) return to;
+    if (elapsed_s <= 0) return from;
+    return lerp(from, to, elapsed_s / kPickerSeconds);
+}
+inline double picker_seam_mid(double raw) {
+    return lerp(kPickerChosen, kDesignW - kPickerChosen, smooth(raw));
+}
+inline double picker_seam_x(double raw, double y) {
+    return picker_seam_mid(raw) + (kDesignH / 2 - y) * kPickerSlant;
+}
+inline double picker_on(double raw, int index) { return clamp01(1 - std::abs(smooth(raw) - index)); }
+inline int picker_hit(double raw, double x, double y) { return x < picker_seam_x(raw, y) ? 0 : 1; }
+// Scene chosen 1.00, other 0.42; a continue picture sits darker under the
+// titles, 0.52 chosen and 0.30 other.
+inline double picker_light(double on, bool continue_picture) {
+    return continue_picture ? .30 + .22 * clamp01(on) : .42 + .58 * clamp01(on);
+}
+// The chosen game's home actions, one set in either layout: Play (or Choose
+// ROM), Resume only when there is a real resume point, Details. Never a
+// disabled resume on Home.
+struct HomeActions { bool play, resume, details; };
+inline HomeActions home_actions(bool installed, bool has_resume) {
+    return {true, installed && has_resume, true};
+}
 }  // namespace ntr::launcher_ux
