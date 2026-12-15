@@ -391,12 +391,24 @@ public class NtrLauncherActivity extends Activity {
         final File done = new File(gameFiles(), "game/optimised.txt");
         if (done.isFile()) {
             try (BufferedReader r = new BufferedReader(new FileReader(done))) {
-                return "\n\nBuilt with " + r.readLine();
+                final String how = r.readLine(), cache = r.readLine();  // (the second line: the object cache's)
+                return "\n\nBuilt with " + how + (cache == null ? "" : "\n\n" + cache);
             } catch (IOException ignored) {
                 // (fall through)
             }
         }
-        return module().isFile() ? "\n\nBuilt with the quick compiler (TinyCC)." : "";
+        if (!module().isFile()) return "";
+        final String cache = tccCacheLine();
+        return "\n\nBuilt with the quick compiler (TinyCC)." + (cache == null ? "" : "\n\n" + cache);
+    }
+
+    /** The TinyCC build's line from its object cache (game_compile.cpp writes it), or null. */
+    private String tccCacheLine() {
+        try (BufferedReader r = new BufferedReader(new FileReader(new File(gameFiles(), "game/objcache/tcc/last-build.txt")))) {
+            return r.readLine();
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     /** When the resume state was written ("MM-DD HH:MM", from resume.txt). */
@@ -526,6 +538,8 @@ public class NtrLauncherActivity extends Activity {
             if (error == null) GameBuilder.stamp(this, cfg);
             final long ms = System.currentTimeMillis() - start;
             BugReport.buildLog(this, cfg, "TinyCC build " + (error == null ? "done" : "failed: " + error) + " in " + ms + " ms");
+            final String cache = error == null ? tccCacheLine() : null;
+            if (cache != null) BugReport.buildLog(this, cfg, cache);
             runOnUiThread(() -> finishBuild(bd.dialog, error, ms));
         }).start();
     }
