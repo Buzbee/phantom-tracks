@@ -205,8 +205,10 @@ final class LauncherLook {
     }
 
     boolean handleBack() {
-        if (page != PAGE_CONTROLLER_MAP) return false;
-        if (selectedDsBtn >= 0) {
+        if (page == PAGE_HERO) return false;
+        if (page == PAGE_SETTINGS || page == PAGE_ABOUT) {
+            page = PAGE_HERO;  // cfg still holds the last selected game
+        } else if (selectedDsBtn >= 0) {
             selectedDsBtn = -1;
         } else {
             page = PAGE_SETTINGS;
