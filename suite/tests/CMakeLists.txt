@@ -40,6 +40,11 @@ add_executable(test_game_id ${NTR_ENGINE_DIR}/tests/test_game_id.cpp)
 target_include_directories(test_game_id PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME game_id COMMAND test_game_id)
 
+# The launcher's command line (frontend/src/launcher_cli.hpp, header only, GitHub issue #134).
+add_executable(test_launcher_cli ${NTR_ENGINE_DIR}/tests/test_launcher_cli.cpp)
+target_include_directories(test_launcher_cli PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME launcher_cli COMMAND test_launcher_cli)
+
 add_executable(test_suite_launcher
   ${NTR_ENGINE_DIR}/tests/test_suite_launcher.cpp
   ${NTR_ENGINE_DIR}/frontend/src/pc_updater.cpp
