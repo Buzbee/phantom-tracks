@@ -20,8 +20,7 @@ This is an unofficial fan project. It is not made by, affiliated with or endorse
 - [Krutonium](https://github.com/Krutonium): Linux and Nix builds, and button-controls ROM support.
 - [CyrosX](https://github.com/CyrosX): macOS support and the unified build workflows.
 - [Juevan](https://github.com/Juevan): Brazilian Portuguese release support, subtitles, and HD text fixes.
-
-Some commits were made with Claude, as the project history shows.
+- [Vizpok](https://github.com/Vizpok): a lot of PC improvement work, still being ported over.
 
 ## Built on earlier work
 

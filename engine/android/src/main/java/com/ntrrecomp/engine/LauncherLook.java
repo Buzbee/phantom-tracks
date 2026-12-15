@@ -1507,7 +1507,8 @@ final class LauncherLook {
                 {"Krutonium", "Linux and Nix builds, and button-controls ROM support."},
                 {"CyrosX", "macOS support and the unified build workflows."},
                 {"Juevan", "Brazilian Portuguese release support, subtitles, and HD text fixes."},
-        }, "Some commits were made with Claude, as the project history shows.");
+                {"Vizpok", "A lot of PC improvement work, still being ported over."},
+        }, null);
         aboutCard(wrap, "Built on earlier work", new String[][]{
                 {"JonathanDC64", "FFCCEOT-Recomp, whose game-agnostic recompiler and DS runtime this engine grew from."},
                 {"LinkFarore", "PH-PC-Recomp and ST-PC-Recomp, an inspiration for this project and the origin of a long list of features and methods, credited part by part in the NOTICE files."},
