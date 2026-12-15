@@ -1546,7 +1546,7 @@ final class GameMenu {
             };
             card.setOnClickListener(v -> {
                 setFocus(index, false);
-                chooseSlot(slot);
+                it.activate.run();
             });
             final LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(cardW,
                     ViewGroup.LayoutParams.WRAP_CONTENT);

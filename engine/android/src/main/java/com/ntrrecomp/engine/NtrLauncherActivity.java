@@ -168,7 +168,7 @@ public class NtrLauncherActivity extends Activity {
     }
 
     private void selectGame(GameConfig next) {
-        if (next == cfg) return;
+        if (next == cfg) { refresh(); return; }  // page may have changed (Settings/About -> hero)
         cfg = next;
         getSharedPreferences(SUITE_PREFS, MODE_PRIVATE).edit().putString(PREF_SELECTED_GAME, cfg.gameId).apply();
         look.setGameConfig(cfg);
