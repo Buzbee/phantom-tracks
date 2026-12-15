@@ -197,7 +197,7 @@ public:
     void show();
     // Headless screenshots (dummy video + software renderer): one composed
     // frame of a synthetic view to a PNG, splash time injected, no GUI.
-    bool capture(View& view, int page, const std::string& path, double splash_t = -1, bool fade_only = false, int category = -1);
+    bool capture(View& view, int page, const std::string& path, double splash_t = -1, bool fade_only = false, int category = -1, int window_w = 1280);
 
 private:
     struct Fonts;
@@ -239,6 +239,7 @@ private:
     void draw_side_by_side(const View& view, const std::vector<Stop>& stops);
     bool side_by_side_home(const View& view) const;
     double picker_travel(const View& view) const;  // seam raw 0..1, retargeted
+    double sbs_width(const View& view) const;  // wider slanted canvas, else 1280
     void draw_game_page(const View& view, const std::vector<Stop>& stops);
     void draw_launcher_options(const View& view, const std::vector<Stop>& stops);
     void draw_pc_rail(const View& view, const std::vector<Stop>& stops);

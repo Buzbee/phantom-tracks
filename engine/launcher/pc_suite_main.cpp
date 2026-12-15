@@ -893,20 +893,17 @@ void append_launcher_rows(std::vector<ntr::launcher::Option>& opts,
                    const std::string& help, const std::string& key, std::vector<bool> enabled = {}) {
         opts.push_back({label, std::move(choices), chosen, std::move(enabled), kind, 99, help, key});
     };
-    // This game only.
-    row("Music", music, ux::music_row_index(choice, tracks, files), Kind::Stepper, music_help, "ov_music");
-    row("Continue picture", {"Scene", "Picture"}, picture != "0" ? 1 : 0, Kind::Stepper,
-        "For this game: where you left off, or its scene. Anyone who opens this can see it.",
-        "ov_continue_picture");
-    // Both games. Game picture, controls and gameplay are in Game settings
-    // only: no second copy here writing a different scope.
-    row("Volume", volumes, std::clamp(std::atoi(cfg_get(shared, "volume", "8").c_str()), 0, 10), Kind::Stepper,
-        "Launcher music volume, for both games.", "volume");
+    // Both games first: this page is the launcher's one home, not a per-game
+    // menu. Game picture, controls and gameplay are in Game settings only:
+    // no second copy here writing a different scope, and no launcher row in
+    // the per-game Settings categories.
     if (two_games)  // the same row, key and default as Android; one game stays Original
         row("Home layout", {"Original", "Side by side"},
             ux::clamp_layout(std::atoi(cfg_get(shared, "launcher_layout", "0").c_str())), Kind::Stepper,
             "Original is the library. Side by side is the two games split by a slanted seam.",
             "launcher_layout");
+    row("Volume", volumes, std::clamp(std::atoi(cfg_get(shared, "volume", "8").c_str()), 0, 10), Kind::Stepper,
+        "Launcher music volume, for both games.", "volume");
     row("Opens on", {"Last played", "Phantom Hourglass", "Spirit Tracks"},
         std::clamp(std::atoi(cfg_get(shared, "start", "0").c_str()), 0, 2), Kind::Stepper,
         "The game chosen when the launcher opens.", "start");
@@ -918,6 +915,11 @@ void append_launcher_rows(std::vector<ntr::launcher::Option>& opts,
         "Plays every time the launcher opens. Any button skips it.", "splash_fade");
     row("Replay intro", {"Play it"}, 0, Kind::Action,
         "The opening intro again. The music does not restart.", "replay_intro");
+    // This game only: its music and continue picture.
+    row("Music", music, ux::music_row_index(choice, tracks, files), Kind::Stepper, music_help, "ov_music");
+    row("Continue picture", {"Scene", "Picture"}, picture != "0" ? 1 : 0, Kind::Stepper,
+        "For this game: where you left off, or its scene. Anyone who opens this can see it.",
+        "ov_continue_picture");
     // Updates.
     row("Check automatically", {"Off", "On"}, cfg_get(shared, "update_auto", "1") != "0" ? 1 : 0, Kind::Toggle,
         "Check GitHub releases every 6 hours.", "update_auto");
@@ -995,6 +997,12 @@ int run_screenshots(ntr::launcher::Window& win, const fs::path& dir) {
     { auto v = make(0); v.launcher_layout = 1; v.update_available = true; v.update_banner = "Update available";
       shot(v, 0, "side-by-side-update.png"); }
     { auto v = make(0); v.launcher_layout = 1; shot(v, 0, "side-by-side-splash.png", 2.7); }
+    { auto v = make(1); v.launcher_layout = 1; v.games[1].resume_time = "2026-12-13 21:41";
+      shot(v, 0, "side-by-side-st-resume.png"); }
+    { auto v = make(1); v.launcher_layout = 1; v.games[1].installed = false; v.games[1].can_play = false;
+      shot(v, 0, "side-by-side-st-no-rom.png"); }
+    { auto v = make(0); v.launcher_layout = 1; n++;
+      ok += win.capture(v, 0, u8(dir / "side-by-side-wide.png"), -1, false, -1, 1600) ? 1 : 0; }
     shot(make(0), 0, "splash-0.7.png", 0.7);
     shot(make(0), 0, "splash-1.9.png", 1.9);
     shot(make(0), 0, "splash-2.7.png", 2.7);
