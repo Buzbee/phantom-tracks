@@ -110,8 +110,16 @@ public:
 
     // Both screens of `frame`, stacked (top then bottom), at the renderer's resolution, as 0xAARRGGBB rows.
     bool read_screens(const ntr::Frame& frame, std::vector<uint32_t>& out, int& width, int& height);
+    // One screen of `frame` for the launcher continue picture (continue_capture.hpp): the renderer picture already
+    // in hand, composited offscreen with its vector HD text (which the renderer picture does not contain: HD text
+    // on skips the DS bitmap letters), on a canvas of at least 4x and never below the renderer's own resolution.
+    // Nothing is reconfigured, no emulated frame runs, and the window is not touched. A widescreen picture is whole
+    // only when this screen is the wide one, else its middle 256 DS pixels. False: no picture (the caller falls
+    // back), never a failed save.
+    bool read_continue_screen(const ntr::Frame& frame, int layer, std::vector<uint32_t>& out, int& width, int& height);
 
 private:
+    void begin_to(unsigned framebuffer, int width, int height);  // begin(), into the window (0) or a framebuffer
     struct HdAtlasGlyph {
         float u0 = 0, v0 = 0, u1 = 0, v1 = 0;
         int w = 0, h = 0, xoff = 0, yoff = 0;

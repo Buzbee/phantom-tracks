@@ -11,6 +11,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -21,6 +22,7 @@ import android.net.Uri;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
@@ -41,7 +43,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Redesigned Phantom Tracks Android launcher UI: midnight slate + dynamic per-game accents,
@@ -66,7 +70,7 @@ final class LauncherLook {
     static final int ACCENT_ALL = 0xFF38BDF8;
 
     static final int PAGE_HERO = 0, PAGE_SETTINGS = 1, PAGE_ABOUT = 2, PAGE_CONTROLLER_MAP = 3;
-    static final String[] CAT_NAMES = {"Display", "Graphics", "Controls", "Game", "Launcher", "Games", "Advanced"};
+    static final String[] CAT_NAMES = {"Display", "Graphics", "Controls", "Gameplay", "Launcher", "Files", "Advanced"};
 
     interface Host {
         void onSelectGame(GameConfig g);
@@ -88,6 +92,7 @@ final class LauncherLook {
         void onViewLog();
         void onImportTestState();
         void onImportSavePack();
+        void onImportTrophyIcons();
         void onLaunchTestState(File stateFile);
         void onRefresh();
     }
@@ -117,6 +122,18 @@ final class LauncherLook {
     private int catScrollX = 0;
     private int selectedDsBtn = -1;
     private Host activeHost;
+    private SplashView splash;
+    private LauncherMusic music;
+    // Hero art per game, each keyed by every file's path|mtime|size stamp: switching games
+    // never shows the other game's picture, and a rewritten resume picture is never stale.
+    private static final class Art { String key; Bitmap bitmap; boolean cont; }
+    private final Map<String, Art> artByGame = new HashMap<>();
+    private boolean artIsContinue;
+    // Side-by-side picker animation survives the refresh a selection causes: the view is
+    // rebuilt, the seam keeps travelling from where it actually was.
+    private double pickerFrom = -1, pickerTo = -1;
+    private long pickerStartMs;
+    private boolean focusHomeActive;
 
     LauncherLook(Activity a, GameConfig cfg) {
         this.a = a;
@@ -127,6 +144,8 @@ final class LauncherLook {
     }
 
     void setGameConfig(GameConfig cfg) { this.cfg = cfg; }
+
+    void setMusic(LauncherMusic music) { this.music = music; }
 
     private File filesDir() { return GameRegistry.filesDir(a, cfg); }
 
@@ -149,6 +168,18 @@ final class LauncherLook {
     }
 
     boolean onKey(KeyEvent e) {
+        if (splash != null) return splash.onKey(e);  // fresh press skips, swallowed whole
+        if (focusHomeActive && page == PAGE_HERO && activeHost != null
+                && (e.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT
+                        || e.getKeyCode() == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            // Picker home: Left is the first game, Right the second, no held repeat, no wrap.
+            if (e.getAction() == KeyEvent.ACTION_DOWN && e.getRepeatCount() == 0) {
+                final int want = e.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT ? 0 : 1;
+                if (want < registry.games().size() && registry.games().get(want) != cfg)
+                    activeHost.onSelectGame(registry.games().get(want));
+            }
+            return true;
+        }
         if (page == PAGE_CONTROLLER_MAP) {
             if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
                 if (e.getAction() == KeyEvent.ACTION_UP) handleBack();
@@ -204,6 +235,22 @@ final class LauncherLook {
         final int accent = activeAccent();
         final boolean landscape = isLandscape();
 
+        focusHomeActive = page == PAGE_HERO && LauncherUx.focusLayout(uxPrefs().getInt(LauncherUx.KEY_LAYOUT, 0),
+                registry.isSuite(), registry.games().size());
+        // Side by side is a landscape composition, so the launcher holds landscape while
+        // that layout is chosen; Original restores normal orientation. Launcher only:
+        // the game activity keeps its own portrait/landscape choice untouched.
+        final boolean sideBySide = LauncherUx.focusLayout(uxPrefs().getInt(LauncherUx.KEY_LAYOUT, 0),
+                registry.isSuite(), registry.games().size());
+        final int wantOrientation = sideBySide
+                ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+        if (a.getRequestedOrientation() != wantOrientation) a.setRequestedOrientation(wantOrientation);
+        if (focusHomeActive) {
+            root.addView(buildFocusHome(hs, accent, host, landscape), new FrameLayout.LayoutParams(-1, -1));
+            if (splash != null) root.addView(splash, new FrameLayout.LayoutParams(-1, -1));
+            return;
+        }
         final LinearLayout shell = new LinearLayout(a);
         shell.setOrientation(landscape ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         shell.setBackgroundColor(BG);
@@ -222,6 +269,27 @@ final class LauncherLook {
         }
 
         root.addView(shell, new FrameLayout.LayoutParams(-1, -1));
+        if (splash != null) root.addView(splash, new FrameLayout.LayoutParams(-1, -1));  // refresh keeps the intro on top
+    }
+
+    private SharedPreferences uxPrefs() { return a.getSharedPreferences(LauncherUx.PREFS, Context.MODE_PRIVATE); }
+
+    /** The intro, every time the launcher opens (or Replay): an overlay over the composed
+     *  launcher, never before a benchmark or continue relaunch, never on rotation, restore or
+     *  return from a game. splash_seen is retired and is neither read nor written. */
+    void maybeShowSplash(boolean bench, boolean relaunch, boolean replay, boolean freshOpen) {
+        if (splash != null || !LauncherUx.shouldShowSplash(freshOpen, bench, relaunch, replay)) return;
+        boolean reduced = uxPrefs().getBoolean(LauncherUx.KEY_SPLASH_FADE, false);
+        try {  // system animations off counts as reduced motion too
+            reduced |= android.provider.Settings.Global.getFloat(a.getContentResolver(),
+                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
+        } catch (RuntimeException ignored) {}
+        splash = new SplashView(a, reduced, () -> {
+            root.removeView(splash);
+            splash = null;
+        });
+        root.addView(splash, new FrameLayout.LayoutParams(-1, -1));
+        splash.requestFocus();
     }
 
     // ---- Navigation Chrome ------------------------------------------------------------------------------------------
@@ -247,7 +315,7 @@ final class LauncherLook {
                 final boolean active = (page == PAGE_HERO && g == cfg);
                 final String status = (hasRom && hasMod) ? "Ready" : hasRom ? "Needs build" : "ROM required";
                 final int dotColor = (hasRom && hasMod) ? GOOD : hasRom ? WARN : DIM;
-                rail.addView(navItem(g.shortTitle, status, active, g.accentColor, dotColor, () -> {
+                rail.addView(navItem(g.shortTitle, status, active, g.accentColor, dotColor, g.gameId, () -> {
                     page = PAGE_HERO;
                     host.onSelectGame(g);
                 }));
@@ -272,12 +340,7 @@ final class LauncherLook {
             host.onRefresh();
         }));
 
-        final LinearLayout foot = new LinearLayout(a);
-        foot.setOrientation(LinearLayout.HORIZONTAL);
-        foot.setPadding(0, dp(8), 0, 0);
-        foot.addView(footerLink("GitHub", host::onOpenGitHub), new LinearLayout.LayoutParams(0, -2, 1));
-        foot.addView(footerLink("Report Bug", host::onReportBug), new LinearLayout.LayoutParams(0, -2, 1));
-        rail.addView(foot);
+        // (GitHub and Report a bug live in About, one home each)
         return rail;
     }
 
@@ -332,6 +395,11 @@ final class LauncherLook {
     }
 
     private View navItem(String title, String sub, boolean active, int accent, int dotColor, Runnable onClick) {
+        return navItem(title, sub, active, accent, dotColor, null, onClick);
+    }
+
+    private View navItem(String title, String sub, boolean active, int accent, int dotColor,
+                         String gameId, Runnable onClick) {
         final LinearLayout row = new LinearLayout(a);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -346,6 +414,18 @@ final class LauncherLook {
         final View bar = new View(a);
         bar.setBackgroundColor(active ? accent : Color.TRANSPARENT);
         row.addView(bar, new LinearLayout.LayoutParams(dp(3), dp(24)));
+        if (gameId != null) {
+            // Original per-game icon (icon_ph/icon_st, shape-drawn, no game artwork).
+            final int iconId = a.getResources().getIdentifier("icon_" + gameId, "drawable", a.getPackageName());
+            if (iconId != 0) {
+                final ImageView icon = new ImageView(a);
+                icon.setImageResource(iconId);
+                icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                final LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(30), dp(30));
+                ilp.setMargins(dp(7), 0, 0, 0);
+                row.addView(icon, ilp);
+            }
+        }
 
         final LinearLayout col = new LinearLayout(a);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -403,15 +483,36 @@ final class LauncherLook {
             body.addView(upd, ulp);
         }
 
-        // Cover art
+        // Art, whole and at its own aspect, never centre-cropped into a fixed height: the
+        // scene keeps its moon, ship and rails at any window shape, and a continue picture is
+        // the contained 4:3 screen where you left off, not a faded smear behind the buttons.
         final Bitmap cover = loadCoverOrBackground();
         if (cover != null) {
             final ImageView iv = new ImageView(a);
             iv.setImageBitmap(cover);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            final LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(-1, dp(landscape ? 210 : 220));
-            ilp.setMargins(0, dp(4), 0, dp(14));
+            iv.setBackground(pillDrawable(CARD, BORDER, 12));
+            iv.setClipToOutline(true);
+            final int radius = dp(12);
+            iv.setOutlineProvider(new android.view.ViewOutlineProvider() {
+                @Override public void getOutline(View v, android.graphics.Outline o) {
+                    o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radius);
+                }
+            });
+            final int availW = Math.max(dp(160), a.getResources().getDisplayMetrics().widthPixels
+                    - (landscape ? dp(206) : 0) - dp(44));
+            final int[] size = LauncherUx.contain(cover.getWidth(), cover.getHeight(),
+                    availW, dp(landscape ? 250 : 280));
+            final LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(size[0], size[1]);
+            ilp.gravity = Gravity.CENTER_HORIZONTAL;
+            ilp.setMargins(0, dp(4), 0, dp(6));
             body.addView(iv, ilp);
+            if (artIsContinue) {
+                final TextView tag = text("Where you left off", 11, MUTED, true);
+                tag.setGravity(Gravity.CENTER);
+                tag.setPadding(0, 0, 0, dp(8));
+                body.addView(tag);
+            }
         }
 
         // Status pill
@@ -423,7 +524,7 @@ final class LauncherLook {
         pill.setBackground(pillDrawable(CARD, BORDER, 12));
         final LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-2, -2);
         plp.setMargins(0, 0, 0, dp(8));
-        body.addView(pill, plp);
+        if (!landscape) body.addView(pill, plp);  // sidebar already says it in landscape
 
         body.addView(text(cfg.shortTitle, 24, TEXT, true));
         if (cfg.subtitle != null && !cfg.subtitle.isEmpty()) {
@@ -431,7 +532,7 @@ final class LauncherLook {
             sub.setPadding(0, dp(4), 0, dp(10));
             body.addView(sub);
         }
-        final String foot = hs.hasResume ? ("Last played " + hs.resumeTime)
+        final String foot = hs.hasResume ? ("Resume point " + hs.resumeTime)
                 : (hs.romSummary != null ? hs.romSummary : "Choose your own .nds ROM to get started.");
         final boolean hasNote = hs.romNote != null && !hs.romNote.isEmpty();
         final TextView footTv = text(foot, 11.5f, DIM, false);
@@ -449,18 +550,17 @@ final class LauncherLook {
 
         if (!hs.hasRom) {
             addCta(actions, "Choose ROM (.nds)\u2026", true, accent, landscape, host::onPickRom);
-            if (hs.showMoveFromStandalone) {
+            if (hs.showMoveFromStandalone && hs.hasRom) {
                 addCta(actions, "Move from standalone", false, accent, landscape, host::onMoveFromStandalone);
             }
         } else if (cfg.shell && !hs.hasModule) {
             addCta(actions, "Build the game", true, accent, landscape, host::onBuildGame);
             addCta(actions, "Use PC module\u2026", false, accent, landscape, host::onPickModule);
         } else if (hs.hasResume) {
-            addCta(actions, "Continue", true, accent, landscape, host::onContinue);
+            addCta(actions, "Resume", true, accent, landscape, host::onContinue);
             addCta(actions, "New / Start", false, accent, landscape, host::onStartGame);
         } else {
             addCta(actions, "Play", true, accent, landscape, host::onStartGame);
-            addCta(actions, "Change ROM", false, accent, landscape, host::onGameRom);
         }
         body.addView(actions);
 
@@ -475,6 +575,223 @@ final class LauncherLook {
         scroll.addView(body);
         hero.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
         return hero;
+    }
+
+
+    /** Side by side, a two-game picker: full-bleed scenes split by a slanted gold
+     *  seam, the chosen game wider and bright, the other dimmed, the seam travelling in
+     *  0.28 s when focus changes. A per-game continue picture replaces that game's scene,
+     *  darker under the titles, Tap the other game or press Left and
+     *  Right to choose it (music and sounds follow through the real selection route); the
+     *  actions below are the chosen game's real Android routes, so a tap on the chosen
+     *  scene never launches anything by accident. */
+    private View buildFocusHome(HeroState hs, int accent, Host host, boolean landscape) {
+        final int target = Math.max(0, registry.games().indexOf(cfg));
+        final long now = android.os.SystemClock.uptimeMillis();
+        boolean reduced = uxPrefs().getBoolean(LauncherUx.KEY_SPLASH_FADE, false);
+        try {
+            reduced |= android.provider.Settings.Global.getFloat(a.getContentResolver(),
+                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
+        } catch (RuntimeException ignored) {}
+        if (pickerTo < 0 || reduced) {
+            pickerFrom = pickerTo = target;
+            pickerStartMs = now;
+        } else if (target != (int) pickerTo) {
+            pickerFrom = LauncherUx.pickerRaw(pickerFrom, pickerTo, now - pickerStartMs, false);
+            pickerTo = target;
+            pickerStartMs = now;
+        }
+        final LinearLayout body = new LinearLayout(a);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setBackgroundColor(0xFF080C18);
+        final FrameLayout stage = new FrameLayout(a);
+        stage.addView(new PickerView(host, landscape, reduced), new FrameLayout.LayoutParams(-1, -1));
+        final LinearLayout header = new LinearLayout(a);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(14), dp(10), dp(14), dp(10));
+        header.addView(new View(a), new LinearLayout.LayoutParams(0, 1, 1));
+        if (hs.updateAvailable != null) header.addView(chipView("Update", true, accent, host::onInstallUpdate));
+        header.addView(chipView("Settings", false, accent, () -> { page = PAGE_SETTINGS; host.onRefresh(); }));
+        header.addView(chipView("About", false, accent, () -> { page = PAGE_ABOUT; host.onRefresh(); }));
+        final FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(-1, -2);
+        hlp.gravity = Gravity.TOP;
+        stage.addView(header, hlp);
+        body.addView(stage, new LinearLayout.LayoutParams(-1, 0, 1));
+        final LinearLayout bar = new LinearLayout(a);
+        bar.setOrientation(LinearLayout.VERTICAL);
+        bar.setPadding(dp(16), dp(8), dp(16), dp(12));
+        if (hs.hasResume) bar.addView(text("Resume point " + hs.resumeTime, 12, MUTED, true));
+        final LinearLayout actions = new LinearLayout(a);
+        actions.setOrientation(LinearLayout.HORIZONTAL); actions.setPadding(0, dp(6), 0, 0);
+        if (!hs.hasRom) addCta(actions, "Choose ROM (.nds)\u2026", true, accent, true, host::onPickRom);
+        else if (cfg.shell && !hs.hasModule) {
+            addCta(actions, "Build the game", true, accent, true, host::onBuildGame);
+            addCta(actions, "Use PC module\u2026", false, accent, true, host::onPickModule);
+        } else if (hs.hasResume) {
+            addCta(actions, "Resume", true, accent, true, host::onContinue);
+            addCta(actions, "New / Start", false, accent, true, host::onStartGame);
+        } else addCta(actions, "Play", true, accent, true, host::onStartGame);
+        bar.addView(actions);
+        body.addView(bar);
+        return body;
+    }
+
+    /** The two scenes and the seam, drawn as one composition so the slant, the dimming and
+     *  the travel are one composition rather than two Android panels swapping weights. */
+    private final class PickerView extends View {
+        private final Host host;
+        private final boolean landscape, reduced;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Art[] arts = new Art[2];
+        private final String[] status = new String[2];
+        private final int[] statusColour = new int[2];
+        private int downSide = -1;
+
+        PickerView(Host host, boolean landscape, boolean reduced) {
+            super(a);
+            this.host = host;
+            this.landscape = landscape;
+            this.reduced = reduced;
+            setContentDescription("Choose a game");
+            // Art and status once, not file stats on every animation frame.
+            for (int i = 0; i < 2 && i < registry.games().size(); i++) {
+                final GameConfig g = registry.games().get(i);
+                arts[i] = loadArt(g);
+                final File gf = GameRegistry.filesDir(a, g);
+                final boolean hasRom = new File(gf, g.romRelPath).isFile();
+                final boolean hasMod = !g.shell || new File(gf, "game/" + g.moduleLibName).isFile();
+                status[i] = hasRom && hasMod ? "Ready" : hasRom ? "Needs build" : "ROM required";
+                statusColour[i] = hasRom && hasMod ? 0xFF96E2AA : hasRom ? 0xFFFFE2A0 : 0xFFFFAA92;
+            }
+        }
+
+        private double raw() {
+            return LauncherUx.pickerRaw(pickerFrom, pickerTo,
+                    android.os.SystemClock.uptimeMillis() - pickerStartMs, reduced);
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            if (getWidth() <= 0 || getHeight() <= 0) return false;
+            final double seam = LauncherUx.pickerSeamAt(raw(), landscape,
+                    e.getY() / (double) getHeight(), getWidth() / (double) getHeight());
+            final int side = LauncherUx.pickerHit(e.getX() / (double) getWidth(), seam);
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN: downSide = side; return true;
+                case MotionEvent.ACTION_MOVE: if (side != downSide) downSide = -1; return true;
+                case MotionEvent.ACTION_UP:
+                    // Down and up on the same game, ; sliding off cancels.
+                    if (side == downSide && side < registry.games().size()
+                            && registry.games().get(side) != cfg) {
+                        page = PAGE_HERO;
+                        host.onSelectGame(registry.games().get(side));
+                    }
+                    downSide = -1;
+                    return true;
+                default: downSide = -1; return true;
+            }
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            final int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            final double raw = raw();
+            if (!reduced && android.os.SystemClock.uptimeMillis() - pickerStartMs < LauncherUx.PICKER_MS)
+                postInvalidateOnAnimation();
+            final double aspect = w / (double) h;
+            final float seamTop = (float) (LauncherUx.pickerSeamAt(raw, landscape, 0, aspect) * w);
+            final float seamBot = (float) (LauncherUx.pickerSeamAt(raw, landscape, 1, aspect) * w);
+            final float seamMid = (seamTop + seamBot) / 2f;
+            c.drawColor(0xFF080C18);
+            for (int i = 0; i < 2 && i < registry.games().size(); i++) {
+                final GameConfig g = registry.games().get(i);
+                final Art art = arts[i];
+                final double on = LauncherUx.pickerOn(raw, i);
+                final Path clip = new Path();
+                if (i == 0) {
+                    clip.moveTo(0, 0); clip.lineTo(seamTop, 0);
+                    clip.lineTo(seamBot, h); clip.lineTo(0, h);
+                } else {
+                    clip.moveTo(seamTop, 0); clip.lineTo(w, 0);
+                    clip.lineTo(w, h); clip.lineTo(seamBot, h);
+                }
+                clip.close();
+                final float centre = i == 0 ? seamMid / 2f : (seamMid + w) / 2f;
+                c.save();
+                c.clipPath(clip);
+                if (art.bitmap != null) {
+                    // Fixed scale for the whole travel, centred on the moving side: the scene
+                    // is revealed by the seam, never zoomed in and out by it.
+                    final Bitmap b = art.bitmap;
+                    final float scale = Math.max(h / (float) b.getHeight(),
+                            w * .80f / b.getWidth());
+                    final float bw = b.getWidth() * scale, bh = b.getHeight() * scale;
+                    paint.setAlpha(255);
+                    c.drawBitmap(b, null, new RectF(centre - bw / 2f, (h - bh) / 2f,
+                            centre + bw / 2f, (h + bh) / 2f), paint);
+                } else {
+                    paint.setColor(g.accentColor);
+                    c.drawRect(0, 0, w, h, paint);
+                }
+                paint.setColor(0xFF080C18);
+                paint.setAlpha((int) Math.round(255 * (1 - LauncherUx.pickerLight(on, art.cont))));
+                c.drawRect(0, 0, w, h, paint);
+                // A soft glow on the chosen side, without a battery-hungry
+                // breathing redraw loop on a phone.
+                if (on > .5) {
+                    final float r = Math.min(w, h) * .30f;
+                    paint.setShader(new android.graphics.RadialGradient(centre, h * .42f, r,
+                            Color.argb((int) (70 * (on * 2 - 1)), 255, 226, 150),
+                            Color.TRANSPARENT, Shader.TileMode.CLAMP));
+                    c.drawCircle(centre, h * .42f, r, paint);
+                    paint.setShader(null);
+                }
+                c.restore();
+            }
+            // Ink shade along the bottom, then the 5 px gold seam over both scenes.
+            paint.setAlpha(255);
+            paint.setShader(new LinearGradient(0, h * .72f, 0, h, Color.TRANSPARENT,
+                    Color.argb(200, 8, 12, 24), Shader.TileMode.CLAMP));
+            c.drawRect(0, h * .72f, w, h, paint);
+            paint.setShader(null);
+            paint.setColor(0xFFFFE2A0);
+            paint.setStrokeWidth(Math.max(dp(2), h * 5f / 720f));
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStyle(Paint.Style.STROKE);
+            c.drawLine(seamTop, 0, seamBot, h, paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setStrokeWidth(0);
+            for (int i = 0; i < 2 && i < registry.games().size(); i++) {
+                final GameConfig g = registry.games().get(i);
+                final double on = LauncherUx.pickerOn(raw, i);
+                final float centre = i == 0 ? seamMid / 2f : (seamMid + w) / 2f;
+                final float sideW = i == 0 ? seamMid : w - seamMid;
+                if (sideW < dp(56)) continue;
+                paint.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
+                paint.setTextAlign(Paint.Align.CENTER);
+                float size = (float) ((landscape ? h * .078f : h * .042f) * (.72 + .28 * on));
+                paint.setTextSize(size);
+                final float measured = paint.measureText(g.shortTitle);
+                final float room = sideW - dp(18);
+                if (measured > room && measured > 0) {
+                    size *= room / measured;
+                    paint.setTextSize(size);
+                }
+                final float y = h - dp(landscape ? 44 : 52);
+                paint.setShadowLayer(dp(5), 0, dp(2), Color.argb(220, 2, 6, 16));
+                paint.setColor(0xFFF7F8F6);
+                paint.setAlpha((int) Math.round(255 * (.6 + .4 * on)));
+                c.drawText(g.shortTitle, centre, y, paint);
+                paint.clearShadowLayer();
+                if (on > .35 && status[i] != null) {
+                    paint.setTypeface(Typeface.DEFAULT_BOLD);
+                    paint.setTextSize(dp(12));
+                    paint.setColor(statusColour[i]);
+                    paint.setAlpha((int) Math.round(255 * LauncherUx.clamp01(on * 3 - 1)));
+                    c.drawText(status[i], centre, y + dp(22), paint);
+                }
+                paint.setAlpha(255);
+            }
+        }
     }
 
     private void addCta(LinearLayout parent, String label, boolean primary, int accent, boolean landscape, Runnable onClick) {
@@ -501,7 +818,10 @@ final class LauncherLook {
 
         wrap.addView(text("Settings", 20, TEXT, true));
         final String scopeName = scopeLabel();
-        final TextView sub = text("Applies to " + scopeName + ". Changes save automatically.", 12, MUTED, false);
+        final TextView sub = text((settingsCategory <= 3 ? "Settings for " + scopeName + ". "
+                : settingsCategory == 4 ? "The launcher itself, and " + cfg.shortTitle + " where a row says so. "
+                : cfg.shortTitle + ", the game chosen on the home screen. ")
+                + "Changes save automatically.", 12, MUTED, false);
         sub.setPadding(0, dp(2), 0, dp(10));
         wrap.addView(sub);
 
@@ -554,7 +874,7 @@ final class LauncherLook {
 
         if (registry.isSuite() && settingsCategory <= 3) {
             final int count = registry.games().size() + 1;
-            stepperRow(rows, "Game", scopeName, accent, () -> {
+            stepperRow(rows, "Settings for", scopeName, accent, () -> {
                 settingsScope = (settingsScope + count - 1) % count;
                 host.onRefresh();
             }, () -> {
@@ -770,29 +1090,107 @@ final class LauncherLook {
                 actionRow(rows, "Achievements", cfg.achievementsHandler.menuLabel(achFile, false), "View", accent,
                         host::onAchievements);
             }
-        } else if (settingsCategory == 4) { // Launcher
-            if (UpdateCheck.supported(cfg)) {
-                toggleRow(rows, "Check GitHub for updates", UpdateCheck.enabled(cfg, gamePrefs), accent, v -> {
-                    gamePrefs.edit().putBoolean(UpdateCheck.PREF_ON, v).apply();
+        } else if (settingsCategory == 4) { // Launcher: this game's music and picture, then both games
+            final SharedPreferences ux = uxPrefs();
+            if (registry.isSuite() && registry.games().size() == 2) {
+                final int layout = LauncherUx.clampLayout(ux.getInt(LauncherUx.KEY_LAYOUT, 0));
+                final Runnable flipLayout = () -> { ux.edit().putInt(LauncherUx.KEY_LAYOUT, 1 - layout).apply(); host.onRefresh(); };
+                stepperRow(rows, "Home layout", layout == 1 ? "Side by side" : "Original", accent, flipLayout, flipLayout);
+            }
+            if ("ph".equals(cfg.gameId)) {
+                actionRow(rows, "Trophy icons (.zip)", "Your own trophy-icons folder, zipped. Nothing is downloaded or shipped.", "Import", accent, host::onImportTrophyIcons);
+            }
+            if (music != null && LauncherMusic.available() && music.trackCount(cfg.gameId) > 0) {
+                final int count = music.trackCount(cfg.gameId);
+                final int index = music.trackIndex(cfg.gameId, ux.getString(LauncherUx.musicKey(cfg.gameId), ""));
+                stepperRow(rows, "Music (" + cfg.shortTitle + ")", LauncherUx.musicLabel(index, count), accent, () -> {
+                    ux.edit().putString(LauncherUx.musicKey(cfg.gameId),
+                            music.choiceForIndex(cfg.gameId, LauncherUx.stepMusicIndex(index, count, -1))).apply();
+                    host.onRefresh();
+                }, () -> {
+                    ux.edit().putString(LauncherUx.musicKey(cfg.gameId),
+                            music.choiceForIndex(cfg.gameId, LauncherUx.stepMusicIndex(index, count, 1))).apply();
                     host.onRefresh();
                 });
+                final String musicHelp = index < 0 ? "Off for this game. The other game keeps its own choice."
+                        : !hs.hasRom ? "No ROM to take it from yet. Silence until this game has one."
+                        : music.status() == LauncherMusic.Status.Making
+                                ? "Making it from your ROM. This takes a few seconds, once per track."
+                        : music.status() == LauncherMusic.Status.Failed
+                                ? "This one could not be made from your ROM, so the launcher is silent."
+                        : "Made on this phone from your own ROM and kept in the app's private folder. It stops before a game starts.";
+                final TextView mh = text(musicHelp, 11, MUTED, false);
+                mh.setPadding(0, 0, 0, dp(6));
+                rows.addView(mh);
+                final int volume = LauncherUx.clampVolume(ux.getInt(LauncherUx.KEY_VOLUME, LauncherUx.DEFAULT_VOLUME));
+                stepperRow(rows, "Volume", (volume * 10) + "%", accent, () -> {
+                    ux.edit().putInt(LauncherUx.KEY_VOLUME, Math.max(0, volume - 1)).apply();
+                    host.onRefresh();
+                }, () -> {
+                    ux.edit().putInt(LauncherUx.KEY_VOLUME, Math.min(10, volume + 1)).apply();
+                    host.onRefresh();
+                });
+                final int sounds = LauncherUx.clampSounds(ux.getInt(LauncherUx.KEY_LAUNCHER_SOUNDS, 0));
+                final String[] soundNames = {"Off", "On", "Try the fairy"};
+                stepperRow(rows, "Launcher sounds", soundNames[sounds], accent, () -> {
+                    ux.edit().putInt(LauncherUx.KEY_LAUNCHER_SOUNDS, (sounds + 2) % 3).apply();
+                    host.onRefresh();
+                }, () -> {
+                    ux.edit().putInt(LauncherUx.KEY_LAUNCHER_SOUNDS, (sounds + 1) % 3).apply();
+                    host.onRefresh();
+                });
+                final TextView sh2 = text("Provisional sounds from your own ROM, in memory only. Puzzle jingle on Play/Resume; "
+                        + "the fairy is a candidate to hear on game select.", 11, MUTED, false);
+                sh2.setPadding(0, 0, 0, dp(6));
+                rows.addView(sh2);
             }
-            actionRow(rows, "App version", cfg.versionLabel(), hs.updateAvailable != null ? "Update" : "OK", accent,
-                    () -> { if (hs.updateAvailable != null) host.onInstallUpdate(); });
-            actionRow(rows, "Launcher background", hasCustomBackground() ? "Custom image active" : "Game cover art",
+            final String pictureKey = LauncherUx.continuePictureKey(cfg.gameId);
+            final boolean picture = ux.contains(pictureKey) ? ux.getBoolean(pictureKey, false)
+                    : ux.getBoolean(LauncherUx.KEY_CONTINUE_PICTURE, false);
+            toggleRow(rows, "Continue picture (" + cfg.shortTitle + ")", picture, accent, v -> {
+                ux.edit().putBoolean(pictureKey, v).apply();
+                artByGame.remove(cfg.gameId);
+                host.onRefresh();
+            });
+            final TextView cpHelp = text("For this game: where you left off, whole, or its scene. Anyone who opens this can see it. A custom background takes precedence.", 11, MUTED, false);
+            cpHelp.setPadding(0, 0, 0, dp(6));
+            rows.addView(cpHelp);
+            toggleRow(rows, "Reduced intro motion", ux.getBoolean(LauncherUx.KEY_SPLASH_FADE, false), accent, v -> {
+                ux.edit().putBoolean(LauncherUx.KEY_SPLASH_FADE, v).apply();
+                host.onRefresh();
+            });
+            final TextView introHelp = text("Plays every time the launcher opens. Any button skips it.", 11, MUTED, false);
+            introHelp.setPadding(0, 0, 0, dp(6));
+            rows.addView(introHelp);
+            actionRow(rows, "Replay intro", "The hourglass turn again. The music does not restart.", "Replay", accent,
+                    () -> maybeShowSplash(false, false, true, false));
+            actionRow(rows, "Launcher background", hasCustomBackground() ? "Custom image active" : "Original scene art",
                     "Choose", accent, this::pickBackground);
             if (hasCustomBackground()) {
-                actionRow(rows, "Reset background", "Restore game cover art", "Reset", accent, () -> {
+                actionRow(rows, "Reset background", "Restore the original scene", "Reset", accent, () -> {
                     clearBackground();
+                    artByGame.remove(cfg.gameId);
                     host.onRefresh();
                 });
             }
-        } else if (settingsCategory == 5) { // Games
-            actionRow(rows, "Game ROM", hs.romSummary == null ? "Not installed"
+            if (UpdateCheck.supported(cfg)) {
+                toggleRow(rows, "Check GitHub for updates", UpdateCheck.enabled(cfg, gamePrefs), accent, v -> {
+                    for (GameConfig g : registry.games()) {  // one app, one answer, both games
+                        a.getSharedPreferences(g.prefsName, Context.MODE_PRIVATE).edit()
+                                .putBoolean(UpdateCheck.PREF_ON, v).apply();
+                    }
+                    host.onRefresh();
+                });
+            }
+        } else if (settingsCategory == 5) { // Files, for the game chosen on the home screen
+            final TextView filesFor = text("Files for " + cfg.shortTitle, 12, MUTED, true);
+            filesFor.setPadding(0, 0, 0, dp(4));
+            rows.addView(filesFor);
+            actionRow(rows, cfg.shortTitle + " ROM", hs.romSummary == null ? "Not installed"
                     : hs.romNote != null && !hs.romNote.isEmpty() ? hs.romSummary + ". " + hs.romNote : hs.romSummary, "Choose", accent,
-                    host::onPickRom);
+                    hs.hasRom ? host::onGameRom : host::onPickRom);
             actionRow(rows, "Save file (.sav)", "Import or export battery save", "Manage", accent, host::onSaveFile);
-            if (cfg.shell && hs.hasRom) {
+            if (cfg.shell && hs.hasRom && hs.hasModule) {
                 actionRow(rows, "Compiled game binary", hs.hasModule ? "Built" : "Not built", "Rebuild", accent,
                         host::onBuildGame);
             }
@@ -818,7 +1216,6 @@ final class LauncherLook {
                 host.onRefresh();
             });
             actionRow(rows, "View / share log.txt", "Inspect runtime diagnostics", "Open", accent, host::onViewLog);
-            actionRow(rows, "Report a bug", "Attach log and open GitHub Issues", "Report", accent, host::onReportBug);
             if (gamePrefs.getBoolean("dev", false)) {  // (as on PC: only with the Dev menu on)
                 actionRow(rows, "Dev saves (.zip)", "A save pack for the Dev menu's Story saves (both games)", "Import",
                         accent, host::onImportSavePack);
@@ -847,7 +1244,8 @@ final class LauncherLook {
         }
         card.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        // Card footer with Restore defaults
+        // Card footer with Restore defaults (not on Files: nothing there is a default)
+        if (settingsCategory != 5) {
         final LinearLayout foot = new LinearLayout(a);
         foot.setOrientation(LinearLayout.HORIZONTAL);
         foot.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
@@ -858,6 +1256,7 @@ final class LauncherLook {
         });
         foot.addView(restore, new LinearLayout.LayoutParams(dp(150), dp(34)));
         card.addView(foot);
+        }
 
         wrap.addView(card, cardLp);
         return wrap;
@@ -1268,21 +1667,64 @@ final class LauncherLook {
         }
     }
 
+    private static String stamp(File f) {
+        return LauncherUx.fileStamp(f.getAbsolutePath(), f.isFile() ? f.lastModified() : 0,
+                f.isFile() ? f.length() : 0);
+    }
+
+    /** Hero art, in order: the player's custom background, then (opt-in, per game) the bottom
+     *  screen of their own resume picture, then the original scene, then the old cover. The
+     *  newest picture written with this resume state wins, a tie to the dedicated bottom
+     *  capture; a corrupt, blank, stale or stateless picture falls back to the scene. Cached
+     *  per game, keyed by every candidate file's path|mtime|size, so returning from a game
+     *  always shows the picture that quit just wrote. */
+    private Art loadArt(GameConfig g) {
+        final File bg = new File(GameRegistry.filesDir(a, g), BG_FILE);
+        final SharedPreferences ux = uxPrefs();
+        final String pictureKey = LauncherUx.continuePictureKey(g.gameId);
+        final boolean wantPicture = ux.contains(pictureKey) ? ux.getBoolean(pictureKey, false)
+                : ux.getBoolean(LauncherUx.KEY_CONTINUE_PICTURE, false);
+        final File state = new File(GameRegistry.filesDir(a, g), "states/resume.state");
+        final File bottom = new File(GameRegistry.filesDir(a, g), "states/resume_bottom.png");
+        final File both = new File(GameRegistry.filesDir(a, g), "states/resume.png");
+        final String key = wantPicture + "|" + stamp(bg) + "|" + stamp(state) + "|" + stamp(bottom)
+                + "|" + stamp(both);
+        Art art = artByGame.get(g.gameId);
+        if (art != null && key.equals(art.key)) return art;
+        art = new Art();
+        art.key = key;
+        if (bg.isFile()) art.bitmap = BitmapFactory.decodeFile(bg.getAbsolutePath());
+        if (art.bitmap == null && wantPicture) {
+            final int which = LauncherUx.chooseContinuePicture(state.isFile() ? state.lastModified() : 0,
+                    bottom.isFile() ? bottom.lastModified() : 0, both.isFile() ? both.lastModified() : 0);
+            final File picture = which == 1 ? bottom : which == 2 ? both : null;
+            if (picture != null) {
+                final Bitmap full = BitmapFactory.decodeFile(picture.getAbsolutePath());
+                if (full != null && full.getWidth() > 0 && full.getHeight() > 0) {
+                    final int top = LauncherUx.bottomTop(full.getWidth(), full.getHeight(), which == 1);
+                    final Bitmap crop = top > 0 ? Bitmap.createBitmap(full, 0, top, full.getWidth(), full.getHeight() - top) : full;
+                    final int n = 16, px[] = new int[n * n];
+                    for (int y = 0; y < n; y++) for (int x = 0; x < n; x++)
+                        px[y * n + x] = crop.getPixel(Math.min(crop.getWidth() - 1, x * crop.getWidth() / n),
+                                Math.min(crop.getHeight() - 1, y * crop.getHeight() / n));
+                    if (!LauncherUx.blankish(px)) { art.bitmap = crop; art.cont = true; }
+                }
+            }
+        }
+        if (art.bitmap == null) {
+            int id = a.getResources().getIdentifier("scene_" + g.gameId, "drawable", a.getPackageName());
+            if (id == 0) id = a.getResources().getIdentifier("cover_" + g.gameId, "drawable", a.getPackageName());
+            if (id == 0) id = a.getResources().getIdentifier("launcher_cover", "drawable", a.getPackageName());
+            if (id != 0) art.bitmap = BitmapFactory.decodeResource(a.getResources(), id);
+        }
+        artByGame.put(g.gameId, art);
+        return art;
+    }
+
     private Bitmap loadCoverOrBackground() {
-        final File bg = new File(filesDir(), BG_FILE);
-        if (bg.isFile()) {
-            Bitmap b = BitmapFactory.decodeFile(bg.getAbsolutePath());
-            if (b != null) return b;
-        }
-        int id = a.getResources().getIdentifier("cover_" + cfg.gameId, "drawable", a.getPackageName());
-        if (id == 0) id = a.getResources().getIdentifier("launcher_cover", "drawable", a.getPackageName());
-        if (id != 0) {
-            final Bitmap b = BitmapFactory.decodeResource(a.getResources(), id);
-            if (b != null) return b;
-        }
-        final File res = new File(filesDir(), "states/resume.png");
-        if (res.isFile()) return BitmapFactory.decodeFile(res.getAbsolutePath());
-        return null;
+        final Art art = loadArt(cfg);
+        artIsContinue = art.cont;
+        return art.bitmap;
     }
 
     AlertDialog.Builder dialog() {

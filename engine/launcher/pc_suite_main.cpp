@@ -38,6 +38,10 @@
 #include "ntr/game_registry.hpp"
 #include "ntr/rom.hpp"
 #include "pc_launcher.hpp"
+#include "launcher_ux_logic.hpp"
+#include "launcher_tracks.hpp"
+#include "pc_launcher_music.hpp"
+#include "title_music.hpp"
 #include "rom_note.hpp"
 #ifdef NTR_RUNTIME_PACK
 #include "runtime_pack.hpp"
@@ -63,6 +67,16 @@ extern const unsigned char kPhCoverData[];
 extern const size_t kPhCoverDataSize;
 extern const unsigned char kStCoverData[];
 extern const size_t kStCoverDataSize;
+extern const unsigned char kPhSceneData[];
+extern const size_t kPhSceneDataSize;
+extern const unsigned char kStSceneData[];
+extern const size_t kStSceneDataSize;
+extern const unsigned char kPhTitleData[];
+extern const size_t kPhTitleDataSize;
+extern const unsigned char kStTitleData[];
+extern const size_t kStTitleDataSize;
+extern const unsigned char kMarkData[];
+extern const size_t kMarkDataSize;
 }  // namespace suite
 
 namespace fs = std::filesystem;
@@ -517,15 +531,17 @@ int spawn_and_wait(const fs::path& exe, const std::vector<std::string>& args) {
 bool copy_legacy_install(const fs::path& src, const fs::path& dst) {
     std::error_code ec;
     if (!fs::is_directory(src, ec)) return false;
-    fs::create_directories(dst, ec);
+    fs::create_directories(dst, ec); if (ec) return false;
     for (const char* sub : {"rom", "saves", "states"}) {
         if (fs::is_directory(src / sub, ec)) {
-            fs::create_directories(dst / sub, ec);
+            fs::create_directories(dst / sub, ec); if (ec) return false;
             fs::copy(src / sub, dst / sub, fs::copy_options::recursive | fs::copy_options::skip_existing, ec);
+            if (ec) return false;  // no marker: a failed import can be retried
         }
     }
     if (fs::is_regular_file(src / "settings.ini", ec) && !fs::exists(dst / "settings.ini", ec)) {
         fs::copy_file(src / "settings.ini", dst / "settings.ini", fs::copy_options::skip_existing, ec);
+        if (ec) return false;
     }
     std::ofstream(dst / "imported.marker") << "1\n";
     return true;
@@ -608,8 +624,8 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
     // Software or OpenGL: "compute" (the old default) is read as OpenGL; Compute is --renderer compute only.
     const int ren_idx = ntr::renderer_choice::from_setting(get("renderer", "opengl")).gpu ? 1 : 0;
     const bool gpu = ren_idx != 0;
-
     const std::string scale = get("scale", "4");
+
     const int scale_idx = scale == "2" ? 0 : scale == "6" ? 2 : scale == "8" ? 3 : 1;
 
     const int tex_idx = resolve_tex_filter(cfg);
@@ -641,7 +657,7 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
     std::vector<std::string> slots;
     for (int s = 1; s <= 12; s++) slots.push_back("Slot " + std::to_string(s));
 
-    const bool auto_upd = get_shared("update_auto", "1") != "0";
+    (void)get_shared; (void)update_status;
 
     std::vector<ntr::launcher::Option> opts = {
         // Display (0)
@@ -677,9 +693,7 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
         {"Firmware language", {"Auto", "Japanese", "English", "French", "German", "Italian", "Spanish"}, lang_idx, {}, Kind::Stepper, int(Category::Game), "", "language"},
         {"Save state slot", slots, slot_idx, {}, Kind::Stepper, int(Category::Game), "", "slot"},
 
-        // Launcher (4)
-        {"Check for updates automatically", {"Off", "On"}, auto_upd ? 1 : 0, {}, Kind::Toggle, int(Category::Launcher), "Check GitHub releases every 6 hours", "update_auto"},
-        {"Check for updates now", {"Check now"}, 0, {}, Kind::Action, int(Category::Launcher), update_status, "check_updates"},
+        // Launcher updates live on the Launcher options page, once.
 
         // Advanced (6)
         {"Dev menu", {"Off", "On"}, is_on(get("dev", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Advanced), "Enable in-game Dev menu and test states", "dev"},
@@ -835,23 +849,218 @@ void build_launch_args(std::vector<std::string>& args, const std::map<std::strin
     }
 }
 
+// ---- Launcher options (PC-true rows) -------------------
+std::vector<std::string> own_wavs(const fs::path& dir) {
+    std::vector<std::string> out;
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(dir, ec)) {
+        if (!e.is_regular_file(ec)) continue;
+        std::string ext = u8(e.path().extension());
+        for (char& c : ext) c = char(std::tolower(static_cast<unsigned char>(c)));
+        const std::string name = u8(e.path().filename());
+        if (ext != ".wav" || name.empty() || name[0] == '.' || name == "ph.wav" || name == "st.wav") continue;
+        gateway::WavInfo info;
+        if (gateway::read_wav(e.path(), info) && info.frames) out.push_back(name);
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+std::string cfg_get(const std::map<std::string, std::string>& m, const std::string& k, const std::string& d = "") {
+    auto it = m.find(k);
+    return it != m.end() && !it->second.empty() ? it->second : d;
+}
+// Category 99: drawn by the launcher options screen, never by Settings.
+// Music and the continue picture are this game's own; volume and mute shared.
+void append_launcher_rows(std::vector<ntr::launcher::Option>& opts,
+                          const std::map<std::string, std::string>& shared,
+                          const std::map<std::string, std::string>& cfg, const std::string& game,
+                          const std::vector<std::string>& files, const std::string& music_help,
+                          const std::string& update_status = "") {
+    using Kind = ntr::launcher::Option::Kind;
+    namespace ux = ntr::launcher_ux;
+    (void)cfg;
+    const auto& tracks = ntr::launcher_tracks::tracks(game);
+    const auto choice = ux::parse_music_choice(cfg_get(shared, ux::music_key(game)), tracks, files);
+    std::vector<std::string> music = {"Off", "Title theme"};
+    for (size_t i = 1; i < tracks.size(); i++)
+        music.push_back("Track " + std::to_string(i + 1) + " of " + std::to_string(tracks.size()));
+    for (auto& f : files) music.push_back(fs::u8path(f).stem().string());
+    std::vector<std::string> volumes;
+    for (int i = 0; i <= 10; i++) volumes.push_back(std::to_string(i * 10) + "%");
+    const std::string picture = cfg_get(shared, ux::continue_picture_key(game),
+                                        cfg_get(shared, "continue_picture", "0"));
+    auto row = [&](const std::string& label, std::vector<std::string> choices, int chosen, Kind kind,
+                   const std::string& help, const std::string& key, std::vector<bool> enabled = {}) {
+        opts.push_back({label, std::move(choices), chosen, std::move(enabled), kind, 99, help, key});
+    };
+    // This game only.
+    row("Music", music, ux::music_row_index(choice, tracks, files), Kind::Stepper, music_help, "ov_music");
+    row("Continue picture", {"Scene", "Picture"}, picture != "0" ? 1 : 0, Kind::Stepper,
+        "For this game: where you left off, or its scene. Anyone who opens this can see it.",
+        "ov_continue_picture");
+    // Both games. Game picture, controls and gameplay are in Game settings
+    // only: no second copy here writing a different scope.
+    row("Volume", volumes, std::clamp(std::atoi(cfg_get(shared, "volume", "8").c_str()), 0, 10), Kind::Stepper,
+        "Launcher music volume, for both games.", "volume");
+    row("Opens on", {"Last played", "Phantom Hourglass", "Spirit Tracks"},
+        std::clamp(std::atoi(cfg_get(shared, "start", "0").c_str()), 0, 2), Kind::Stepper,
+        "The game chosen when the launcher opens.", "start");
+    row("Launcher sounds", {"Off", "On", "On, try the fairy"},
+        ux::clamp_sounds(std::atoi(cfg_get(shared, "launcher_sounds", "0").c_str())), Kind::Stepper,
+        "From your own ROM, in memory only. Silence before a ROM. The fairy is a candidate to hear.",
+        "launcher_sounds");
+    row("Intro motion", {"Full", "Fade only"}, cfg_get(shared, "splash_fade", "0") != "0" ? 1 : 0, Kind::Stepper,
+        "Plays every time the launcher opens. Any button skips it.", "splash_fade");
+    row("Replay intro", {"Play it"}, 0, Kind::Action,
+        "The opening intro again. The music does not restart.", "replay_intro");
+    // Updates.
+    row("Check automatically", {"Off", "On"}, cfg_get(shared, "update_auto", "1") != "0" ? 1 : 0, Kind::Toggle,
+        "Check GitHub releases every 6 hours.", "update_auto");
+    row("Check for updates", {"Check now"}, 0, Kind::Action, update_status, "check_updates");
+}
+
+// Headless screenshots of synthetic states: no data root, updater, music or
+// ROM is touched. Run with dummy video and the software renderer.
+int run_screenshots(ntr::launcher::Window& win, const fs::path& dir) {
+    std::error_code ec;
+    fs::create_directories(dir, ec);
+    auto make = [&](int sel, bool ph_ready = true) {
+        ntr::launcher::View v;
+        v.app_name = "Phantom Tracks"; v.version = NTR_BUILD_LABEL;
+        v.suite_settings = true; v.selected_game = sel; v.has_controls = true;
+        v.mark_png = suite::kMarkData; v.mark_png_size = suite::kMarkDataSize;
+        v.suite_icon_png = suite::kSuiteIconData; v.suite_icon_png_size = suite::kSuiteIconDataSize;
+        v.music_hint = [] { return 1; };
+        const struct { const char* id; const char* title; } games[2] = {
+            {"ph", "Phantom Hourglass"}, {"st", "Spirit Tracks"}};
+        for (int i = 0; i < 2; i++) {
+            ntr::launcher::GameEntry g;
+            g.id = games[i].id; g.title = games[i].title;
+            g.accent = i == 0 ? 0x22B8CF : 0xF0BE5C;
+            g.installed = i == 1 || ph_ready; g.can_play = g.installed; g.has_save = true;
+            g.resume_time = i == 0 && ph_ready ? "2026-12-13 21:41" : "";
+            g.game_line = g.installed ? "Built (12 MB)" : "Not installed";
+            g.scene_png = i == 0 ? suite::kPhSceneData : suite::kStSceneData;
+            g.scene_png_size = i == 0 ? suite::kPhSceneDataSize : suite::kStSceneDataSize;
+            g.title_png = i == 0 ? suite::kPhTitleData : suite::kStTitleData;
+            g.title_png_size = i == 0 ? suite::kPhTitleDataSize : suite::kStTitleDataSize;
+            g.rom_path = std::string("C:\\Users\\you\\AppData\\Roaming\\PhantomTracks\\games\\") + g.id +
+                         (i == 0 ? "\\rom\\azee.nds" : "\\rom\\bkie.nds");
+            g.saves_path = std::string("C:\\Users\\you\\AppData\\Roaming\\PhantomTracks\\games\\") + g.id + "\\saves\\";
+            g.rom_line = i == 0 ? "azee.nds, 64 MB" : "bkie.nds, 128 MB";
+            v.games.push_back(g);
+        }
+        v.title = v.games[size_t(sel)].title;
+        v.accent = v.games[size_t(sel)].accent;
+        v.can_play = v.games[size_t(sel)].can_play;
+        v.resume_time = v.games[size_t(sel)].resume_time;
+        v.rom_line = v.games[size_t(sel)].rom_line;
+        v.game_line = v.games[size_t(sel)].game_line;
+        v.data_dir = "C:\\Users\\you\\AppData\\Roaming\\PhantomTracks\\games\\" + v.games[size_t(sel)].id;
+        std::map<std::string, std::string> shared, cfg;
+        v.options = build_options(cfg, shared, false, 0, "");
+        append_launcher_rows(v.options, shared, cfg, games[sel].id, {},
+                             "From your ROM. For your own, put 16 bit .wav files in the music folder.");
+        return v;
+    };
+    int ok = 0, n = 0;
+    auto shot = [&](ntr::launcher::View v, int page, const char* name, double t = -1, bool fade = false, int cat = -1) {
+        n++; ok += win.capture(v, page, u8(dir / name), t, fade, cat) ? 1 : 0;
+    };
+    shot(make(0), 0, "home-ph.png");
+    shot(make(1), 0, "home-st.png");
+    shot(make(0, false), 0, "home-no-rom.png");
+    { auto v = make(0); v.update_available = true; v.update_banner = "Update available"; shot(v, 0, "home-update.png"); }
+    shot(make(0), 4, "game-ph.png");
+    shot(make(1), 4, "game-st.png");
+    shot(make(0), 5, "options-ph.png");
+    shot(make(1), 5, "options-st.png");
+    shot(make(0), 1, "settings-display.png", -1, false, 0);
+    shot(make(0), 1, "settings-graphics.png", -1, false, 1);
+    shot(make(0), 1, "settings-controls.png", -1, false, 2);
+    shot(make(0), 1, "settings-gameplay.png", -1, false, 3);
+    shot(make(0), 1, "settings-files.png", -1, false, 5);
+    shot(make(0), 1, "settings-advanced.png", -1, false, 6);
+    shot(make(0), 2, "about.png");
+    shot(make(0, false), 4, "game-no-rom.png");
+    shot(make(0), 0, "splash-0.7.png", 0.7);
+    shot(make(0), 0, "splash-1.9.png", 1.9);
+    shot(make(0), 0, "splash-2.7.png", 2.7);
+    shot(make(0), 0, "splash-reduced.png", 0.6, true);
+    // The continue-picture bug, proven on pixels: the same window, the same
+    // resume.png path, a new picture written over it (what quitting a game
+    // does) must show the new picture with no restart, and a corrupt file
+    // must fall back to the scene instead of sticking.
+    bool proof = false;
+    {
+        const fs::path fixture = dir / "continue-fixture.png";
+        auto write_fixture = [&](int r, int g, int b, int stamp_s) {
+            SDL_Surface* surf = SDL_CreateSurface(256, 384, SDL_PIXELFORMAT_RGBA32);
+            if (!surf) return false;
+            SDL_FillSurfaceRect(surf, nullptr, SDL_MapSurfaceRGB(surf, Uint8(r), Uint8(g), Uint8(b)));
+            const SDL_Rect top{0, 192, 256, 28}, bottom{0, 356, 256, 28};
+            SDL_FillSurfaceRect(surf, &top, SDL_MapSurfaceRGB(surf, 245, 245, 245));
+            SDL_FillSurfaceRect(surf, &bottom, SDL_MapSurfaceRGB(surf, 10, 10, 16));
+            const bool saved = SDL_SavePNG(surf, u8(fixture).c_str());
+            SDL_DestroySurface(surf);
+            std::error_code e;
+            fs::last_write_time(fixture, fs::file_time_type::clock::now() + std::chrono::seconds(stamp_s), e);
+            return saved;
+        };
+        auto centre = [&](const char* name) {
+            std::array<int, 3> px{-1, -1, -1};
+            if (SDL_Surface* raw = SDL_LoadPNG(u8(dir / name).c_str())) {
+                if (SDL_Surface* surf = SDL_ConvertSurface(raw, SDL_PIXELFORMAT_RGBA32)) {
+                    auto* q = (uint8_t*)surf->pixels + 330 * surf->pitch + 578 * 4;
+                    px = {q[0], q[1], q[2]};
+                    SDL_DestroySurface(surf);
+                }
+                SDL_DestroySurface(raw);
+            }
+            return px;
+        };
+        auto with_picture = [&] {
+            auto v = make(0);
+            v.games[0].continue_picture = true;
+            v.games[0].resume_picture = u8(fixture);
+            v.games[0].resume_bottom_half = true;
+            return v;
+        };
+        const bool a = write_fixture(205, 45, 40, 0);
+        shot(with_picture(), 0, "continue-before.png");
+        const bool b = write_fixture(35, 80, 220, 5);  // same path, new mtime and content
+        shot(with_picture(), 0, "continue-after.png");
+        { std::ofstream f(fixture, std::ios::binary); f << "not a png"; }
+        fs::last_write_time(fixture, fs::file_time_type::clock::now() + std::chrono::seconds(10), ec);
+        shot(with_picture(), 0, "continue-corrupt.png");
+        const auto p0 = centre("continue-before.png"), p1 = centre("continue-after.png"),
+                   p2 = centre("continue-corrupt.png");
+        proof = a && b && p0[0] > p0[2] + 80 && p1[2] > p1[0] + 80 && !(p2[2] > p2[0] + 80);
+        std::fprintf(stderr, "continue picture proof: before %d,%d,%d after %d,%d,%d corrupt %d,%d,%d -> %s\n",
+                     p0[0], p0[1], p0[2], p1[0], p1[1], p1[2], p2[0], p2[1], p2[2], proof ? "PASS" : "FAIL");
+    }
+    std::fprintf(stderr, "screenshots %d/%d\n", ok, n);
+    return ok == n && proof ? 0 : 1;
+}
+
 }  // namespace
 
 int main(int argc, char* argv[]) {
     fs::path data_root = suite_default_data_root();
-    std::string cli_game;
+    std::string cli_game, cli_shots;
     bool cli_continue = false;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         if (a == "--data-dir" && i + 1 < argc) data_root = fs::u8path(argv[++i]);
         else if (a == "--game" && i + 1 < argc) cli_game = argv[++i];
         else if (a == "--continue") cli_continue = true;
+        else if (a == "--screenshots" && i + 1 < argc) cli_shots = argv[++i];
     }
 
     const auto games = ntr::game::registry();
     if (games.empty()) return 1;
 
-    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD)) return 1;
+    if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD | SDL_INIT_AUDIO)) return 1;
 
     const std::string exe_id = current_exe_sha1();
     if (!exe_id.empty()) g_runtime_dir = data_root / "runtime" / exe_id.substr(0, 12);
@@ -887,8 +1096,15 @@ int main(int argc, char* argv[]) {
         SDL_Quit();
         return 1;
     }
+    if (!cli_shots.empty()) { const int rc = run_screenshots(win, fs::u8path(cli_shots)); SDL_Quit(); return rc; }
 
     const fs::path shared_ini_path = data_root / "shared.ini";
+    if (cli_game.empty()) {  // Opens on: last played, or a named game
+        const auto sh = ntr::suite_cfg::load_ini(shared_ini_path);
+        const int start = std::clamp(std::atoi(cfg_get(sh, "start", "0").c_str()), 0, 2);
+        if (start > 0) selected = std::min(start - 1, int(games.size()) - 1);
+        else for (size_t i = 0; i < games.size(); i++) if (cfg_get(sh, "last_played") == games[i].id) selected = int(i);
+    }
     std::vector<fs::path> game_inis;
     for (const auto& g : games) game_inis.push_back(data_root / "games" / g.id / "settings.ini");
 
@@ -948,6 +1164,9 @@ int main(int argc, char* argv[]) {
 
     start_update_check(false);
     std::string toast_msg;
+    ntr::launcher::Music music;
+    bool replay_intro = false;
+    bool splash_shown = false;
 
     for (;;) {
         std::error_code ec;
@@ -961,19 +1180,22 @@ int main(int argc, char* argv[]) {
         view.suite_settings = true;
         view.suite_icon_png = suite::kSuiteIconData;
         view.suite_icon_png_size = suite::kSuiteIconDataSize;
+        view.mark_png = suite::kMarkData;
+        view.mark_png_size = suite::kMarkDataSize;
         view.toast = toast_msg;
         toast_msg.clear();
 
-        {
+        view.refresh_update = [upd](ntr::launcher::View& v) {
             std::lock_guard<std::mutex> lk(upd->mtx);
-            view.launcher_update_status = upd->status.message;
-            view.update_available = (upd->status.state == ntr::updater::State::Available ||
+            v.launcher_update_status = upd->status.message;
+            v.update_available = (upd->status.state == ntr::updater::State::Available ||
                                      upd->status.state == ntr::updater::State::Downloading);
-            view.update_downloading = (upd->status.state == ntr::updater::State::Downloading);
-            view.update_ready = (upd->status.state == ntr::updater::State::ReadyToInstall);
-            view.update_progress = upd->status.progress;
-            if (upd->status.release) view.update_banner = "Update v" + upd->status.release->version;
-        }
+            v.update_downloading = (upd->status.state == ntr::updater::State::Downloading);
+            v.update_ready = (upd->status.state == ntr::updater::State::ReadyToInstall);
+            v.update_progress = upd->status.progress;
+            if (upd->status.release) v.update_banner = "Update v" + upd->status.release->version;
+        };
+        view.refresh_update(view);
 
         for (size_t i = 0; i < games.size(); i++) {
             const auto& g = games[i];
@@ -999,9 +1221,17 @@ int main(int argc, char* argv[]) {
             if (std::strcmp(g.id, "ph") == 0) {
                 ge.cover_png = suite::kPhCoverData;
                 ge.cover_png_size = suite::kPhCoverDataSize;
+                ge.scene_png = suite::kPhSceneData;
+                ge.scene_png_size = suite::kPhSceneDataSize;
+                ge.title_png = suite::kPhTitleData;
+                ge.title_png_size = suite::kPhTitleDataSize;
             } else {
                 ge.cover_png = suite::kStCoverData;
                 ge.cover_png_size = suite::kStCoverDataSize;
+                ge.scene_png = suite::kStSceneData;
+                ge.scene_png_size = suite::kStSceneDataSize;
+                ge.title_png = suite::kStTitleData;
+                ge.title_png_size = suite::kStTitleDataSize;
             }
             if (ge.installed) {
                 const uintmax_t sz = fs::file_size(rom, ec) / (1024 * 1024);
@@ -1016,7 +1246,33 @@ int main(int argc, char* argv[]) {
                 ge.game_line = ge.installed ? "Ready to build from ROM" : "Not installed";
             }
             const fs::path resume_path = gdir / "states" / "resume.state";
-            if (fs::is_regular_file(resume_path, ec)) ge.resume_time = format_mtime(resume_path);
+            if (fs::is_regular_file(resume_path, ec)) {
+                ge.resume_time = format_mtime(resume_path);
+                auto mt = [](const fs::path& q) { std::error_code e; return int64_t(fs::last_write_time(q, e).time_since_epoch().count() / 10000000); };
+                // The PC games write resume.png (both screens) with the state at
+                // quit; resume_bottom.png is a current-scale capture no PC build
+                // produces yet. Newest current picture wins, so a stale bottom
+                // file can never shadow a fresh resume.png. This view is rebuilt
+                // from disk after every game, and the texture cache is keyed by
+                // the file's stamp, so returning from a game shows the new one.
+                const fs::path bottom = gdir / "states" / "resume_bottom.png";
+                const fs::path both = gdir / "states" / "resume.png";
+                const int which = ntr::launcher_ux::choose_continue_picture(
+                    mt(resume_path), fs::is_regular_file(bottom, ec) ? mt(bottom) : -1,
+                    fs::is_regular_file(both, ec) ? mt(both) : -1);
+                if (which == 1) {
+                    ge.resume_picture = u8(bottom);
+                } else if (which == 2) {
+                    ge.resume_picture = u8(both);
+                    ge.resume_bottom_half = true;
+                }
+            }
+            ge.rom_path = u8(ge.installed ? rom : gdir / "rom" / g.rom_filename);
+            ge.saves_path = u8(gdir / "saves") + (u8(gdir).find('\\') != std::string::npos ? "\\" : "/");
+            ge.continue_picture = cfg_get(shared_cfg, ntr::launcher_ux::continue_picture_key(g.id),
+                                          cfg_get(shared_cfg, "continue_picture", "0")) != "0";
+            { std::error_code se; for (const auto& e : fs::directory_iterator(gdir / "saves", se))
+                  if (e.is_regular_file(se)) ge.has_save = true; }
             ge.can_import_legacy = has_legacy;
             if (has_legacy) ge.legacy_import_line = u8(legacy);
             view.games.push_back(std::move(ge));
@@ -1045,6 +1301,8 @@ int main(int argc, char* argv[]) {
 
         view.options = build_options(scoped_cfg, shared_cfg, unpaced_run, settings_scope, view.launcher_update_status,
                                      settings_scope == 0 ? std::string() : std::string(games[size_t(settings_scope - 1)].id));
+        for (auto& o : view.options)  // Advanced says selected game: show that game
+            if (o.key == "dev" || o.key == "perf_log") o.chosen = is_on(cfg_get(active_merged, o.key.c_str(), "0")) ? 1 : 0;
         view.has_controls = true;
         view.buttons = ntr::default_button_map();
         // On foot is one map for every game (shared.ini; before it had one, the scope's)
@@ -1084,10 +1342,72 @@ int main(int argc, char* argv[]) {
         view.dev_enabled = (dev_it != active_merged.end() && is_on(dev_it->second));
         if (view.dev_enabled) view.test_states = list_test_states(active_dir);
 
+        // Per-game music: focus change retargets it (the view rebuilds), the
+        // old track fades out and the new one in, rendering in the background.
+        const auto music_files = own_wavs(data_root / "music");
+        const auto& tracks = ntr::launcher_tracks::tracks(active_desc.id);
+        const auto choice = ntr::launcher_ux::parse_music_choice(
+            cfg_get(shared_cfg, ntr::launcher_ux::music_key(active_desc.id)), tracks, music_files);
+        const bool playing = cfg_get(shared_cfg, "playing", cfg_get(shared_cfg, "launcher_music", "1")) != "0";
+        const fs::path active_rom = kept_rom(active_dir, active_desc);
+        music.set_volume(ntr::launcher_ux::volume_gain(
+            std::clamp(std::atoi(cfg_get(shared_cfg, "volume", "8").c_str()), 0, 10)));
+        {
+            ntr::launcher::Music::Want want;
+            want.key = std::string(active_desc.id) + "|" + ntr::launcher_ux::format_music_choice(choice, tracks) +
+                       (playing ? "|on" : "|off");
+            want.rom = active_rom;
+            want.cache = data_root / "music" / (std::string(active_desc.id) + ".wav");
+            if (!choice.file.empty()) want.file = data_root / "music" / fs::u8path(choice.file);
+            else if (choice.track >= 0 && choice.track < int(tracks.size())) want.track = tracks[size_t(choice.track)];
+            want.enabled = playing && choice.track >= 0;
+            music.ensure(want);  // at t=0, before the splash draws; same key never restarts
+        }
+        const bool music_none = choice.track < 0 || (choice.file.empty() && active_rom.empty());
+        view.music_hint = [&music, music_none, playing] {
+            if (music_none || music.status() == ntr::launcher::Music::Status::Failed) return 0;
+            if (!playing) return 2;
+            return music.status() == ntr::launcher::Music::Status::Making ? 3 : 1;
+        };
+        if (ntr::launcher_ux::clamp_sounds(std::atoi(cfg_get(shared_cfg, "launcher_sounds", "0").c_str())) == 2) {
+            const fs::path ph_rom = kept_rom(data_root / "games" / "ph", games[0]);
+            view.on_navigate = [&music, ph_rom] { music.trigger_nav(ph_rom); };
+        }
+        {
+            std::string help = music_files.empty()
+                ? "From your ROM. For your own, put 16 bit .wav files in the music folder."
+                : "From your ROM, or your own 16 bit .wav files in the music folder.";
+            if (playing && choice.track >= 0 && choice.file.empty()) {
+                if (music.status() == ntr::launcher::Music::Status::Making) help = "Making it from your ROM. This takes a few seconds.";
+                else if (active_rom.empty()) help = "No ROM to take it from. Your own .wav files in the music folder play too.";
+                else if (music.status() == ntr::launcher::Music::Status::Failed) help = "This one could not be made from your ROM.";
+            }
+            append_launcher_rows(view.options, shared_cfg, active_merged, active_desc.id, music_files, help, view.launcher_update_status);
+        }
+        {
+            view.splash_fade = cfg_get(shared_cfg, "splash_fade", "0") != "0";
+            // Every time the launcher is opened, not first launch only: the
+            // old splash_seen key is retired and never read for gating (the
+            // value is passed only so the tested rule says so). Skip, reduced
+            // motion and the t=0 music above are unchanged; Replay stays as a
+            // way to preview the motion setting without reopening.
+            if (ntr::launcher_ux::intro_on_open(splash_shown, replay_intro,
+                                                cfg_get(shared_cfg, "splash_seen", "0") != "0")) {
+                view.splash_pending = true;
+                splash_shown = true;
+                replay_intro = false;
+            }
+        }
         const ntr::launcher::Action act = win.run(view);
         if (act == ntr::launcher::Action::Quit) break;
         if (act == ntr::launcher::Action::SelectGame) {
             selected = std::clamp(view.selected_game, 0, int(games.size()) - 1);
+            continue;
+        }
+        if (act == ntr::launcher::Action::ToggleMusic) {
+            auto sh = ntr::suite_cfg::load_ini(shared_ini_path);
+            sh["playing"] = cfg_get(sh, "playing", cfg_get(sh, "launcher_music", "1")) == "0" ? "1" : "0";
+            ntr::suite_cfg::save_ini(shared_ini_path, sh);
             continue;
         }
         if (act == ntr::launcher::Action::ChangeScope) {
@@ -1104,7 +1424,8 @@ int main(int argc, char* argv[]) {
                                               : std::string(games[size_t(settings_scope - 1)].id);
             const auto defs = defaults_for_category(win.active_category(), scope_gid);
             if (!defs.empty()) {
-                ntr::suite_cfg::restore_scoped_keys(shared_ini_path, game_inis, settings_scope, defs);
+                const int target = win.active_category() == int(ntr::launcher::Category::Advanced) ? selected + 1 : settings_scope;
+                ntr::suite_cfg::restore_scoped_keys(shared_ini_path, game_inis, target, defs);
                 if (win.active_category() == int(ntr::launcher::Category::Graphics)) {
                     erase_scoped_key(shared_ini_path, game_inis, settings_scope, "textures");
                     erase_scoped_key(shared_ini_path, game_inis, settings_scope, "interpolate");
@@ -1170,7 +1491,9 @@ int main(int argc, char* argv[]) {
             const int chosen = opt.chosen;
             const std::string& key = opt.key;
 
-            if (key == "unpaced") {
+            if (key == "dev" || key == "perf_log") {
+                ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, selected + 1, key, std::to_string(chosen));
+            } else if (key == "unpaced") {
                 unpaced_run = (chosen == 1);
             } else if (key == "dev_saves_import") {
                 std::string err;
@@ -1184,6 +1507,37 @@ int main(int argc, char* argv[]) {
                 if (!err.empty()) toast_msg = err;
             } else if (key == "check_updates") {
                 start_update_check(true);
+            } else if (key == "replay_intro") {
+                replay_intro = true;
+            } else if (key == "ov_music") {
+                auto sh = ntr::suite_cfg::load_ini(shared_ini_path);
+                sh[ntr::launcher_ux::music_key(active_desc.id)] = ntr::launcher_ux::format_music_choice(
+                    ntr::launcher_ux::music_choice_for_row(chosen, tracks, music_files), tracks);
+                sh["playing"] = "1";  // choosing a track unmutes
+                ntr::suite_cfg::save_ini(shared_ini_path, sh);
+            } else if (key == "ov_continue_picture") {
+                auto sh = ntr::suite_cfg::load_ini(shared_ini_path);
+                sh[ntr::launcher_ux::continue_picture_key(active_desc.id)] = std::to_string(chosen);
+                ntr::suite_cfg::save_ini(shared_ini_path, sh);
+            } else if (key.rfind("ov_", 0) == 0) {  // this game's own settings.ini, whatever Settings' scope
+                const int scope = selected + 1;
+                auto write = [&](const std::string& k, const std::string& v) {
+                    ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, scope, k, v);
+                };
+                if (key == "ov_layout") write("layout", chosen == 1 ? "top" : chosen == 2 ? "both" : chosen == 3 ? "single" : "bottom");
+                else if (key == "ov_scale") { static constexpr const char* v[] = {"2", "4", "6", "8"}; write("scale", v[std::clamp(chosen, 0, 3)]); }
+                else if (key == "ov_fps") {
+                    write("fps", chosen ? "1" : "0");
+                    if (chosen) write("fps_corner", std::to_string(std::clamp(chosen - 1, 0, 3)));
+                } else {
+                    write(key.substr(3), std::to_string(chosen));
+                    if (key == "ov_tex_filter") erase_scoped_key(shared_ini_path, game_inis, scope, "textures");
+                    if (key == "ov_frame_rate") erase_scoped_key(shared_ini_path, game_inis, scope, "interpolate");
+                }
+            } else if (key == "volume" || key == "start" || key == "launcher_sounds" || key == "splash_fade") {
+                auto sh = ntr::suite_cfg::load_ini(shared_ini_path);
+                sh[key] = std::to_string(chosen);
+                ntr::suite_cfg::save_ini(shared_ini_path, sh);
             } else if (key == "update_auto") {
                 auto sh = ntr::suite_cfg::load_ini(shared_ini_path);
                 sh["update_auto"] = (chosen == 1) ? "1" : "0";
@@ -1338,6 +1692,11 @@ int main(int argc, char* argv[]) {
                 SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Unsupported ROM", msg.c_str(), nullptr);
                 continue;
             }
+            if (act == ntr::launcher::Action::ChangeRom && std::strcmp(matched_game->id, active_desc.id) != 0) {
+                const std::string msg = "That is a " + std::string(matched_game->title) + " ROM. Nothing was changed.";
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Wrong game", msg.c_str(), nullptr);
+                continue;
+            }
             for (size_t i = 0; i < games.size(); i++) {
                 if (std::strcmp(games[i].id, matched_game->id) == 0) {
                     selected = int(i);
@@ -1348,9 +1707,16 @@ int main(int argc, char* argv[]) {
             std::string code = known->game_code ? known->game_code : "";
             for (char& c : code) c = char(std::tolower(static_cast<unsigned char>(c)));
             const fs::path dst_rom = target_dir / "rom" / (code + ".nds");
-            fs::remove_all(target_dir / "rom", ec);
             fs::create_directories(dst_rom.parent_path(), ec);
-            fs::copy_file(fs::u8path(picked), dst_rom, fs::copy_options::overwrite_existing, ec);
+            const fs::path part = dst_rom.string() + ".part";
+            fs::copy_file(fs::u8path(picked), part, fs::copy_options::overwrite_existing, ec);
+            if (ec) {  // old ROM untouched
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Copy failed", ec.message().c_str(), nullptr);
+                continue;
+            }
+            for (const auto& e : fs::directory_iterator(dst_rom.parent_path(), ec))
+                if (e.path() != part) fs::remove_all(e.path(), ec);
+            fs::rename(part, dst_rom, ec);
             if (ec) {
                 SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Copy failed", ec.message().c_str(), nullptr);
                 continue;
@@ -1382,15 +1748,16 @@ int main(int argc, char* argv[]) {
                 SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Launch failed", msg.c_str(), nullptr);
                 continue;
             }
-            if (rom.empty()) continue;
+            if (rom.empty()) { toast_msg = "Choose a ROM first"; continue; }
             // "Build & Play": a ROM is kept but the game is not built yet (or its module is gone): build it first, as
             // Rebuild does, instead of starting the game without its module (it stops at once: "cannot load the game
             // module"). A game another version of this program built (an update, a data folder copied in) is built
             // again too: it has that version's hooks, so fixes in this one would be missing without a word.
             if (!ntr::game_is_current(mod, exe_id)) {
                 if (!build_game_with_progress(win, view, active_desc, active_dir, rom, mod, exe_id)) continue;
-                toast_msg = std::string(active_desc.title) + " is ready to play";
             }
+            if ((act == ntr::launcher::Action::Play || act == ntr::launcher::Action::Continue) &&
+                shared_cfg.count("launcher_sounds") && shared_cfg.at("launcher_sounds") != "0") music.trigger_puzzle();
             std::string load_state_path;
             if (act == ntr::launcher::Action::LaunchTestState && view.selected_test_state >= 0 &&
                 size_t(view.selected_test_state) < view.test_states.size()) {
@@ -1405,9 +1772,18 @@ int main(int argc, char* argv[]) {
             build_launch_args(args, active_merged, active_desc, unpaced_run,
                               act == ntr::launcher::Action::Continue, load_state_path);
 
+            if (act != ntr::launcher::Action::LaunchTestState) {
+                auto sh = ntr::suite_cfg::load_ini(shared_ini_path);
+                sh["last_played"] = active_desc.id;
+                ntr::suite_cfg::save_ini(shared_ini_path, sh);
+            }
+            music.stop();  // silence before the game spawns; ensure() restarts it on return
             win.hide();
-            spawn_and_wait(exe, args);
+            const uint64_t launched = SDL_GetTicks();
+            const int rc = spawn_and_wait(exe, args);
             win.show();
+            if (rc != 0 || SDL_GetTicks() - launched < 1500)
+                toast_msg = std::string(active_desc.title) + " exited at once. See its data folder logs.";
         }
     }
 

@@ -42,6 +42,7 @@ if(ANDROID)
   set(NTR_SDL_VERSION "release-3.4.22" CACHE STRING "" FORCE)
   add_subdirectory(${NTR_ENGINE_DIR}/third_party third_party)
   add_subdirectory(${NTR_ENGINE_DIR}/runtime runtime)
+  include(${NTR_ENGINE_DIR}/cmake/LauncherMusic.cmake)  # libntrmusic.so: the launcher's own music
 
   set(NTR_ENGINE_SRC ${NTR_ENGINE_DIR}/frontend/src)
   set(TCC_DIR ${NTR_ENGINE_DIR}/third_party/tinycc)

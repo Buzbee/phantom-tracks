@@ -65,6 +65,11 @@ endfunction()
 suite_embed_png(SUITE_ICON_SRC ${CMAKE_CURRENT_SOURCE_DIR}/res/icon.png kSuiteIconData)
 suite_embed_png(SUITE_PH_COVER_SRC ${NTR_REPO_DIR}/games/ph/android/app/src/main/res/drawable-nodpi/launcher_cover.png kPhCoverData)
 suite_embed_png(SUITE_ST_COVER_SRC ${NTR_REPO_DIR}/games/st/android/app/src/main/res/drawable-nodpi/launcher_cover.png kStCoverData)
+suite_embed_png(SUITE_PH_SCENE_SRC ${CMAKE_CURRENT_SOURCE_DIR}/res/scene_ph.png kPhSceneData)
+suite_embed_png(SUITE_ST_SCENE_SRC ${CMAKE_CURRENT_SOURCE_DIR}/res/scene_st.png kStSceneData)
+suite_embed_png(SUITE_PH_TITLE_SRC ${CMAKE_CURRENT_SOURCE_DIR}/res/title_ph.png kPhTitleData)
+suite_embed_png(SUITE_ST_TITLE_SRC ${CMAKE_CURRENT_SOURCE_DIR}/res/title_st.png kStTitleData)
+suite_embed_png(SUITE_MARK_SRC ${CMAKE_CURRENT_SOURCE_DIR}/res/hourglass_mark.png kMarkData)
 
 # Embedded TinyCC + runtime headers + both PH and ST recompiler configs
 set(TCC_DIR ${NTR_ENGINE_DIR}/third_party/tinycc)
@@ -101,6 +106,13 @@ add_executable(PhantomTracks
   ${SUITE_ICON_SRC}
   ${SUITE_PH_COVER_SRC}
   ${SUITE_ST_COVER_SRC}
+  ${SUITE_PH_SCENE_SRC}
+  ${SUITE_ST_SCENE_SRC}
+  ${SUITE_PH_TITLE_SRC}
+  ${SUITE_ST_TITLE_SRC}
+  ${SUITE_MARK_SRC}
+  ${NTR_ENGINE_SRC}/pc_launcher_music.cpp
+  ${NTR_ENGINE_SRC}/title_music.cpp
   ${TCC_DIR}/libtcc.c
 )
 target_compile_definitions(PhantomTracks PRIVATE
