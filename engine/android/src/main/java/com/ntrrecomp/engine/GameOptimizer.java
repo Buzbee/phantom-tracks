@@ -127,7 +127,7 @@ final class GameOptimizer {
                 pool.execute(() -> {
                     if (error.get() != null) return;
                     final String name = src.getName().replace(".c", "");
-                    final File o = new File(obj, name + ".o"), tmp = new File(obj, name + ".o.tmp");
+                    final File o = new File(obj, name + ".o"), objTmp = new File(obj, name + ".o.tmp");
                     final String key = ObjCache.key(ctx, src);
                     if (cache.fetch(key, o)) {
                         progress = (int) (95 * done.addAndGet(src.length()) / all);
@@ -137,10 +137,10 @@ final class GameOptimizer {
                     cmd.addAll(flags);
                     cmd.addAll(Arrays.asList("-isystem", new File(opt, "inc").getPath(),
                             "-I" + gen.getPath(), "-I" + new File(opt, "rt").getPath(), "-DNTR_GAME_MODULE=1",
-                            src.getPath(), "-o", tmp.getPath()));
+                            src.getPath(), "-o", objTmp.getPath()));
                     final long t0 = System.nanoTime();
                     final String err = exec(c, cmd);
-                    if (err != null || !tmp.renameTo(o)) {
+                    if (err != null || !objTmp.renameTo(o)) {
                         error.compareAndSet(null, "Compiling " + src.getName() + " failed: " + err);
                         return;
                     }
