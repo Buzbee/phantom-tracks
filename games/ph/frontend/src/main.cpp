@@ -1179,8 +1179,9 @@ public:
                 last_choice_boxes_ = last_choice_lines_ = last_choice_answers_ = 0;
             }
             boat_answers_ = !answers.empty();
-            // (a shop's wares to choose from, no answers up: A picks one up, it does not also turn a page)
-            if (pointer_on && s_.choice_select.load() && answers.empty()) wares = shop_wares(f);
+            // (a shop's wares to choose from, no answers up: A picks one up, it does not also turn a page. The Single
+            // layout's shop page names its keys, so they work on it with no controller too, whatever the settings)
+            if (((pointer_on && s_.choice_select.load()) || shop_page_) && answers.empty()) wares = shop_wares(f);
             if (!wares.empty()) turn_page = false;
             choice_ = choice_sel_.step(answers, held, pressed, stick_x, stick_y, turn_page ? &page : nullptr);
             held &= ~choice_.keys, pressed &= ~choice_.keys;
@@ -2108,7 +2109,8 @@ private:
         } else {
             one_cam_.not_drawn();
         }
-        if (single && single_.scene == ntr::SingleScene::Shop) {  // (the shop monitor)
+        shop_page_ = single && single_.scene == ntr::SingleScene::Shop;
+        if (shop_page_) {  // (the shop monitor)
             const bool box = shop_box_seen_.on(6) && shop_box_w_ > 0;
             ntr::draw_shop(*gl_, frame, single_, shop_state_, hint_keys, box ? shop_box_.data() : nullptr, shop_box_w_,
                            shop_box_h_, shop_box_new_ || !shop_box_drawn_, view.smooth, layer_held(0), layer_held(1),
@@ -2596,6 +2598,7 @@ private:
     uint64_t one_cam_logged_ = 0;     // (... and when it last said so)
     // The shop monitor (single_draw.hpp): what the shop shows, its message box cut out of the top screen.
     ntr::ShopState shop_state_;
+    bool shop_page_ = false;           // the Single layout's shop page is shown
     ntr::Recently shop_seen_, shop_box_seen_;
     ntr::ShopPictures shop_pictures_;  // where each ware is in the kept picture of the counter (shop_select.hpp)
     ntr::Recently in_shop_;            // a shop's wares seen lately, whatever the layout
