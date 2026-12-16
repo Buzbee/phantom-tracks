@@ -1,7 +1,6 @@
 // Layer jobs (ntr::LayerJob): the requests handed to melonDS's 2D compositor (our GPU2D_OpenGL.cpp patch, see
 // third_party/CMakeLists.txt) and the pictures it made, put on the Frame; for jobs that ask for their pixels, a copy at
-// 1x read back through a pixel buffer a frame later (a wait, if the GPU is not done with it by then), or once the GPU
-// is done with it (LayerJob::lazy: no wait).
+// 1x read back through a pixel buffer a frame later (no wait on the GPU).
 #pragma once
 
 #include <cstdint>
@@ -29,9 +28,7 @@ private:
     struct Read {
         LayerJob job;
         unsigned fbo_src = 0, fbo_dst = 0, tex = 0, pbo = 0;
-        void* fence = nullptr;  // (a GLsync) signalled once the read is in the pixel buffer; null: not known
         int w = 0;          // DS pixels across
-        int wide_layer = -1, pixels_wide_layer = -1;  // Frame::wide_layer of the pending read's frame, of `pixels`'
         bool pending = false;  // a read is in the pixel buffer
         bool have = false;     // `pixels` holds a picture of `job`
         std::vector<uint32_t> pixels;
@@ -39,8 +36,6 @@ private:
     void apply();
     void start_read(Read& r, unsigned tex, int w, int h, int scale);
     void finish_read(Read& r);
-    static bool ready(const Read& r);
-    static void drop_fence(Read& r);
     void drop(Read& r, bool names_valid);
 
     std::vector<LayerJob> jobs_;
