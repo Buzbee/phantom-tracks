@@ -180,6 +180,13 @@ int main() {
     assert(launch_jingle_ms(32000LL * 2 * 3300 / 1000, 32000, 2) == 3300);  // the gem, whole
     assert(launch_jingle_ms(32000LL * 2 * 10, 32000, 2) == 4500);
     assert(launch_jingle_ms(0, 32000, 2) == 0);
+    // The launch waits a head start, never the sound: the puzzle and the
+    // gem both launch after the same short moment and ring out over the
+    // game. A sound shorter than the head start is not padded, and
+    // nothing unusable waits at all.
+    assert(launch_head_start_ms(1308) == 200 && launch_head_start_ms(3300) == 200);
+    assert(launch_head_start_ms(4500) == 200 && launch_head_start_ms(120) == 120);
+    assert(launch_head_start_ms(0) == 0 && launch_head_start_ms(-1) == 0);
     // Home layout: Android's naming and default, suite two games only.
     assert(clamp_layout(0) == 0 && clamp_layout(1) == 1 && clamp_layout(2) == 0 && clamp_layout(-1) == 0);
     assert(!side_by_side(0, true, 2) && side_by_side(1, true, 2));

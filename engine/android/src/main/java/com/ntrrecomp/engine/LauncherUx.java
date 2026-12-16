@@ -226,13 +226,23 @@ final class LauncherUx {
         return launchRowChoice(sounds, choice) != LAUNCH_OFF && hasRom && !straightToGame;
     }
 
-    /** How long the handoff waits: the jingle's real length, capped so a bad render can never
-     *  hold the launch hostage. The longest offered sound (the Spirit Tracks gem) rings for
-     *  under four seconds, so the cap is headroom, not a cut. Zero for anything unusable,
-     *  which launches at once. */
+    /** The jingle's real length, capped so a bad render can never ring for ever. The longest
+     *  offered sound (the Spirit Tracks gem) rings for under four seconds, so the cap is
+     *  headroom, not a cut. Zero for anything unusable, which launches at once. This bounds
+     *  the sound, not the launch: the launch only waits launchHeadStartMs of it. */
     static long launchJingleMs(int samples, int rate, int channels) {
         if (samples < 2 || rate <= 0 || channels <= 0) return 0;
         return Math.min(4500L, (samples / (long) channels) * 1000L / rate);
+    }
+
+    /** How long a launch actually waits: a short head start so the first notes are heard
+     *  with the launcher still in front, then the game starts and the rest of the jingle
+     *  rings out over its first moments (the game is a process of its own on both
+     *  platforms, so the launcher's audio outlives the handoff). Waiting the whole sound
+     *  out was the bug hands-on testing found: Play sat there for seconds. A sound shorter
+     *  than the head start is never padded, and nothing unusable waits at all. */
+    static long launchHeadStartMs(long jingleMs) {
+        return Math.max(0L, Math.min(200L, jingleMs));
     }
 
     /** 0..10, shown x10%, heard quadratic (the PC/picker gain). */

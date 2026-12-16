@@ -98,6 +98,15 @@ public class LauncherUxTest {
         assertEquals(3300, LauncherUx.launchJingleMs(32000 * 2 * 3300 / 1000, 32000, 2)); // the gem, whole
         assertEquals(4500, LauncherUx.launchJingleMs(32000 * 2 * 10, 32000, 2)); // capped
         assertEquals(0, LauncherUx.launchJingleMs(0, 32000, 2));
+        // The launch waits a head start, never the sound: the puzzle and the gem both
+        // launch after the same short moment and ring out over the game. A sound shorter
+        // than the head start is not padded, and nothing unusable waits at all.
+        assertEquals(200, LauncherUx.launchHeadStartMs(1308));
+        assertEquals(200, LauncherUx.launchHeadStartMs(3300));
+        assertEquals(200, LauncherUx.launchHeadStartMs(4500));
+        assertEquals(120, LauncherUx.launchHeadStartMs(120));
+        assertEquals(0, LauncherUx.launchHeadStartMs(0));
+        assertEquals(0, LauncherUx.launchHeadStartMs(-1));
     }
 
     @Test public void launchSoundRowMigration() {

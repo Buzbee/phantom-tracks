@@ -33,14 +33,18 @@ public:
     void stop();
     // The chosen launch jingle (launcher_ux::kLaunch*), made ahead of time
     // in memory so Play does not wait on a render; the same want again is a
-    // no-op. Then, on Play/Continue: the music stops, the jingle plays
-    // whole while the launcher is still in front, and only then does the
-    // caller stop() and spawn. This is the fix for the jingle that never
-    // sounded on PC: it used to start an asynchronous render and stop()
-    // destroyed the stream a moment later, before a sample was heard.
-    // Off, no ROM, zero volume, no audio device or any failure: no delay.
+    // no-op. Then, on Play/Continue: the music stops, the jingle gets a
+    // short head start with the launcher still in front, and the caller
+    // spawns the game while the rest rings out over it, stopping the
+    // stream when the game returns. The samples are in hand before any of
+    // that, which is the fix for the jingle that never sounded on PC: it
+    // used to start an asynchronous render and stop() destroyed the
+    // stream a moment later, before a sample was heard. True only when a
+    // jingle is actually playing, so the caller knows not to stop() it.
+    // Off, no ROM, zero volume, no audio device or any failure: false,
+    // and no delay.
     void preload_launch(std::filesystem::path rom, std::string game, int choice);
-    void launch_jingle(std::filesystem::path rom, std::string game, int choice);
+    bool launch_jingle(std::filesystem::path rom, std::string game, int choice);
 private:
     static void SDLCALL callback(void* self, SDL_AudioStream* stream, int additional, int total);
     void open_stream();

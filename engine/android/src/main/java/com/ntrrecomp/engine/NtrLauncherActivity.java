@@ -119,8 +119,9 @@ public class NtrLauncherActivity extends Activity {
         if (userPlayOrContinue && music != null
                 && LauncherUx.launchJingleWanted(sounds, launchSound, rom().isFile(), straightToGame())) {
             // Music stops inside; the chosen jingle (that game's ROM, in memory, preloaded)
-            // plays while the launcher is still in front, then the game starts. Capped, and
-            // any failure launches at once. Off never delays anything.
+            // gets a short head start with the launcher in front, then the game starts and
+            // the rest rings out over it. Any failure launches at once, and Off never
+            // delays anything.
             music.playLaunchJingle(cfg.gameId, launchSound, rom(),
                     ux.getInt(LauncherUx.KEY_VOLUME, LauncherUx.DEFAULT_VOLUME),
                     () -> look.root.post(() -> {
@@ -265,7 +266,10 @@ public class NtrLauncherActivity extends Activity {
     protected void onPause() {
         musicSuspended = true;
         super.onPause();
-        if (music != null) music.stop();  // background or a game: silence; onResume restarts it
+        // Background or a game: silence, and onResume restarts it. The one exception is
+        // a launch jingle ringing out over the game just started: this pause is that
+        // game arriving, and the jingle thread stops it itself when it ends.
+        if (music != null && !music.launchHandoff()) music.stop();
     }
 
     @Override

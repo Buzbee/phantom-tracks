@@ -136,9 +136,9 @@ void Music::preload_launch(fs::path rom, std::string game, int choice) {
         if (ok) { launch_cache_ = std::move(samples); launch_key_ = key; }
     }).detach();
 }
-void Music::launch_jingle(fs::path rom, std::string game, int choice) {
-    if (rom.empty() || launcher_ux::clamp_launch_sound(choice) == launcher_ux::kLaunchOff) return;
-    { std::lock_guard<std::mutex> g(lock_); if (volume_ <= 0) return; }
+bool Music::launch_jingle(fs::path rom, std::string game, int choice) {
+    if (rom.empty() || launcher_ux::clamp_launch_sound(choice) == launcher_ux::kLaunchOff) return false;
+    { std::lock_guard<std::mutex> g(lock_); if (volume_ <= 0) return false; }
     open_stream();
     SDL_AudioStream* stream = nullptr;
     std::vector<int16_t> samples;
@@ -146,23 +146,28 @@ void Music::launch_jingle(fs::path rom, std::string game, int choice) {
     { std::lock_guard<std::mutex> g(lock_);
       stream = stream_;
       if (key == launch_key_) samples = launch_cache_; }
-    if (!stream) return;  // no audio device: silence, and no delay for it
+    if (!stream) return false;  // no audio device: silence, and no delay for it
     // The music stops first, whatever happens next: no late track render
     // can resurrect under the jingle or the game.
     { std::lock_guard<std::mutex> g(lock_);
       gate_.invalidate();
       samples_.clear(); shot_.clear(); key_.clear(); at_ = loop_ = shot_at_ = 0; gain_ = target_ = 0; }
     status_ = Status::None;
-    if (samples.empty() && !render_launch(rom, game, choice, samples)) return;
+    if (samples.empty() && !render_launch(rom, game, choice, samples)) return false;
     const long long ms = launcher_ux::launch_jingle_ms(
         (long long)samples.size(), gateway::kMusicRate, 2);
-    if (ms <= 0) return;
+    if (ms <= 0) return false;
     { std::lock_guard<std::mutex> g(lock_);
       shot_ = std::move(samples); shot_at_ = 0; shot_gain_ = .55; }
-    // Wait for the callback to take it all and the device to play it out,
-    // pumping events so the window stays alive, but never past the cap
-    // plus a little rope: a stuck device must not hold the launch hostage.
-    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms + 700);
+    // A short head start only, pumping events so the window stays alive,
+    // then the caller spawns the game and the rest rings out over its first
+    // moments: the game is a process of its own and this stream's callback
+    // runs on the audio device's thread while the launcher waits for it.
+    // Waiting the whole sound out was the bug hands-on testing found. A
+    // stuck device cannot hold the launch either: the head start is the
+    // most this ever waits, whatever the callback does.
+    const auto until = std::chrono::steady_clock::now() +
+                       std::chrono::milliseconds(launcher_ux::launch_head_start_ms(ms));
     while (std::chrono::steady_clock::now() < until) {
         bool taken;
         { std::lock_guard<std::mutex> g(lock_); taken = shot_at_ + 1 >= shot_.size(); }
@@ -170,6 +175,7 @@ void Music::launch_jingle(fs::path rom, std::string game, int choice) {
         SDL_PumpEvents();
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
+    return true;
 }
 void SDLCALL Music::callback(void* self, SDL_AudioStream* stream, int additional, int) {
     auto* m = (Music*)self; if (additional <= 0) return;

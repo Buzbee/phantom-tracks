@@ -296,13 +296,24 @@ inline int launch_sequence(const std::string& game, int choice) {
     if (c == kLaunchPuzzle || c == kLaunchOff) return -1;
     return kSequences[game == "st" ? 1 : 0][c - 1];
 }
-// How long a launch waits: the jingle's real length, capped so a bad render
-// can never hold the launch hostage. The longest offered sound (the Spirit
-// Tracks gem) rings for under four seconds, so the cap is headroom, not a
-// cut. Zero for anything unusable, which launches at once.
+// The jingle's real length, capped so a bad render can never ring for ever.
+// The longest offered sound (the Spirit Tracks gem) rings for under four
+// seconds, so the cap is headroom, not a cut. Zero for anything unusable,
+// which launches at once. This bounds the sound, not the launch: the launch
+// only waits launch_head_start_ms of it.
 inline long long launch_jingle_ms(long long samples, long long rate, long long channels) {
     if (samples < 2 || rate <= 0 || channels <= 0) return 0;
     return std::min(4500LL, (samples / channels) * 1000LL / rate);
+}
+// How long a launch actually waits: a short head start so the first notes
+// are heard with the launcher still in front, then the game starts and the
+// rest of the jingle rings out over its first moments (the game is a
+// process of its own on both platforms, so the launcher's audio outlives
+// the handoff). Waiting the whole sound out was the bug hands-on testing
+// found: Play sat there for seconds. A sound shorter than the head start
+// is never padded, and nothing unusable waits at all.
+inline long long launch_head_start_ms(long long jingle_ms) {
+    return std::max(0LL, std::min(200LL, jingle_ms));
 }
 
 // ---- Home layout: Original / Side by side -----------------------------------

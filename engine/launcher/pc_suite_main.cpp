@@ -2156,17 +2156,22 @@ int main(int argc, char* argv[]) {
             if (!ntr::game_is_current(mod, exe_id)) {
                 if (!build_game_with_progress(win, view, active_desc, active_dir, rom, mod, exe_id)) continue;
             }
-            // The chosen jingle, whole, before anything spawns: music.stop()
+            // The chosen jingle, started before anything spawns: music.stop()
             // below used to land a moment after an asynchronous render
-            // started, so on PC the puzzle never sounded at all. Play and
+            // started, so on PC the puzzle never sounded at all. It gets a
+            // short head start here and rings out over the game's first
+            // moments rather than making Play wait it out, so a playing
+            // jingle is not stopped until the game returns. Play and
             // Continue only, never a test state; Off or any failure
             // delays nothing.
+            bool jingle_playing = false;
             if ((act == ntr::launcher::Action::Play || act == ntr::launcher::Action::Continue) &&
                 ntr::launcher_ux::launch_jingle_wanted(
                     std::atoi(cfg_get(shared_cfg, "launcher_sounds", "0").c_str()),
                     std::atoi(cfg_get(shared_cfg, "launch_sound", "0").c_str()), !rom.empty()))
-                music.launch_jingle(rom, active_desc.id,
-                                    std::atoi(cfg_get(shared_cfg, "launch_sound", "0").c_str()));
+                jingle_playing = music.launch_jingle(
+                    rom, active_desc.id,
+                    std::atoi(cfg_get(shared_cfg, "launch_sound", "0").c_str()));
             std::string load_state_path;
             if (act == ntr::launcher::Action::LaunchTestState && view.selected_test_state >= 0 &&
                 size_t(view.selected_test_state) < view.test_states.size()) {
@@ -2186,10 +2191,15 @@ int main(int argc, char* argv[]) {
                 sh["last_played"] = active_desc.id;
                 ntr::suite_cfg::save_ini(shared_ini_path, sh);
             }
-            music.stop();  // silence before the game spawns; ensure() restarts it on return
+            // Silence before the game spawns, unless the jingle is ringing
+            // out over it; either way the stream stops on return and
+            // ensure() restarts the music. A game that exits at once cuts
+            // the jingle there, which is right: the launcher is back.
+            if (!jingle_playing) music.stop();
             win.hide();
             const uint64_t launched = SDL_GetTicks();
             const int rc = spawn_and_wait(exe, args);
+            music.stop();
             win.show();
             if (rc != 0 || SDL_GetTicks() - launched < 1500)
                 toast_msg = std::string(active_desc.title) + " exited at once. See its data folder logs.";

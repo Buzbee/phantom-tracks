@@ -79,6 +79,8 @@ final class LauncherMusic {
     private AudioTrack track;
     private Thread writer;
     private volatile boolean writerRunning;
+    private volatile boolean launchHandoff;  // a jingle is ringing out over a game start
+    private long handoffGeneration = -1;     // which handoff that is, under the lock
     private volatile boolean focusHeld = true;
     private AudioFocusRequest focusRequest;
 
@@ -88,6 +90,10 @@ final class LauncherMusic {
     }
 
     Status status() { return status; }
+
+    /** True while a launch jingle is ringing out over the game it launched: the launcher
+     *  pausing for that game must not silence it. The jingle thread stops it itself. */
+    boolean launchHandoff() { return launchHandoff; }
 
     private void setStatus(Status s) {
         if (status == s) return;
@@ -212,14 +218,21 @@ final class LauncherMusic {
      *  It plays through the same AudioTrack writer and mixer as the launcher music, not a
      *  track of its own: the samples are made first (usually preloaded), the writer is
      *  started if the music was off and none exists, the music is cleared under the lock and
-     *  the jingle is installed as the one shot, and done runs once the writer has consumed
-     *  it plus a short drain for the track buffer. Never a hostage: no library, no ROM, zero
-     *  volume, a failed render, no writer, a stopped writer or the capped length plus 700 ms
-     *  deadline all launch, each with its stage in the log. */
+     *  the jingle is installed as the one shot. The launch does not wait it out: done runs
+     *  after a short head start (LauncherUx.launchHeadStartMs), the game starts in its own
+     *  process, and the rest rings out over its first moments from this process, which the
+     *  handoff does not end. This thread then only tidies up, once the writer has consumed
+     *  the shot plus a short drain for the track buffer, and only if nothing newer (the
+     *  launcher back in front, its music restarted) has taken the writer over. Never a
+     *  hostage: no library, no ROM, zero volume, a failed render, no writer, a stopped
+     *  writer or the capped length plus 700 ms deadline all launch, each with its stage in
+     *  the log, and done runs exactly once whatever happens. */
     void playLaunchJingle(String game, int choice, File rom, int volume10, Runnable done) {
         final int wanted = LauncherUx.clampLaunchSound(choice);
         final Thread t = new Thread(() -> {
             long ms = 0;
+            long generation = -1;
+            boolean launched = false;
             try {
                 setVolume(volume10);
                 if (!available()) { logJingle(wanted, ms, "no-library"); return; }
@@ -230,7 +243,6 @@ final class LauncherMusic {
                 if (ms <= 0) { logJingle(wanted, ms, "render"); return; }
                 startWriter();  // the music may be off, so no writer may exist yet
                 if (!writerAlive()) { logJingle(wanted, ms, "no-writer"); return; }
-                final long generation;
                 synchronized (lock) {
                     generation = gate.invalidate();  // no late music render can land under it
                     key = "";
@@ -240,15 +252,24 @@ final class LauncherMusic {
                     shot = samples;
                     shotAt = 0;
                     shotGain = .55;
+                    launchHandoff = true;  // pausing for the game must not silence this
+                    handoffGeneration = generation;
                 }
                 nativeBegin(generation);
                 status = Status.None;  // no callback: a posted refresh must not restart it
                 logJingle(wanted, ms, "playing");
                 final long deadline = System.nanoTime() + (ms + 700) * 1_000_000L;
+                // The head start, and no more: the game starts now and the jingle rings
+                // out over it. From here this thread is cleanup only, so a stopped writer
+                // or the deadline can no longer delay anything.
+                Thread.sleep(LauncherUx.launchHeadStartMs(ms));
+                launched = true;
+                done.run();
                 while (true) {
                     final boolean consumed;
                     synchronized (lock) { consumed = shot != samples; }
                     if (consumed) break;
+                    if (!gate.accept(generation)) return;  // the launcher is back: not ours
                     if (!writerAlive()) { logJingle(wanted, ms, "writer-stopped"); return; }
                     if (System.nanoTime() >= deadline) { logJingle(wanted, ms, "deadline"); return; }
                     Thread.sleep(10);
@@ -260,8 +281,19 @@ final class LauncherMusic {
             } catch (Exception | LinkageError e) {
                 logJingle(wanted, ms, "error");
             } finally {
-                try { stop(); } catch (Exception | LinkageError ignored) {}
-                done.run();
+                // Stop only our own handoff: if the launcher already came back and its
+                // music restarted, that newer session owns the writer. A failure before
+                // the shot was installed (generation still -1) stops as it always did.
+                if (generation < 0 || gate.accept(generation)) {
+                    try { stop(); } catch (Exception | LinkageError ignored) {}
+                }
+                // Our handoff is over either way, even when a newer session kept the
+                // writer: leaving the flag up would mute every later pause. A newer
+                // handoff has its own generation and keeps its flag.
+                synchronized (lock) {
+                    if (handoffGeneration == generation) launchHandoff = false;
+                }
+                if (!launched) done.run();
             }
         }, "launcher-jingle");
         t.setDaemon(true);
@@ -277,6 +309,7 @@ final class LauncherMusic {
             key = "";
             shot = null;
             shotAt = 0;
+            launchHandoff = false;
             gain = 0;
             target = 0;
             closeSourceLocked();
@@ -376,9 +409,14 @@ final class LauncherMusic {
             if (tr == null) return;
             final boolean audible;
             synchronized (lock) {
-                audible = focusHeld && ((source != null && (gain > 0 || target > 0))
-                        || (shot != null && shotAt + 1 < shot.length));
-                if (audible) mixLocked(out, bytes);
+                // The music obeys audio focus; a launch jingle does not. The game it
+                // launched takes focus from its own process a moment in, and pausing
+                // the shot there would cut the sound the player asked for. It is this
+                // app's own short jingle over this app's own game, capped under five
+                // seconds, and the music source stays focus-gated inside the mix.
+                audible = (focusHeld && source != null && (gain > 0 || target > 0))
+                        || (shot != null && shotAt + 1 < shot.length);
+                if (audible) mixLocked(out, bytes, focusHeld);
             }
             if (!audible) {
                 try { Thread.sleep(25); } catch (InterruptedException e) { return; }
@@ -392,11 +430,11 @@ final class LauncherMusic {
     /** One chunk: the track read in place (wrapping at its real loop start), faded, with any
      *  one-shot mixed over it, all at the quadratic volume. Caller holds the lock; the file
      *  reads are one contiguous span per loop segment, so the lock is held briefly. */
-    private void mixLocked(short[] out, byte[] bytes) {
+    private void mixLocked(short[] out, byte[] bytes, boolean musicAudible) {
         java.util.Arrays.fill(out, (short) 0);
         final double gainFrom = gain;
         gain = LauncherUx.fadeStep(gain, target, CHUNK_FRAMES, RATE);
-        if (source != null && frames > 0 && (gainFrom > 0 || gain > 0)) {
+        if (musicAudible && source != null && frames > 0 && (gainFrom > 0 || gain > 0)) {
             int doneFrames = 0;
             while (doneFrames < CHUNK_FRAMES) {
                 at = LauncherUx.loopFrame(at, frames, loopStart);
