@@ -1115,7 +1115,7 @@ final class GameMenu {
                 });
         // (Single's scenes on both DS screens, a boss fight: two halves or one picture from one camera; the PC's row)
         choiceRow(list, "display.two_screen", null, new String[] {"Two halves", "One camera"},
-                prefs.getBoolean("one_camera", true) ? 1 : 0, null, i -> {
+                prefs.getBoolean("one_camera", false) ? 1 : 0, null, i -> {
                     prefs.edit().putBoolean("one_camera", i == 1).apply();
                     NativeInput.nativeSetOneCamera(i == 1);
                 });
