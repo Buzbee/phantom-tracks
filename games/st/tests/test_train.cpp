@@ -336,6 +336,27 @@ static void test_overhaul() {
     q.step(gear(+1),ok,s4,look); CHECK(q.hud().valid && q.hud().gear==0 && q.hud().target_gear==1);
 }
 
+// A left-handed save: lever, cord and Menu drawn on the left, Route on the right (the captured S25 layout:
+// lever box at the left edge in its band, timer above it on the right). Every assist mirrors; the switch stays.
+static void test_left_handed() {
+    auto obj=[](float x0,float y0,float x1,float y1){ntr::ObjRect o;o.x0=x0;o.y0=y0;o.x1=x1;o.y1=y1;return o;};
+    CHECK(controls_side({obj(0,72,32,156),obj(0,104,48,128),obj(176,4,256,36),obj(96,156,160,180)})==-1);
+    CHECK(controls_side({obj(224,72,256,156),obj(208,104,256,128),obj(0,4,80,36)})==1);
+    CHECK(controls_side({})==0);
+    CHECK(controls_side({obj(96,156,160,180)})==0);
+    Train t; t.options().left_handed=true; ntr::TouchSeq seq; ntr::TouchPoint look; const Readback rb;
+    ntr::VehicleIntent th; th.throttle=kFast; t.step(th,rb,seq,look); Played p=play(seq);
+    CHECK(p.first.x==255-kLeverX && p.first.y==kNotchY[kStop] && p.last.y==kNotchDragY[kFast]);
+    ntr::VehicleIntent w; w.whistle_pressed=true; t.step(w,rb,seq,look); p=play(seq);
+    CHECK(p.first.x==255-kCordX && p.first.y==kCordTopY && p.last.y==kCordPulledY);
+    ntr::VehicleIntent r; r.map_pressed=true; t.step(r,rb,seq,look); p=play(seq);
+    CHECK(p.first.x==255-kRouteX && p.first.y==kRouteY);
+    ntr::VehicleIntent m; m.menu_pressed=true; t.step(m,rb,seq,look); p=play(seq);
+    CHECK(p.first.x==255-kMenuX && p.first.y==kMenuY);
+    t.step(sw(+1),rb,seq,look); p=play(seq);
+    CHECK(p.first.x==kSwitchLeftX && p.last.x==kSwitchRightX);
+}
+
 int main() {
     test_gear_steps();
     test_gear_quick_presses();
@@ -347,6 +368,7 @@ int main() {
     test_look();
     test_read();
     test_overhaul();
+    test_left_handed();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

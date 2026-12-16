@@ -14,6 +14,7 @@
 #include <functional>
 #include <string>
 
+#include "obj_rect.hpp"
 #include "touch_seq.hpp"
 #include "vehicle_input.hpp"
 
@@ -64,9 +65,14 @@ struct Readback {
 Readback read(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek);
 
 struct Options {
+    bool left_handed = false;  // the save's own setting: lever, cord and Menu on the left, Route on the right
     bool reverse_detent = true;   // a step down stops at Stop first (kDetentFrames), so braking cannot slip into Reverse
     bool queued_switches = true;  // a switch asked for before the fork is slid when its handle comes up
 };
+
+// Which side the game's own train controls are on, from the touch screen's sprites: -1 left, +1 right, 0 not clear.
+// The lever box is the tall sprite cluster in its band at one edge; the switch is central and the timer is above it.
+int controls_side(const std::vector<ntr::ObjRect>& objs);
 
 // The train's controls, one frame at a time (pure: tests/test_train.cpp).
 class Train {

@@ -4398,6 +4398,33 @@ int main(int argc, char** argv) {
 #else
     bool touch_seen = false;
 #endif
+    // A finger tap on the Single minimap (or its Map / Back pill, single_screen.hpp's HintTap): offered every finger
+    // first, phone and touch PC alike, because a vehicle's touch zones would otherwise take it and the polled press
+    // below would never see it. A tap swaps to the map peek (and Back swaps back), exactly as that polled press does.
+    ntr::HintTap hint_tap;
+    auto single_map_finger = [&](uint32_t type, uint64_t id, float x, float y, float h) {
+        if (type == SDL_EVENT_FINGER_DOWN) {
+            if (testing || menu_open || !shared.single_now.load() || ntr::second::active()) return false;
+            ntr::HintHits hits;
+            {
+                std::lock_guard<std::mutex> lock(shared.hint_mutex);
+                hits = shared.hint_hits;
+            }
+            return hint_tap.down(id, x, y, hits);
+        }
+        if (!hint_tap.holds(id)) return false;
+        if (type == SDL_EVENT_FINGER_MOTION) {
+            hint_tap.move(id, x, y, h);
+        } else if (type == SDL_EVENT_FINGER_UP) {
+            if (hint_tap.up(id, x, y, h)) {
+                const bool peek = ntr::SingleScene(shared.single_scene.load()) == ntr::SingleScene::Peek;
+                shared.single_peek = !peek && !shared.single_peek.load();
+            }
+        } else {
+            hint_tap.cancel();
+        }
+        return true;
+    };
     uint64_t start_closed_menu_at = 0;  // when a gamepad's Start (alone) last closed this menu
     Layout l3_before = Layout::Bottom;  // the screen shown before L3 last swapped it...
     bool l3_swapped = false;            // ...while that swap can still turn out to be half of L3 + R3 (a shout)
@@ -4416,10 +4443,11 @@ int main(int argc, char** argv) {
 #endif
     float finger_x = 0, finger_y = 0;  // window pixels
 #ifndef __ANDROID__
-    // A finger on the minimap (not while the touch zones have them all). True: it is the minimap's, not the stylus.
+    // A finger on the minimap (before the touch zones, so a vehicle's minimap still taps, drags and pinches). True:
+    // it is the minimap's, not the stylus.
     auto map_finger = [&](uint32_t type, uint64_t id, float x, float y, float w, float h) {
         if (type == SDL_EVENT_FINGER_DOWN)
-            return !testing && !menu.open && !zones_on && !map_capture &&
+            return !testing && !menu.open && !map_capture &&
                    map_fingers.down(id, x, y, map_hit, settings.map_place, w, h, map_aspect);
         if (!map_fingers.holds(id)) return false;
         if (type == SDL_EVENT_FINGER_MOTION) {
@@ -4464,6 +4492,7 @@ int main(int argc, char** argv) {
                 case SDL_EVENT_FINGER_CANCELED: {
                     const float fx = e.tfinger.x * float(win_pw), fy = e.tfinger.y * float(win_ph);
                     touch_seen = true;
+                    if (single_map_finger(e.type, uint64_t(e.tfinger.fingerID), fx, fy, float(win_ph))) break;
 #ifndef __ANDROID__
                     if (map_finger(e.type, uint64_t(e.tfinger.fingerID), fx, fy, float(win_pw), float(win_ph))) break;
 #endif
@@ -5192,7 +5221,7 @@ int main(int argc, char** argv) {
             map_aspect = (256.0f + 2.0f * float(extra > 0 && (layer == 2 || layer == hidden) ? extra : 0)) / 192.0f;
             const float W = float(win_pw), H = float(win_ph);
             if (!map_on && map_capture) map_mouse.cancel(settings.map_place), map_capture = false;
-            if (!map_on || menu.open || zones_on) map_fingers.cancel(settings.map_place);
+            if (!map_on || menu.open) map_fingers.cancel(settings.map_place);  // (the zones keep off its finger)
             if (!map_on) map_edit_end(true);
             float px = 0, py = 0;
             const bool left = (SDL_GetMouseState(&px, &py) & SDL_BUTTON_LMASK) != 0;
