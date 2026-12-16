@@ -1217,7 +1217,7 @@ public:
             // they choose the floor, and the selector waits while they are held, as with Button actions on)
             const bool lr_ready = link_free && !boat_on && (held & (ntr::KeyL | ntr::KeyR));
             const bool can = look && link_free && !cutscene && !message && !item && !lr_ready && !aiming && !seq_busy &&
-                             !shop_.active && !ph::padhooks::holding_block();
+                             !shop_.active && !ph::padhooks::holding_block() && !ph::padhooks::holding_lever();
             ntr::MenuMatch match;
             uint32_t seq = 0;
             const bool debug = ph::padhooks::debug();
@@ -1271,8 +1271,9 @@ public:
         // frames before he is free again). It comes up by itself only once Link has been held a moment with no
         // scene (a game screen: the menu, the map, the Collection), or at once with an item out, or the right stick.
         const bool scene = cutscene || (dialogue && s_.choice_select.load());
-        // (a block held with the buttons: Link cannot walk, but the D-pad and the stick push and pull it - no pointer)
-        const bool at_block = ph::padhooks::holding_block();
+        // (a block or a pull lever held with the buttons: Link cannot walk, but the D-pad and the stick work it - no
+        // pointer, which coming up would take the direction from the hook that pulls it)
+        const bool at_block = ph::padhooks::holding_block() || ph::padhooks::holding_lever();
         scene_quiet_ = scene || link_free || at_block ? 0 : std::min(scene_quiet_ + 1, kSceneSettle);
         // After a scene it waits for the player: hidden until the D-pad or the stick is pushed (a scene the checks
         // above do not know - the train pulling out of a station - is played on with no pointer in the way).
