@@ -193,7 +193,7 @@ ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "u16* vtxbuf = SpriteVtxData;\n    int 
 # The HUD clusters moved out to the wide picture's edges this frame (engine A), so the frontend can map a touch on one
 # back to the DS pixel the game sees: FfccHudMoved = x0, y0, x1, y1 (DS pixels, before the move), x offset.
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "extern int FfccWideExtra, FfccHudEdges, FfccHudScale; // ffcc patch\n"
-  "extern int FfccWideExtra, FfccHudEdges, FfccHudScale; // ffcc patch\nextern int ffcc_seam_k, FfccIris[2]; // ph patch\nextern \"C\" int ffcc_wide_scene, ffcc_wide_block; // ph patch\nstatic bool ph_veil = false; // ph patch: engine A covered by one 64x64 sprite twelve times (pause veil)\nint FfccHudMoved[32][5]; int FfccHudMovedCount = 0; // ph patch\nint FfccHudSides = 0; // ph patch\nint FfccHudProfile = 0; // the game's HUD (gx_hook.hpp: 1 menu bar at the right, 2 hanging clusters, 4 hearts at the top left)\nint FfccHudEdgeMid = 0; // a vehicle's controls at a side edge, mid-height (gx_hook.hpp: the ship's lever)\nint FfccHudSeen = 1000; // frames since the game's HUD was last on engine A's screen\n")
+  "extern int FfccWideExtra, FfccHudEdges, FfccHudScale; // ffcc patch\nextern int FfccIris[2]; // ph patch\nextern \"C\" int ffcc_seam_k, ffcc_wide_scene, ffcc_wide_block; // ph patch\nstatic bool ph_veil = false; // ph patch: engine A covered by one 64x64 sprite twelve times (pause veil)\nint FfccHudMoved[32][5]; int FfccHudMovedCount = 0; // ph patch\nint FfccHudSides = 0; // ph patch\nint FfccHudProfile = 0; // the game's HUD (gx_hook.hpp: 1 menu bar at the right, 2 hanging clusters, 4 hearts at the top left)\nint FfccHudEdgeMid = 0; // a vehicle's controls at a side edge, mid-height (gx_hook.hpp: the ship's lever)\nint FfccHudSeen = 1000; // frames since the game's HUD was last on engine A's screen\n")
 # FfccHudSides: in the HUD's bands (the top 56 rows, the bottom 42) a cluster goes to the side of the screen it is on
 # even when it does not touch the edge (the rupee count beside its icon), and the menu bar that slides out at the bottom
 # (as wide as the screen) stays with the Menu button. FfccHudProfile says where the game has things (the runtime's
@@ -711,16 +711,7 @@ ffcc_patch(shader_2DCompositorFS 2DCompositorFS.glsl "    if (uScanline[line].Mo
 # between the layers drawn.
 ffcc_patch(shader_2DCompositorFS 2DCompositorFS.glsl "uniform int uScaleFactor;\n"
   "uniform int uScaleFactor;\nuniform int uJob; // ffcc patch: layer jobs\n")
-ffcc_patch(shader_2DCompositorFS 2DCompositorFS.glsl "    if (uVeil && outside && layercol[4].a == 0.0) // ph patch: repeat pause veil sprite across widescreen sides
-    {
-        ivec2 edge = ivec2(((fTexcoord.x < 0.0 ? 0 : 255) + uExtra) * uScaleFactor, coord.y);
-        layercol[4] = texelFetch(OBJLayerTex, ivec3(edge, 0), 0);
-        layercol[5] = texelFetch(OBJLayerTex, ivec3(edge, 1), 0);
-        objflags = ivec4(layercol[5] * 255.0);
-    }
-    if (uWideScene && outside && uIris.x < uIris.y && (fTexcoord.x < float(min(uIris.x, 0)) || fTexcoord.x >= float(max(uIris.y, 256)))) return vec4(0, 0, 0, 1);
-
-    int winmask = uScanline[line].WinMask;\n" [=[
+ffcc_patch(shader_2DCompositorFS 2DCompositorFS.glsl "    int winmask = uScanline[line].WinMask;\n" [=[
     if (uJob != 0) // ffcc patch: a layer job draws only its layers
     {
         for (int i = 0; i < 4; i++)
