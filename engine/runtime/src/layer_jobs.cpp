@@ -6,6 +6,14 @@
 #include "OpenGLSupport.h"
 #include "gx_hook.hpp"
 
+#include <chrono>  // TEMP timing
+#include <cstdio>
+namespace melonDS { extern int FfccLayerJobSections; }
+namespace {
+double t_poll, t_map, t_blit, t_read, t_fence; int t_frames, t_reads;
+struct T { double& d; std::chrono::steady_clock::time_point b = std::chrono::steady_clock::now(); ~T() { d += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - b).count(); } };
+}
+
 namespace ntr {
 
 void LayerJobs::set(const LayerJob* jobs, int count, bool gl) {
@@ -45,7 +53,10 @@ void LayerJobs::finish_frame(Frame& frame, bool gl, int scale) {
             r.job = j;
         }
         bool read_now = false;
-        if (r.pending && (!j.lazy || ready(r))) {
+        bool is_ready = false;
+        if (r.pending) { T t{t_poll}; is_ready = !j.lazy || ready(r); }
+        if (is_ready) {
+            T t{t_map};
             finish_read(r);
             touched = read_now = true;
         }
@@ -66,6 +77,10 @@ void LayerJobs::finish_frame(Frame& frame, bool gl, int scale) {
         melonDS::FfccLayerJobDone[k] = 0;
     }
     frame.layer_count = n;
+    if (n && ++t_frames == 60) {  // TEMP timing
+        std::fprintf(stderr, "jobs: per frame poll %.2f map %.2f blit %.2f read %.2f fence %.2f ms, %d reads, %d sections\n", t_poll / 60, t_map / 60, t_blit / 60, t_read / 60, t_fence / 60, t_reads, melonDS::FfccLayerJobSections / 60);
+        t_poll = t_map = t_blit = t_read = t_fence = 0, t_frames = t_reads = melonDS::FfccLayerJobSections = 0;
+    }
     // The lazy jobs: none drawn while one of their reads is on its way (they stay of the same frame).
     bool waiting = false;
     for (int k = 0; k < n; k++) waiting |= jobs_[size_t(k)].lazy && read_[k].pending;
@@ -102,6 +117,8 @@ void LayerJobs::start_read(Read& r, unsigned tex, int tw, int th, int scale) {
         r.pending = r.have = false;
     }
     // Down to 1x (each DS pixel's own colour: nearest), then into the pixel buffer, read on the next frame.
+    t_reads++;
+    auto* tb = new T{t_blit};
     glDisable(GL_SCISSOR_TEST);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, r.fbo_src);
     glFramebufferTextureLayer(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, tex, 0, 0);
@@ -112,7 +129,9 @@ void LayerJobs::start_read(Read& r, unsigned tex, int tw, int th, int scale) {
     glReadBuffer(GL_COLOR_ATTACHMENT0);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, r.pbo);
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
-    glReadPixels(0, 0, w, 192, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    delete tb;
+    { T t{t_read}; glReadPixels(0, 0, w, 192, GL_RGBA, GL_UNSIGNED_BYTE, nullptr); }
+    T tf{t_fence};
     drop_fence(r);
     if (r.job.lazy) r.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     r.pending = true;

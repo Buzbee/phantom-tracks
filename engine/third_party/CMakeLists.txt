@@ -237,6 +237,9 @@ int FfccLayerJobEngine[16] = {}, FfccLayerJobMask[16] = {}, FfccLayerJobDone[16]
 unsigned FfccLayerJobTex[16] = {};
 int FfccLayerJobW[16] = {}, FfccLayerJobH[16] = {};
 static GLuint ffcc_job_fb[16] = {};
+static GLuint ffcc_job_program = 0; // the compositor `ffcc_job_uniform` (its uJob) was asked of
+static GLint ffcc_job_uniform = -1;
+int FfccLayerJobSections = 0; // TEMP timing
 // The job's texture and framebuffer, (re)made at this size; returns the framebuffer.
 static GLuint ffcc_job_target(int k, int w, int h)
 {
@@ -278,6 +281,7 @@ void FfccLayerJobsReset(bool names_valid)
         FfccLayerJobW[k] = FfccLayerJobH[k] = FfccLayerJobDone[k] = 0;
     }
     FfccLayerJobCount = 0;
+    ffcc_job_program = 0;
 }
 ]=])
 # (a blank screen: the jobs are blank too, see-through without the backdrop)
@@ -304,9 +308,17 @@ ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "        glClear(GL_COLOR_BUFFER_BIT);\
         return;
 ]=])
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "    glDisable(GL_SCISSOR_TEST);\n}\n\nvoid GLRenderer2D::DrawSprites(u32 line)\n" [=[
-    if (FfccLayerJobCount > 0) // ffcc patch: layer jobs, this section again with only their layers
+    bool ffcc_jobs = false; // ffcc patch: layer jobs, this section again with only their layers
+    for (int k = 0; k < FfccLayerJobCount && k < 16; k++) ffcc_jobs |= FfccLayerJobEngine[k] == (int)GPU2D.Num;
+    FfccLayerJobSections++; // TEMP timing
+    if (ffcc_jobs)
     {
-        const GLint job = glGetUniformLocation(CompositorShader, "uJob");
+        if (ffcc_job_program != CompositorShader) // (asked once: the driver waits on each question, a screen has many sections)
+        {
+            ffcc_job_uniform = glGetUniformLocation(CompositorShader, "uJob");
+            ffcc_job_program = CompositorShader;
+        }
+        const GLint job = ffcc_job_uniform;
         for (int k = 0; k < FfccLayerJobCount && k < 16; k++)
         {
             if (FfccLayerJobEngine[k] != (int)GPU2D.Num) continue;
