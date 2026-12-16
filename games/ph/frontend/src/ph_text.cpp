@@ -54,6 +54,7 @@ struct PendingEntry {
 };
 
 std::atomic<bool> g_enabled{false};
+std::atomic<bool> g_paused{false};       // (set_hd_text_paused)
 std::atomic<bool> g_ptbr_remap{false};
 std::atomic<bool> g_dual_3d{false};      // two-screen 3D: engine B's text is not shown (set_dual_screen_3d)
 
@@ -221,8 +222,10 @@ void set_hd_text_enabled(bool enabled) {
 }
 
 bool hd_text_enabled() {
-    return g_enabled.load(std::memory_order_relaxed);
+    return g_enabled.load(std::memory_order_relaxed) && !g_paused.load(std::memory_order_relaxed);
 }
+
+void set_hd_text_paused(bool paused) { g_paused.store(paused, std::memory_order_relaxed); }
 
 void set_dual_screen_3d(bool on) { g_dual_3d.store(on, std::memory_order_relaxed); }
 
@@ -336,7 +339,7 @@ extern "C" void ph_text_clear_area(NtrCpu* c) {
 // remain bit-identical to the original game).
 extern "C" int ph_text_draw_char(NtrCpu* c) {
     // (HD text off: the glyph is still recorded, for text_lines, and the DS draws it as ever)
-    const bool hd = ph::g_enabled.load(std::memory_order_relaxed);
+    const bool hd = ph::hd_text_enabled();
 
     const uint32_t pCC = c->r[0];
     const uint32_t pFont = c->r[1];
@@ -456,7 +459,7 @@ extern "C" void ph_text_obj_draw(NtrCpu* c) {
             if (!found) lines.push_back({x0, y0, x1, y1});
         }
     }
-    const bool hd = ph::g_enabled.load(std::memory_order_relaxed);  // (off: the DS drew the letters, not the icons)
+    const bool hd = ph::hd_text_enabled();  // (off: the DS drew the letters, not the icons)
 
     auto& dst = ph::g_pending[engine];
     dst.reserve(dst.size() + it->second.glyphs.size());

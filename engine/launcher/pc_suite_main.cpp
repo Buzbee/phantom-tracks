@@ -52,6 +52,7 @@
 #include "pc_updater.hpp"
 #include "save_pack.hpp"
 #include "renderer_choice.hpp"
+#include "suite_paths.hpp"
 #include "suite_settings.hpp"
 #ifdef NTR_PC_CLANG
 #include "pc_optimizer.hpp"
@@ -167,6 +168,20 @@ fs::path current_exe_dir() {
     if (!ec && !p.empty()) return p.parent_path();
 #endif
     return fs::current_path();
+}
+
+// The program to start again after Make portable: the .AppImage file itself on Linux (not the mount it runs from).
+fs::path current_exe_path() {
+#ifdef _WIN32
+    const std::string p = ntr::win_exe_path();
+    if (!p.empty()) return fs::u8path(p);
+#elif defined(__linux__)
+    if (const char* appimage = std::getenv("APPIMAGE"); appimage && *appimage) return fs::u8path(appimage);
+    std::error_code ec;
+    const fs::path p = fs::read_symlink("/proc/self/exe", ec);
+    if (!ec) return p;
+#endif
+    return {};
 }
 
 std::string current_exe_sha1() {
@@ -529,6 +544,53 @@ const ntr::GameDescriptor* keep_rom_copy(const fs::path& picked, const fs::path&
         return nullptr;
     }
     return matched_game;
+}
+
+// Copies the launcher's data into a portable folder (suite_paths.hpp), on a thread, with the build screen's progress bar:
+// a ROM and two built games can take a while on a USB stick.
+std::string copy_data_with_progress(ntr::launcher::Window& win, const ntr::launcher::View& view, const fs::path& from,
+                                    const fs::path& to,
+                                    ntr::suite_paths::ExistingFiles existing = ntr::suite_paths::ExistingFiles::Keep) {
+    std::atomic<int> pct{0};
+    std::atomic<bool> done{false};
+    std::string err;
+    std::thread worker([&] {
+        err = ntr::suite_paths::copy_data(from, to, &pct, existing);
+        done = true;
+    });
+    const uint64_t t0 = SDL_GetTicks();
+    while (!done) {
+        SDL_Event e;
+        while (SDL_PollEvent(&e))
+            if (e.type == SDL_EVENT_WINDOW_RESIZED || e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
+                e.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED)
+                win.on_resize_event();
+        ntr::launcher::BuildProgress bp;
+        bp.title = "Making a portable copy";
+        bp.stage_label = "Copying games, saves and settings...";
+        bp.footer_note = "The copy on this PC stays as it is.";
+        bp.stage_index = 2;
+        bp.percent = std::clamp(pct.load(), 0, 100);
+        bp.elapsed_sec = (SDL_GetTicks() - t0) / 1000;
+        bp.cover_png = suite::kSuiteIconData;
+        bp.cover_png_size = suite::kSuiteIconDataSize;
+        win.render_build_progress(view, bp);
+        SDL_Delay(16);
+    }
+    worker.join();
+    return err;
+}
+
+// Starts this program again (after Make portable, so it opens on the new data folder) without waiting for it.
+bool relaunch_self() {
+    const fs::path exe = current_exe_path();
+    if (exe.empty()) return false;
+    const std::string exe_s = u8(exe);
+    const char* argv[] = {exe_s.c_str(), nullptr};
+    SDL_Process* p = SDL_CreateProcess(argv, false);
+    if (!p) return false;
+    SDL_DestroyProcess(p);  // (does not end it: the new launcher runs on its own)
+    return true;
 }
 
 // Where the game programs packed into this exe are written: <data>/runtime/<this launcher's sha1> (set in main).
@@ -970,7 +1032,7 @@ void append_launcher_rows(std::vector<ntr::launcher::Option>& opts,
                           const std::map<std::string, std::string>& shared,
                           const std::map<std::string, std::string>& cfg, const std::string& game,
                           const std::vector<std::string>& files, const std::string& music_help,
-                          const std::string& update_status = "") {
+                          const std::string& update_status = "", bool two_games = true) {
     using Kind = ntr::launcher::Option::Kind;
     namespace ux = ntr::launcher_ux;
     (void)cfg;
@@ -988,13 +1050,15 @@ void append_launcher_rows(std::vector<ntr::launcher::Option>& opts,
                    const std::string& help, const std::string& key, std::vector<bool> enabled = {}) {
         opts.push_back({label, std::move(choices), chosen, std::move(enabled), kind, 99, help, key});
     };
-    // This game only.
-    row("Music", music, ux::music_row_index(choice, tracks, files), Kind::Stepper, music_help, "ov_music");
-    row("Continue picture", {"Scene", "Picture"}, picture != "0" ? 1 : 0, Kind::Stepper,
-        "For this game: where you left off, or its scene. Anyone who opens this can see it.",
-        "ov_continue_picture");
-    // Both games. Game picture, controls and gameplay are in Game settings
-    // only: no second copy here writing a different scope.
+    // Both games first: this page is the launcher's one home, not a per-game
+    // menu. Game picture, controls and gameplay are in Game settings only:
+    // no second copy here writing a different scope, and no launcher row in
+    // the per-game Settings categories.
+    if (two_games)  // the same row, key and default as Android; one game stays Original
+        row("Home layout", {"Original", "Side by side"},
+            ux::clamp_layout(std::atoi(cfg_get(shared, "launcher_layout", "0").c_str())), Kind::Stepper,
+            "Original is the library. Side by side is the two games split by a slanted seam.",
+            "launcher_layout");
     row("Volume", volumes, std::clamp(std::atoi(cfg_get(shared, "volume", "8").c_str()), 0, 10), Kind::Stepper,
         "Launcher music volume, for both games.", "volume");
     row("Opens on", {"Last played", "Phantom Hourglass", "Spirit Tracks"},
@@ -1010,6 +1074,11 @@ void append_launcher_rows(std::vector<ntr::launcher::Option>& opts,
         "Plays every time the launcher opens. Any button skips it.", "splash_fade");
     row("Replay intro", {"Play it"}, 0, Kind::Action,
         "The opening intro again. The music does not restart.", "replay_intro");
+    // This game only: its music and continue picture.
+    row("Music", music, ux::music_row_index(choice, tracks, files), Kind::Stepper, music_help, "ov_music");
+    row("Continue picture", {"Scene", "Picture"}, picture != "0" ? 1 : 0, Kind::Stepper,
+        "For this game: where you left off, or its scene. Anyone who opens this can see it.",
+        "ov_continue_picture");
     // Updates.
     row("Check automatically", {"Off", "On"}, cfg_get(shared, "update_auto", "1") != "0" ? 1 : 0, Kind::Toggle,
         "Check GitHub releases every 6 hours.", "update_auto");
@@ -1061,8 +1130,9 @@ int run_screenshots(ntr::launcher::Window& win, const fs::path& dir) {
         return v;
     };
     int ok = 0, n = 0;
-    auto shot = [&](ntr::launcher::View v, int page, const char* name, double t = -1, bool fade = false, int cat = -1) {
-        n++; ok += win.capture(v, page, u8(dir / name), t, fade, cat) ? 1 : 0;
+    auto shot = [&](ntr::launcher::View v, int page, const char* name, double t = -1, bool fade = false, int cat = -1,
+                    int mode = -1) {
+        n++; ok += win.capture(v, page, u8(dir / name), t, fade, cat, 1280, mode) ? 1 : 0;
     };
     shot(make(0), 0, "home-ph.png");
     shot(make(1), 0, "home-st.png");
@@ -1079,7 +1149,33 @@ int run_screenshots(ntr::launcher::Window& win, const fs::path& dir) {
     shot(make(0), 1, "settings-files.png", -1, false, 5);
     shot(make(0), 1, "settings-advanced.png", -1, false, 6);
     shot(make(0), 2, "about.png");
+    // The Kenney controller map: both presets on their own pad, a custom map on the pad it is closest to
+    // (a letter on the dpad, L unbound and showing its physical fallback), and the two vehicle pages.
+    { auto v = make(0); v.buttons = ntr::xbox_button_map(); v.vehicle_pages = true;
+      shot(v, 3, "controller-xbox.png", -1, false, -1, 0); }
+    { auto v = make(0); v.buttons = ntr::nintendo_button_map(); v.vehicle_pages = true;
+      shot(v, 3, "controller-nintendo.png", -1, false, -1, 0); }
+    { auto v = make(0); v.vehicle_pages = true;
+      v.buttons.pad[ntr::kDsA] = ntr::kPadUp; v.buttons.pad[ntr::kDsUp] = ntr::kPadSouth;
+      v.buttons.pad[ntr::kDsL] = ntr::kPadNone; shot(v, 3, "controller-custom.png", -1, false, -1, 0); }
+    { auto v = make(0); v.buttons = ntr::nintendo_button_map(); v.vehicle_pages = true;
+      v.buttons.pad[ntr::kDsL] = ntr::kPadNone; shot(v, 3, "controller-custom-nintendo.png", -1, false, -1, 0); }
+    { auto v = make(1); v.vehicle_pages = true; shot(v, 3, "controller-train.png", -1, false, -1, 1); }
+    { auto v = make(0); v.vehicle_pages = true; shot(v, 3, "controller-boat.png", -1, false, -1, 2); }
     shot(make(0, false), 4, "game-no-rom.png");
+    { auto v = make(0); v.launcher_layout = 1; shot(v, 0, "side-by-side-ph.png"); }
+    { auto v = make(1); v.launcher_layout = 1; shot(v, 0, "side-by-side-st.png"); }
+    { auto v = make(0, false); v.launcher_layout = 1; shot(v, 0, "side-by-side-no-rom.png"); }
+    { auto v = make(1, false); v.launcher_layout = 1; shot(v, 0, "side-by-side-one-rom.png"); }
+    { auto v = make(0); v.launcher_layout = 1; v.update_available = true; v.update_banner = "Update available";
+      shot(v, 0, "side-by-side-update.png"); }
+    { auto v = make(0); v.launcher_layout = 1; shot(v, 0, "side-by-side-splash.png", 2.7); }
+    { auto v = make(1); v.launcher_layout = 1; v.games[1].resume_time = "2026-12-13 21:41";
+      shot(v, 0, "side-by-side-st-resume.png"); }
+    { auto v = make(1); v.launcher_layout = 1; v.games[1].installed = false; v.games[1].can_play = false;
+      shot(v, 0, "side-by-side-st-no-rom.png"); }
+    { auto v = make(0); v.launcher_layout = 1; n++;
+      ok += win.capture(v, 0, u8(dir / "side-by-side-wide.png"), -1, false, -1, 1600) ? 1 : 0; }
     shot(make(0), 0, "splash-0.7.png", 0.7);
     shot(make(0), 0, "splash-1.9.png", 1.9);
     shot(make(0), 0, "splash-2.7.png", 2.7);
@@ -1206,8 +1302,24 @@ int main(int argc, char* argv[]) {
         return cli::kOk;
     }
 
+    // --data-dir, else data/ beside the program with portable.txt (a USB stick, another drive), else per user
+    const fs::path program_dir = ntr::suite_paths::program_folder(current_exe_dir(), std::getenv("APPIMAGE"));
     // (made absolute: the game is handed these paths, and a shortcut may start the launcher from anywhere)
-    const fs::path data_root = opt.data_dir.empty() ? suite_default_data_root() : fs::absolute(fs::u8path(opt.data_dir));
+    const fs::path cli_data_dir = opt.data_dir.empty() ? fs::path{} : fs::absolute(fs::u8path(opt.data_dir));
+    const fs::path per_user_root = suite_default_data_root();
+    ntr::suite_paths::DataRoot root = ntr::suite_paths::resolve(cli_data_dir, program_dir, per_user_root);
+    std::string portable_error;
+    if (root.kind == ntr::suite_paths::RootKind::Portable) {
+        std::error_code ec;
+        fs::create_directories(root.path, ec);
+        if (!fs::is_directory(root.path, ec)) {  // (read-only media: say so, and run from the per-user folder)
+            portable_error = "portable.txt is beside the program, but " + u8(root.path) +
+                             " cannot be created, so this run uses " + u8(per_user_root) + ".";
+            root = {per_user_root, ntr::suite_paths::RootKind::PerUser};
+        }
+    }
+    const fs::path data_root = root.path;
+    const bool portable = root.kind == ntr::suite_paths::RootKind::Portable;
     const std::string cli_game = opt.game;
     const bool cli_continue = opt.mode == cli::Mode::Continue;
     const std::string cli_shots = opt.screenshots;
@@ -1222,6 +1334,7 @@ int main(int argc, char* argv[]) {
     }
 
     // The terminal options that need no window (they also work over ssh, or on a machine with no display).
+    if (terminal_mode && !portable_error.empty()) std::fprintf(stderr, "%s\n", portable_error.c_str());
     if (opt.mode == cli::Mode::List) return print_game_list(games, data_root, exe_id);
     if (opt.mode == cli::Mode::Install) {
         fs::path kept;
@@ -1288,6 +1401,34 @@ int main(int argc, char* argv[]) {
         return 1;
     }
     if (!cli_shots.empty()) { const int rc = run_screenshots(win, fs::u8path(cli_shots)); SDL_Quit(); return rc; }
+
+    if (!portable_error.empty())
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Portable copy", portable_error.c_str(), nullptr);
+    // A new portable copy (an empty data folder) on a PC that has the launcher's data: offer to bring it along.
+    // A copy that failed partway left its marker behind, so it is offered again even though games/ exists; the
+    // files that did arrive are kept and only the missing ones are copied.
+    if (portable && ntr::suite_paths::should_offer_copy(data_root, per_user_root)) {
+        const bool again = ntr::suite_paths::copy_incomplete(data_root);
+        const SDL_MessageBoxButtonData buttons[] = {
+            {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, again ? "Copy again" : "Copy"},
+            {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, again ? "Not now" : "Start empty"},
+        };
+        const std::string msg =
+            (again ? "The copy into this portable folder did not finish. Copy the missing games, saves and "
+                     "settings from this PC again? The files that did arrive are kept."
+                   : "This is a portable copy (portable.txt). Copy your games, saves and settings from this PC into it?") +
+            std::string("\n\nFrom: ") + u8(per_user_root) + "\nTo: " + u8(data_root) +
+            "\n\nThe copy on this PC stays as it is.";
+        const SDL_MessageBoxData box{SDL_MESSAGEBOX_INFORMATION, nullptr, "Portable copy", msg.c_str(), 2, buttons,
+                                     nullptr};
+        int choice = 0;
+        if (SDL_ShowMessageBox(&box, &choice) && choice == 1) {
+            ntr::launcher::View v;
+            v.app_name = "Phantom Tracks";
+            const std::string err = copy_data_with_progress(win, v, per_user_root, data_root);
+            if (!err.empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Portable copy", err.c_str(), nullptr);
+        }
+    }
 
     const fs::path shared_ini_path = data_root / "shared.ini";
     if (cli_game.empty()) {  // Opens on: last played, or a named game
@@ -1482,6 +1623,15 @@ int main(int argc, char* argv[]) {
         view.rom_note = active_ge.rom_note;
         view.game_line = active_ge.game_line;
         view.data_dir = u8(active_dir);
+        const bool portable_incomplete = portable && ntr::suite_paths::copy_incomplete(data_root);
+        view.portable_line = portable_incomplete
+                                 ? "The copy from this PC did not finish: copy the missing files again"
+                             : portable ? "On: everything is in " + u8(data_root)
+                             : root.kind == ntr::suite_paths::RootKind::CommandLine
+                                 ? "Off: --data-dir " + u8(data_root)
+                                 : "Off: keep games, saves and settings beside the program (USB stick, other drive)";
+        view.can_make_portable = root.kind == ntr::suite_paths::RootKind::PerUser || portable_incomplete;
+        view.portable_button = portable_incomplete ? "Copy again" : "Make portable";
         view.resume_time = active_ge.resume_time;
         view.can_play = active_ge.can_play, view.old_build = active_ge.old_build;
 
@@ -1574,10 +1724,12 @@ int main(int argc, char* argv[]) {
                 else if (active_rom.empty()) help = "No ROM to take it from. Your own .wav files in the music folder play too.";
                 else if (music.status() == ntr::launcher::Music::Status::Failed) help = "This one could not be made from your ROM.";
             }
-            append_launcher_rows(view.options, shared_cfg, active_merged, active_desc.id, music_files, help, view.launcher_update_status);
+            append_launcher_rows(view.options, shared_cfg, active_merged, active_desc.id, music_files, help, view.launcher_update_status, games.size() == 2);
         }
         {
             view.splash_fade = cfg_get(shared_cfg, "splash_fade", "0") != "0";
+            view.launcher_layout = ntr::launcher_ux::clamp_layout(
+                std::atoi(cfg_get(shared_cfg, "launcher_layout", "0").c_str()));
             // Every time the launcher is opened, not first launch only: the
             // old splash_seen key is retired and never read for gating (the
             // value is passed only so the tested rule says so). Skip, reduced
@@ -1735,7 +1887,7 @@ int main(int argc, char* argv[]) {
                 sh["launch_sound"] = std::to_string(c);
                 sh["launcher_sounds"] = c == ntr::launcher_ux::kLaunchOff ? "0" : "1";
                 ntr::suite_cfg::save_ini(shared_ini_path, sh);
-            } else if (key == "volume" || key == "start" || key == "splash_fade") {
+            } else if (key == "volume" || key == "start" || key == "splash_fade" || key == "launcher_layout") {
                 auto sh = ntr::suite_cfg::load_ini(shared_ini_path);
                 sh[key] = std::to_string(chosen);
                 ntr::suite_cfg::save_ini(shared_ini_path, sh);
@@ -1805,6 +1957,71 @@ int main(int argc, char* argv[]) {
                     ntr::suite_cfg::save_ini(gp, gc);
                 }
             }
+            continue;
+        }
+        if (act == ntr::launcher::Action::MakePortable && view.can_make_portable) {
+            if (portable) {  // (a copy that did not finish: the missing files only, what arrived is kept)
+                std::error_code ec;
+                std::string err = fs::is_directory(per_user_root / "games", ec)
+                                      ? copy_data_with_progress(win, view, per_user_root, data_root)
+                                      : "There is no Phantom Tracks data on this PC to copy from (" +
+                                            u8(per_user_root) + ").";
+                if (!err.empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Portable copy", err.c_str(), nullptr);
+                else toast_msg = "Portable copy finished";
+                continue;
+            }
+            const fs::path to = program_dir / ntr::suite_paths::kDataFolder;
+            if (const std::string refusal = ntr::suite_paths::copy_refusal(data_root, to); !refusal.empty()) {
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Make portable", refusal.c_str(), nullptr);
+                continue;
+            }
+            // A data folder with saves in it already (portable.txt was deleted, play went on in the per-user
+            // folder, Make portable is pressed again): never restart on one copy without asking which. Cancel
+            // is the default, the per-user copy stays either way, and replaced files are set aside, not lost.
+            ntr::suite_paths::ExistingFiles existing = ntr::suite_paths::ExistingFiles::Keep;
+            if (ntr::suite_paths::has_saves(to)) {
+                const SDL_MessageBoxButtonData buttons[] = {
+                    {0, 1, "Use this PC's"},
+                    {0, 2, "Keep portable"},
+                    {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
+                };
+                const std::string msg =
+                    "The portable folder already has saves in it. Which copy should Phantom Tracks use?\n\n"
+                    "Use this PC's: the games, saves and settings in " +
+                    u8(data_root) + " replace the matching files in " + u8(to) +
+                    ". The portable files they replace are moved into portable-backup inside it, and files only "
+                    "in the portable folder stay.\n\n"
+                    "Keep portable: the saves already in " +
+                    u8(to) + " stay, and only missing files are copied over.\n\n"
+                             "The copy on this PC stays as it is either way.";
+                const SDL_MessageBoxData box{SDL_MESSAGEBOX_INFORMATION, nullptr, "Make portable", msg.c_str(), 3,
+                                             buttons, nullptr};
+                int choice = 0;
+                if (!SDL_ShowMessageBox(&box, &choice) || choice == 0) continue;
+                if (choice == 1) existing = ntr::suite_paths::ExistingFiles::ReplaceWithBackup;
+            } else {
+                const SDL_MessageBoxButtonData buttons[] = {
+                    {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Make portable"},
+                    {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
+                };
+                const std::string msg = "Keep Phantom Tracks' games, saves and settings beside the program from now on?\n\n"
+                                        "They are copied to " + u8(to) + " and the launcher starts again from there. "
+                                        "The copy in " + u8(data_root) + " stays as it is.";
+                const SDL_MessageBoxData box{SDL_MESSAGEBOX_INFORMATION, nullptr, "Make portable", msg.c_str(), 2, buttons,
+                                             nullptr};
+                int choice = 0;
+                if (!SDL_ShowMessageBox(&box, &choice) || choice != 1) continue;
+            }
+            // (the copy first, the marker last: a copy cut short leaves the launcher on the per-user folder)
+            std::string err = ntr::suite_paths::check_writable(program_dir);
+            if (err.empty()) err = copy_data_with_progress(win, view, data_root, to, existing);
+            if (err.empty()) err = ntr::suite_paths::write_marker(program_dir);
+            if (!err.empty()) {
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Make portable", err.c_str(), nullptr);
+                continue;
+            }
+            if (relaunch_self()) break;
+            toast_msg = "Portable copy ready: start PhantomTracks again to use it";
             continue;
         }
         if (act == ntr::launcher::Action::OpenFolder) {

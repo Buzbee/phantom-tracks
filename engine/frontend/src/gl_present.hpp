@@ -57,6 +57,11 @@ public:
     // Widescreen, the GPU renderer: keeps a copy of this frame's wide screen (layer frame.wide_layer, engine A's
     // picture), for screen(..., held) on later frames. Call before begin().
     void hold_wide(const ntr::Frame& frame);
+    // The GPU renderer: keeps a copy of a screen's DS 256 x 192 (`held` as screen()'s), until the next one; false if it
+    // could not. Call before begin(). kept_screen() draws a part of it (0..1); false with none kept.
+    bool keep_screen(const ntr::Frame& frame, int layer, bool held);
+    bool has_kept_screen() const { return kept_tex_ != 0; }
+    bool kept_screen(const Rect& where, bool smooth, float u0, float v0, float u1, float v1);
     // Optional HD vector text overlay for layer (0 top, 1 bottom), aligned to `where` (and any widescreen HUD moves).
     // `clip`: drawn only there (a screen shown in part, e.g. ST's flute view); else the whole of `where`.
     void draw_hd_text(int layer, const Rect& where, int wide_extra, const HudMove* hud = nullptr, int hud_count = 0,
@@ -146,6 +151,8 @@ private:
     // a second layer), and a framebuffer to copy with
     unsigned held_tex_[2] = {0, 0}, held_fbo_ = 0;
     int held_w_ = 0, held_h_ = 0;
+    unsigned kept_tex_ = 0;  // keep_screen()'s copy
+    int kept_w_ = 0, kept_h_ = 0;
     float hd_atlas_px_ = 0.0f;
     int hd_pen_x_ = 1, hd_pen_y_ = 1, hd_row_h_ = 0;
     std::unordered_map<uint16_t, HdAtlasGlyph> hd_glyphs_;
