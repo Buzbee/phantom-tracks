@@ -216,4 +216,35 @@ inline bool picture_cache_current(const PictureStamp& cached, const PictureStamp
            cached.size == now.size;
 }
 inline int clamp_sounds(int v) { return std::clamp(v, 0, 2); }
+
+// The launch jingle, chosen once for both games: puzzle solved is the
+// default whenever launcher sounds are on, so an old config (or a fresh
+// install that turns sounds on) hears exactly what it heard before this
+// row existed. Off here silences Play/Continue only; the sounds row above
+// it still owns game-select and the fairy. An unknown value is the puzzle,
+// never a surprise silence.
+inline constexpr int kLaunchPuzzle = 0, kLaunchItem = 1, kLaunchSmallItem = 2,
+                     kLaunchHeart = 3, kLaunchGem = 4, kLaunchOff = 5;
+inline int clamp_launch_sound(int v) { return v >= 0 && v <= kLaunchOff ? v : kLaunchPuzzle; }
+inline bool launch_jingle_wanted(int sounds, int choice, bool has_rom) {
+    return clamp_sounds(sounds) != 0 && clamp_launch_sound(choice) != kLaunchOff && has_rom;
+}
+// Where a choice lives in that game's own sound archive: -1 for the puzzle
+// (a sequence-archive effect, both games) and for off, else the sequence
+// number. Numbers only, as with the music tracks: the sound itself is made
+// from the player's own ROM, in memory.
+inline int launch_sequence(const std::string& game, int choice) {
+    static constexpr int kSequences[2][4] = {{40, 41, 45, 46}, {100, 101, 103, 106}};
+    const int c = clamp_launch_sound(choice);
+    if (c == kLaunchPuzzle || c == kLaunchOff) return -1;
+    return kSequences[game == "st" ? 1 : 0][c - 1];
+}
+// How long a launch waits: the jingle's real length, capped so a bad render
+// can never hold the launch hostage. The longest offered sound (the Spirit
+// Tracks gem) rings for under four seconds, so the cap is headroom, not a
+// cut. Zero for anything unusable, which launches at once.
+inline long long launch_jingle_ms(long long samples, long long rate, long long channels) {
+    if (samples < 2 || rate <= 0 || channels <= 0) return 0;
+    return std::min(4500LL, (samples / channels) * 1000LL / rate);
+}
 }  // namespace ntr::launcher_ux

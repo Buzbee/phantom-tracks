@@ -1141,7 +1141,19 @@ final class LauncherLook {
                     ux.edit().putInt(LauncherUx.KEY_LAUNCHER_SOUNDS, (sounds + 1) % 3).apply();
                     host.onRefresh();
                 });
-                final TextView sh2 = text("Provisional sounds from your own ROM, in memory only. Puzzle jingle on Play/Resume; "
+                final int launchSound = LauncherUx.clampLaunchSound(
+                        ux.getInt(LauncherUx.KEY_LAUNCH_SOUND, LauncherUx.LAUNCH_PUZZLE));
+                final String[] launchNames = {"Puzzle solved", "Item get", "Small item",
+                        "Heart container", "Gem", "Off"};
+                stepperRow(rows, "Launch sound", launchNames[launchSound], accent, () -> {
+                    ux.edit().putInt(LauncherUx.KEY_LAUNCH_SOUND, (launchSound + 5) % 6).apply();
+                    host.onRefresh();
+                }, () -> {
+                    ux.edit().putInt(LauncherUx.KEY_LAUNCH_SOUND, (launchSound + 1) % 6).apply();
+                    host.onRefresh();
+                });
+                final TextView sh2 = text("Sounds from your own ROM, in memory only. The launch sound plays on "
+                        + "Play/Continue when launcher sounds are on, and the game starts when it ends; "
                         + "the fairy is a candidate to hear on game select.", 11, MUTED, false);
                 sh2.setPadding(0, 0, 0, dp(6));
                 rows.addView(sh2);

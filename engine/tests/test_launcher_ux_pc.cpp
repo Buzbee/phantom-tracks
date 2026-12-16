@@ -86,5 +86,23 @@ int main() {
     assert(!picture_cache_current(was, {"states/resume.png", 0, 0, false}));       // gone
     assert(!picture_cache_current(was, {"other/resume.png", 1000, 5000, true}));
     assert(clamp_sounds(9) == 2 && clamp_sounds(-1) == 0);
+    // The launch jingle: puzzle by default whenever sounds are on, the same
+    // names in both games from each game's own archive, off silences Play
+    // only, and the wait is the real length under a cap with headroom.
+    assert(clamp_launch_sound(0) == kLaunchPuzzle && clamp_launch_sound(5) == kLaunchOff);
+    assert(clamp_launch_sound(-1) == kLaunchPuzzle && clamp_launch_sound(99) == kLaunchPuzzle);
+    assert(launch_jingle_wanted(1, kLaunchPuzzle, true) && launch_jingle_wanted(2, kLaunchGem, true));
+    assert(!launch_jingle_wanted(0, kLaunchPuzzle, true));   // sounds off: no delay
+    assert(!launch_jingle_wanted(1, kLaunchOff, true) && !launch_jingle_wanted(2, kLaunchOff, true));
+    assert(!launch_jingle_wanted(1, kLaunchPuzzle, false));  // no ROM: silence
+    assert(launch_sequence("ph", kLaunchPuzzle) == -1 && launch_sequence("st", kLaunchOff) == -1);
+    assert(launch_sequence("ph", kLaunchItem) == 40 && launch_sequence("ph", kLaunchSmallItem) == 41);
+    assert(launch_sequence("ph", kLaunchHeart) == 45 && launch_sequence("ph", kLaunchGem) == 46);
+    assert(launch_sequence("st", kLaunchItem) == 100 && launch_sequence("st", kLaunchSmallItem) == 101);
+    assert(launch_sequence("st", kLaunchHeart) == 103 && launch_sequence("st", kLaunchGem) == 106);
+    assert(launch_jingle_ms(32000LL * 2 * 1308 / 1000, 32000, 2) == 1308);
+    assert(launch_jingle_ms(32000LL * 2 * 3300 / 1000, 32000, 2) == 3300);  // the gem, whole
+    assert(launch_jingle_ms(32000LL * 2 * 10, 32000, 2) == 4500);
+    assert(launch_jingle_ms(0, 32000, 2) == 0);
     std::printf("launcher ux ok\n");
 }

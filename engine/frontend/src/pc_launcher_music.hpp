@@ -32,6 +32,16 @@ public:
     // resurrect (the generation gate). ensure() on return starts it again.
     void stop();
     void trigger_puzzle();                    // provisional archive 0 entry 1
+    // The chosen launch jingle (launcher_ux::kLaunch*), made ahead of time
+    // in memory so Play does not wait on a render; the same want again is a
+    // no-op. Then, on Play/Continue: the music stops, the jingle plays
+    // whole while the launcher is still in front, and only then does the
+    // caller stop() and spawn. This is the fix for the jingle that never
+    // sounded on PC: it used to start an asynchronous render and stop()
+    // destroyed the stream a moment later, before a sample was heard.
+    // Off, no ROM, zero volume, no audio device or any failure: no delay.
+    void preload_launch(std::filesystem::path rom, std::string game, int choice);
+    void launch_jingle(std::filesystem::path rom, std::string game, int choice);
     void trigger_nav(std::filesystem::path ph_rom);  // provisional fairy candidate, PH archive 0 entry 29
 private:
     static void SDLCALL callback(void* self, SDL_AudioStream* stream, int additional, int total);
@@ -41,7 +51,8 @@ private:
     std::mutex lock_;
     std::string key_;
     std::filesystem::path rom_;
-    std::vector<int16_t> samples_, shot_;
+    std::vector<int16_t> samples_, shot_, launch_cache_;
+    std::string launch_key_, launch_pending_;
     size_t at_ = 0, loop_ = 0, shot_at_ = 0;
     double gain_ = 0, target_ = 0, volume_ = .64, shot_gain_ = 1;
     launcher_ux::ShotGate gate_, shot_gate_;

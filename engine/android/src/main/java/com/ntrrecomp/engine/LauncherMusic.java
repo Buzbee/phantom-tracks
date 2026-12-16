@@ -53,6 +53,7 @@ final class LauncherMusic {
     private static native long[] nativeEnsureTrack(String game, int index, String romPath,
                                                    String cachePath, long generation);
     private static native short[] nativeShot(String romPath, int kind);
+    private static native short[] nativeLaunchShot(String game, String romPath, int choice);
 
     int trackCount(String game) { return available() ? nativeTrackCount(game) : 0; }
     int trackIndex(String game, String pref) {
@@ -189,19 +190,38 @@ final class LauncherMusic {
         return samples;
     }
 
-    /** Make the puzzle jingle ahead of time (in memory only) so Play does not wait on a render. */
-    void preloadPuzzle(File rom) {
+    private short[] launchSamples(String game, int choice, File rom) {
+        final String cacheKey = "launch|" + game + "|" + LauncherUx.clampLaunchSound(choice) + "|"
+                + LauncherUx.fileStamp(rom.getAbsolutePath(), rom.lastModified(), rom.length());
+        synchronized (lock) {
+            final short[] hit = shotCache.get(cacheKey);
+            if (hit != null) return hit;
+        }
+        short[] samples;
+        try {
+            samples = nativeLaunchShot(game, rom.getAbsolutePath(), choice);
+        } catch (RuntimeException e) {
+            return null;
+        }
+        if (samples == null || samples.length < 2) return null;
+        synchronized (lock) { shotCache.put(cacheKey, samples); }
+        return samples;
+    }
+
+    /** Make the chosen jingle ahead of time (in memory only) so Play does not wait on a render. */
+    void preloadLaunch(String game, int choice, File rom) {
         if (!available() || rom == null || !rom.isFile()) return;
-        final Thread t = new Thread(() -> shotSamples(SHOT_PUZZLE, rom), "launcher-jingle-preload");
+        final Thread t = new Thread(() -> launchSamples(game, choice, rom), "launcher-jingle-preload");
         t.setDaemon(true);
         t.start();
     }
 
-    /** Puzzle-solving jingle on Play/Continue, from the player's own ROM, in memory only.
+    /** The chosen jingle on Play/Continue, from that game's own ROM, in memory only.
      *  Music stops first; the jingle plays on its own track while the launcher is still in
-     *  front, and done runs after its real length (capped at 1.5 s), or at once on any
-     *  failure or at zero volume, so it is neither clipped instantly nor a hostage. */
-    void playLaunchJingle(File rom, Runnable done) {
+     *  front, and done runs after its real length (capped at 4.5 s, headroom over the
+     *  longest sound offered), or at once on any failure or at zero volume, so it is
+     *  neither clipped instantly nor a hostage. */
+    void playLaunchJingle(String game, int choice, File rom, Runnable done) {
         stop();
         final Thread t = new Thread(() -> {
             try {
@@ -209,7 +229,7 @@ final class LauncherMusic {
                 final double gain;
                 synchronized (lock) { gain = .55 * volume; }
                 if (gain <= 0) return;
-                final short[] raw = shotSamples(SHOT_PUZZLE, rom);
+                final short[] raw = launchSamples(game, choice, rom);
                 final long ms = raw == null ? 0 : LauncherUx.launchJingleMs(raw.length, RATE, CHANNELS);
                 if (ms <= 0) return;
                 final short[] samples = new short[raw.length];

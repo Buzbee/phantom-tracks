@@ -82,13 +82,21 @@ public class LauncherUxTest {
     }
 
     @Test public void launchJingleGateAndCap() {
-        assertFalse(LauncherUx.launchJingleWanted(0, true, false));   // sounds off: no delay
-        assertTrue(LauncherUx.launchJingleWanted(1, true, false));
-        assertTrue(LauncherUx.launchJingleWanted(2, true, false));    // fairy mode still puzzles, as PC
-        assertFalse(LauncherUx.launchJingleWanted(1, false, false));  // no ROM: silence
-        assertFalse(LauncherUx.launchJingleWanted(1, true, true));    // bench / relaunch
+        assertFalse(LauncherUx.launchJingleWanted(0, 0, true, false));   // sounds off: no delay
+        assertTrue(LauncherUx.launchJingleWanted(1, 0, true, false));
+        assertTrue(LauncherUx.launchJingleWanted(2, 0, true, false));    // fairy mode still jingles, as PC
+        assertTrue(LauncherUx.launchJingleWanted(1, LauncherUx.LAUNCH_GEM, true, false));
+        assertFalse(LauncherUx.launchJingleWanted(1, LauncherUx.LAUNCH_OFF, true, false));
+        assertFalse(LauncherUx.launchJingleWanted(2, LauncherUx.LAUNCH_OFF, true, false));
+        assertTrue(LauncherUx.launchJingleWanted(1, 99, true, false));   // unknown: the puzzle
+        assertFalse(LauncherUx.launchJingleWanted(1, 0, false, false));  // no ROM: silence
+        assertFalse(LauncherUx.launchJingleWanted(1, 0, true, true));    // bench / relaunch
+        assertEquals(LauncherUx.LAUNCH_PUZZLE, LauncherUx.clampLaunchSound(-1));
+        assertEquals(LauncherUx.LAUNCH_PUZZLE, LauncherUx.clampLaunchSound(99));
+        assertEquals(LauncherUx.LAUNCH_OFF, LauncherUx.clampLaunchSound(LauncherUx.LAUNCH_OFF));
         assertEquals(1308, LauncherUx.launchJingleMs(32000 * 2 * 1308 / 1000, 32000, 2));
-        assertEquals(1500, LauncherUx.launchJingleMs(32000 * 2 * 10, 32000, 2)); // capped
+        assertEquals(3300, LauncherUx.launchJingleMs(32000 * 2 * 3300 / 1000, 32000, 2)); // the gem, whole
+        assertEquals(4500, LauncherUx.launchJingleMs(32000 * 2 * 10, 32000, 2)); // capped
         assertEquals(0, LauncherUx.launchJingleMs(0, 32000, 2));
     }
 
@@ -224,6 +232,7 @@ public class LauncherUxTest {
         assertEquals("music_st", LauncherUx.musicKey("st"));
         assertEquals("volume", LauncherUx.KEY_VOLUME);
         assertEquals("launcher_sounds", LauncherUx.KEY_LAUNCHER_SOUNDS);
+        assertEquals("launch_sound", LauncherUx.KEY_LAUNCH_SOUND);
         assertEquals(8, LauncherUx.DEFAULT_VOLUME);
     }
 }

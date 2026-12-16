@@ -113,14 +113,15 @@ public class NtrLauncherActivity extends Activity {
         launching = true;
         musicSuspended = true;
         intent.putExtra(NtrGameActivity.EXTRA_GAME_ID, cfg.gameId);
-        final int sounds = getSharedPreferences(SUITE_PREFS, MODE_PRIVATE)
-                .getInt(LauncherUx.KEY_LAUNCHER_SOUNDS, 0);
+        final SharedPreferences ux = getSharedPreferences(SUITE_PREFS, MODE_PRIVATE);
+        final int sounds = ux.getInt(LauncherUx.KEY_LAUNCHER_SOUNDS, 0);
+        final int launchSound = ux.getInt(LauncherUx.KEY_LAUNCH_SOUND, LauncherUx.LAUNCH_PUZZLE);
         if (userPlayOrContinue && music != null
-                && LauncherUx.launchJingleWanted(sounds, rom().isFile(), straightToGame())) {
-            // Music stops inside; the puzzle jingle (player ROM, in memory, preloaded) plays
-            // while the launcher is still in front, then the game starts. Capped, and any
-            // failure launches at once. Sounds off never delays anything.
-            music.playLaunchJingle(rom(), () -> look.root.post(() -> {
+                && LauncherUx.launchJingleWanted(sounds, launchSound, rom().isFile(), straightToGame())) {
+            // Music stops inside; the chosen jingle (that game's ROM, in memory, preloaded)
+            // plays while the launcher is still in front, then the game starts. Capped, and
+            // any failure launches at once. Sounds off never delays anything.
+            music.playLaunchJingle(cfg.gameId, launchSound, rom(), () -> look.root.post(() -> {
                 if (!isFinishing()) startActivity(intent);
             }));
             return;
@@ -144,7 +145,10 @@ public class NtrLauncherActivity extends Activity {
         music.ensure(cfg.gameId, ux.getString(LauncherUx.musicKey(cfg.gameId), ""), rom(),
                 ux.getInt(LauncherUx.KEY_VOLUME, LauncherUx.DEFAULT_VOLUME));
         if (LauncherUx.launchJingleWanted(ux.getInt(LauncherUx.KEY_LAUNCHER_SOUNDS, 0),
-                rom().isFile(), false)) music.preloadPuzzle(rom());
+                ux.getInt(LauncherUx.KEY_LAUNCH_SOUND, LauncherUx.LAUNCH_PUZZLE),
+                rom().isFile(), false))
+            music.preloadLaunch(cfg.gameId,
+                    ux.getInt(LauncherUx.KEY_LAUNCH_SOUND, LauncherUx.LAUNCH_PUZZLE), rom());
     }
 
     /** The PC launcher's --game / --continue / --start (GitHub issue #134), as intent extras, from adb or a shortcut app:

@@ -35,6 +35,34 @@ bool read_samples(const fs::path& path, const gateway::WavInfo& info, std::vecto
     loop = std::min<size_t>(size_t(double(info.loop_start) * gateway::kMusicRate / info.rate), n ? n - 1 : 0);
     return n > 0;
 }
+void level(std::vector<int16_t>& samples) {
+    int peak = 1; for (int16_t v : samples) peak = std::max(peak, std::abs(int(v)));
+    const double gain = std::min(8.0, 14000.0 / peak);
+    for (auto& v : samples) v = int16_t(std::clamp(v * gain, -32768.0, 32767.0));
+}
+// The chosen jingle from that game's own ROM, in memory only: the puzzle is
+// a sequence-archive effect in both games, the rest are short sequences
+// that end. Levelled the one-shot way, so the row does not jump in volume.
+bool render_launch(const fs::path& rom, const std::string& game, int choice,
+                   std::vector<int16_t>& out) {
+    const int c = launcher_ux::clamp_launch_sound(choice);
+    if (rom.empty() || c == launcher_ux::kLaunchOff) return false;
+    gateway::Song s; std::string e;
+    const int sequence = launcher_ux::launch_sequence(game, c);
+    const bool ok = sequence < 0 ? gateway::render_archive_sequence(rom, 0, 1, s, e)
+                                 : gateway::render_short_sequence(rom, sequence, s, e);
+    if (!ok || s.samples.size() < 2) return false;
+    level(s.samples);
+    out = std::move(s.samples);
+    return true;
+}
+std::string launch_key_of(const fs::path& rom, const std::string& game, int choice) {
+    std::error_code ec;
+    const auto stamp = fs::last_write_time(rom, ec).time_since_epoch().count();
+    return game + "|" + std::to_string(launcher_ux::clamp_launch_sound(choice)) + "|" +
+           rom.string() + "|" + std::to_string((long long)stamp) + "|" +
+           std::to_string(fs::file_size(rom, ec));
+}
 }  // namespace
 Music::~Music() { stop(); }
 void Music::open_stream() {
@@ -101,9 +129,7 @@ void Music::shot(fs::path rom, int entry, double gain) {
     std::thread([this, rom, entry, gain, generation] {
         gateway::Song s; std::string e;
         if (!gateway::render_archive_sequence(rom, 0, entry, s, e)) return;
-        int peak = 1; for (int16_t v : s.samples) peak = std::max(peak, std::abs(int(v)));
-        const double level = std::min(8.0, 14000.0 / peak);
-        for (auto& v : s.samples) v = int16_t(std::clamp(v * level, -32768.0, 32767.0));
+        level(s.samples);
         std::lock_guard<std::mutex> g(lock_);
         if (!shot_gate_.accept(generation)) return;  // stopped for a launch meanwhile: dropped
         shot_ = std::move(s.samples); shot_at_ = 0; shot_gain_ = gain;
@@ -114,6 +140,56 @@ void Music::trigger_puzzle() {
     shot(rom, 1, .55);
 }
 void Music::trigger_nav(fs::path ph_rom) { shot(std::move(ph_rom), 29, .30); }
+void Music::preload_launch(fs::path rom, std::string game, int choice) {
+    if (rom.empty() || launcher_ux::clamp_launch_sound(choice) == launcher_ux::kLaunchOff) return;
+    const std::string key = launch_key_of(rom, game, choice);
+    { std::lock_guard<std::mutex> g(lock_);
+      if (key == launch_key_ || key == launch_pending_) return;
+      launch_pending_ = key; }
+    std::thread([this, rom, game, choice, key] {
+        std::vector<int16_t> samples;
+        const bool ok = render_launch(rom, game, choice, samples);
+        std::lock_guard<std::mutex> g(lock_);
+        if (launch_pending_ != key) return;  // the choice moved on meanwhile
+        launch_pending_.clear();
+        if (ok) { launch_cache_ = std::move(samples); launch_key_ = key; }
+    }).detach();
+}
+void Music::launch_jingle(fs::path rom, std::string game, int choice) {
+    if (rom.empty() || launcher_ux::clamp_launch_sound(choice) == launcher_ux::kLaunchOff) return;
+    { std::lock_guard<std::mutex> g(lock_); if (volume_ <= 0) return; }
+    open_stream();
+    SDL_AudioStream* stream = nullptr;
+    std::vector<int16_t> samples;
+    const std::string key = launch_key_of(rom, game, choice);
+    { std::lock_guard<std::mutex> g(lock_);
+      stream = stream_;
+      if (key == launch_key_) samples = launch_cache_; }
+    if (!stream) return;  // no audio device: silence, and no delay for it
+    // The music stops first, whatever happens next: no late track render
+    // can resurrect under the jingle or the game.
+    { std::lock_guard<std::mutex> g(lock_);
+      gate_.invalidate(); shot_gate_.invalidate();
+      samples_.clear(); shot_.clear(); key_.clear(); at_ = loop_ = shot_at_ = 0; gain_ = target_ = 0; }
+    status_ = Status::None;
+    if (samples.empty() && !render_launch(rom, game, choice, samples)) return;
+    const long long ms = launcher_ux::launch_jingle_ms(
+        (long long)samples.size(), gateway::kMusicRate, 2);
+    if (ms <= 0) return;
+    { std::lock_guard<std::mutex> g(lock_);
+      shot_ = std::move(samples); shot_at_ = 0; shot_gain_ = .55; }
+    // Wait for the callback to take it all and the device to play it out,
+    // pumping events so the window stays alive, but never past the cap
+    // plus a little rope: a stuck device must not hold the launch hostage.
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(ms + 700);
+    while (std::chrono::steady_clock::now() < until) {
+        bool taken;
+        { std::lock_guard<std::mutex> g(lock_); taken = shot_at_ + 1 >= shot_.size(); }
+        if (taken && SDL_GetAudioStreamAvailable(stream) <= 0) break;
+        SDL_PumpEvents();
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+}
 void SDLCALL Music::callback(void* self, SDL_AudioStream* stream, int additional, int) {
     auto* m = (Music*)self; if (additional <= 0) return;
     std::vector<int16_t> out(size_t(additional) / 2);

@@ -140,4 +140,28 @@ JNIEXPORT jshortArray JNICALL Java_com_ntrrecomp_engine_LauncherMusic_nativeShot
     return out;
 }
 
+// The chosen launch jingle from that game's own ROM, in memory only and levelled the PC way:
+// the puzzle is a sequence-archive effect in both games, the rest are short sequences that
+// end, and which sequence is which is the shared launcher_ux mapping, so the phone and the
+// PC can never offer different sounds under the same name. Off is null.
+JNIEXPORT jshortArray JNICALL Java_com_ntrrecomp_engine_LauncherMusic_nativeLaunchShot(
+    JNIEnv* env, jclass, jstring game, jstring rom_path, jint choice) {
+    const fs::path rom = from_java(env, rom_path);
+    const int c = ntr::launcher_ux::clamp_launch_sound(int(choice));
+    if (rom.empty() || c == ntr::launcher_ux::kLaunchOff) return nullptr;
+    gateway::Song s;
+    std::string err;
+    const int sequence = ntr::launcher_ux::launch_sequence(from_java(env, game), c);
+    const bool ok = sequence < 0 ? gateway::render_archive_sequence(rom, 0, 1, s, err)
+                                 : gateway::render_short_sequence(rom, sequence, s, err);
+    if (!ok || s.samples.size() < 2) return nullptr;
+    int peak = 1;
+    for (int16_t v : s.samples) peak = std::max(peak, std::abs(int(v)));
+    const double level = std::min(8.0, 14000.0 / peak);
+    for (auto& v : s.samples) v = int16_t(std::clamp(v * level, -32768.0, 32767.0));
+    jshortArray out = env->NewShortArray(jsize(s.samples.size()));
+    if (out) env->SetShortArrayRegion(out, 0, jsize(s.samples.size()), s.samples.data());
+    return out;
+}
+
 }  // extern "C"
