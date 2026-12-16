@@ -21,6 +21,61 @@ int main() {
         const RectD r = contain_rect(256, 192, {248, 92, 660, 475.2});
         assert(r.w <= 660 && near(r.h, 475.2) && near(r.w / r.h, 256.0 / 192));
     }
+    {   // Esc can never loop. The reported steps: Home > Settings > Launcher
+        // options (sidebar) > Settings (sidebar), then Esc repeatedly. It used
+        // to bounce between Settings and Options for ever.
+        PageNav n;
+        n.side(1); assert(n.page == 1);
+        n.options(); assert(n.page == 5 && n.options_from == 0);  // never back to a sidebar page
+        n.side(1); assert(n.page == 1 && n.return_page == 5);
+        n.back(); assert(n.page == 5);
+        n.back(); assert(n.page == 0);
+        // The same hop from a game's page keeps that page, then Home.
+        PageNav d; d.game(); d.side(1); d.options(); d.side(1);
+        assert(d.page == 1 && d.return_page == 5 && d.options_from == 4);
+        d.back(); assert(d.page == 5);
+        d.back(); assert(d.page == 4);
+        d.back(); assert(d.page == 0);
+        // About in place of Settings, and Options opened first: the chain back
+        // through Options is kept, the sidebar hops add no step of their own.
+        PageNav a; a.side(2); a.options(); a.side(2);
+        a.back(); assert(a.page == 5);
+        a.back(); assert(a.page == 0);
+        PageNav o; o.game(); o.options(); o.side(1); o.side(2); o.options(); o.side(1);
+        assert(o.options_from == 4 && o.return_page == 5);
+        o.back(); assert(o.page == 5);
+        o.back(); assert(o.page == 4);
+        // The controller map goes back to its opener, and leaving it by the
+        // sidebar cannot make a loop either.
+        PageNav m; m.side(1); m.map(); m.back(); assert(m.page == 1);
+        m.back(); assert(m.page == 0);
+        PageNav e; e.game(); e.map(); e.options(); e.side(1);
+        assert(e.options_from == 4);
+        e.back(); assert(e.page == 5);
+        e.back(); assert(e.page == 4);
+        PageNav f; f.side(1); f.map(); f.options(); f.side(1);
+        f.back(); assert(f.page == 5);
+        f.back(); assert(f.page == 0);
+        // Every sequence of seven moves the launcher allows (Details only from
+        // Home, the map only from Settings or a game's page, the sidebar from
+        // anywhere): Esc is home within four presses, and Options only ever
+        // points at Home or a game's page.
+        for (int seq = 0; seq < 279936; seq++) {  // 6 moves, 7 deep
+            PageNav p;
+            for (int s = seq, step = 0; step < 7; step++, s /= 6) {
+                const int move = s % 6;
+                if (move == 0) p.home();
+                else if (move == 1) { if (p.page == 0) p.game(); }
+                else if (move == 2) p.options();
+                else if (move == 3) p.side(1);
+                else if (move == 4) p.side(2);
+                else if (p.page == 1 || p.page == 4) p.map();
+                assert(p.options_from == 0 || p.options_from == 4);
+            }
+            for (int i = 0; i < 4 && p.page != 0; i++) p.back();
+            assert(p.page == 0);
+        }
+    }
     // The intro plays on every open: a fresh process shows it whatever the
     // retired splash_seen key says, a view rebuild does not repeat it, and
     // Replay asks again on purpose.

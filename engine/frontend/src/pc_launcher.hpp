@@ -235,6 +235,15 @@ private:
     void rail_stops(const View& view, std::vector<Stop>& stops) const;
     bool side_page() const;  // Settings, About or the controller map
     Action to_side_page(int page);
+    // Page moves, all through launcher_ux::PageNav so no two pages can point at each other.
+    launcher_ux::PageNav page_nav() const;
+    void set_page_nav(const launcher_ux::PageNav& nav);
+    void nav_home();
+    void nav_game();
+    void nav_options();
+    void nav_side(int page);
+    void nav_map();
+    void nav_back();
     void draw_picker(const View& view, const std::vector<Stop>& stops);
     void draw_side_by_side(const View& view, const std::vector<Stop>& stops);
     bool side_by_side_home(const View& view) const;
@@ -315,10 +324,12 @@ private:
     std::vector<PictureTex> pictures_;  // both games' continue pictures
     float smooth_build_pct_ = 0.0f;
     bool suite_canvas_ = false;  // 1280x720 design units, scaled whole
-    int game_row_ = 0, opt_row_ = 0, return_page_ = 0, options_from_ = 0;
-    // The page the controller map goes back to. Kept apart from return_page_ (where Settings and About go back to):
-    // sharing it, Settings > Controls > the map > Back left Settings going back to itself, with no way home by Esc or B.
-    int map_return_ = 1;
+    int game_row_ = 0, opt_row_ = 0;
+    // The launcher_ux::PageNav state beside page_, changed only by its methods: return_page_ is where Settings
+    // and About go back to, options_from_ where Launcher options does (Home or a game's page, nothing else),
+    // map_return_ the page that opened the controller map. Kept apart on purpose: sharing the map's with
+    // Settings' left Settings going back to itself, with no way home by Esc or B.
+    int return_page_ = 0, options_from_ = 0, map_return_ = 1;
     uint64_t stick_ready_ = 0;
     std::string note_;
     bool splash_swallow_ = false;  // the skip press, until released
