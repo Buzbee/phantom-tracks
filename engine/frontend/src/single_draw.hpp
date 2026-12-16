@@ -339,15 +339,20 @@ private:
 
 // A thing for sale: its item (ShopItem, zeldaret-ph ActorShopItemBase::mShopItemId), its place on the touch screen.
 struct ShopRow {
+    uint32_t id = 0;       // whose it is (the game's actor)
     int item = -1;
     int price = -1;        // rupees (-1 not known: none shown)
-    ChoiceBox box;         // on the touch screen (DS pixels): its picture is cut from there
+    ChoiceBox box;         // where the game takes a touch on it (DS pixels)
+    ChoiceBox shown;       // ... and where that is on the picture (ShopPictures::unsqueezed)
     int tap_x = 0, tap_y = 0;
     bool focus = false;    // the controller's selector is on it
+    bool kept = false;     // `picture`: its place in the kept picture of the counter (ShopPictures, shop_select.hpp)
+    ChoiceBox picture;
 };
 struct ShopState {
     std::vector<ShopRow> wares;  // left to right on the counter
     bool picked = false;         // one is held up: Buy, Put back
+    bool resting = false;        // the counter is as the boxes have it: none held up, the camera still
     int buy_x = -1, buy_y = 0, back_x = -1, back_y = 0;  // the game's buttons (DS pixels; -1 none)
     int rupees = -1;             // the wallet (-1 not known)
     bool talking = false;        // a message is up: a press turns its page
@@ -408,14 +413,18 @@ inline void draw_shop(GlPresenter& gl, const Frame& f, const SingleViews& s, con
         const float ich = rowh - 22, icw = ich * 1.25f;
         const uint32_t tile = focus ? 0xFFF3E6C2u : 0xFFE6D5ABu;
         gl.round_box(G.at(rx + 8, y + 6, icw, ich), 12 * u, (uint32_t(float(tile >> 24) * a) << 24) | (tile & 0xFFFFFFu));
-        // (its picture: where the counter shows it, kept to its shape in the tile)
-        const float bw = w.box.x1 - w.box.x0, bh = w.box.y1 - w.box.y0;
-        if (bw > 0 && bh > 0) {
-            const float sc = std::min(icw / bw, ich / bh) * 0.9f;
-            const Rect r = G.at(rx + 8 + (icw - bw * sc) / 2, y + 6 + (ich - bh * sc) / 2, bw * sc, bh * sc);
-            gl.screen(f, 1, r, smooth, false, held_touch, w.box.y0 / 192.0f, w.box.y1 / 192.0f, w.box.x0 / 256.0f,
-                      w.box.x1 / 256.0f);
-        }
+        // (its picture, kept to its shape in the tile: from the counter at rest. Not from the screen as it is now while
+        // a ware is held up or the camera moves: something else is there then.)
+        const auto tile_at = [&](const ChoiceBox& b) {
+            const float bw = b.w(), bh = b.h(), sc = std::min(icw / bw, ich / bh) * 0.9f;
+            return G.at(rx + 8 + (icw - bw * sc) / 2, y + 6 + (ich - bh * sc) / 2, bw * sc, bh * sc);
+        };
+        const ChoiceBox &p = w.picture, &b = w.shown;
+        const bool drawn = w.kept && p.w() > 0 && p.h() > 0 &&
+                           gl.kept_screen(tile_at(p), smooth, p.x0 / 256.0f, p.y0 / 192.0f, p.x1 / 256.0f, p.y1 / 192.0f);
+        if (!drawn && st.resting && b.w() > 0 && b.h() > 0)
+            gl.screen(f, 1, tile_at(b), smooth, false, held_touch, b.y0 / 192.0f, b.y1 / 192.0f, b.x0 / 256.0f,
+                      b.x1 / 256.0f);
         const float cap = (h > 60 ? 27.0f : h * 0.45f) * 0.72f * u;
         if (w.price > 0 && !sold) {  // (its price at the row's right: a rupee, the number)
             const std::string num = std::to_string(w.price);
@@ -436,7 +445,8 @@ inline void draw_shop(GlPresenter& gl, const Frame& f, const SingleViews& s, con
         int x, y;
     };
     std::vector<Btn> btns;
-    if (st.talking) {
+    // (a message stays up under the game's own buttons: once they are there, they are what goes on, not a page turned)
+    if (st.talking && st.back_x < 0) {
         btns.push_back({keys.act, "Continue", 128, 96});
     } else if (st.picked) {
         if (st.buy_x >= 0) btns.push_back({keys.act, "Buy", st.buy_x, st.buy_y});

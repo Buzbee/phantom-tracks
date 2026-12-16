@@ -1,6 +1,6 @@
 // The controller's selector for a shop's wares: a highlight on one of the things for sale (or the shop's buttons: Buy,
 // Quit), the D-pad (or the stick) moves it from one to the next, A taps the highlighted one - the game sees a stylus
-// tap on it, as if the player had touched it.
+// tap on it, as if the player had touched it. B taps the shop's button furthest right (Quit: put it back, or leave).
 // The same in every game; plain logic, no SDL (engine/tests/test_shop_select.cpp).
 //
 // Each game finds its wares and says when the player is choosing among them (a shop open, nothing picked up yet,
@@ -104,6 +104,14 @@ public:
             o.touch = true, o.x = tap_x_, o.y = tap_y_;
         }
         o.keys = swallow_ | (held & kKeys) | (pressed & kKeys);
+        if (const int q = quit(wares_); q >= 0) {  // (B: the button furthest right; no button, B is not the selector's)
+            o.keys |= (held | pressed) & KeyB;
+            if ((pressed & KeyB) && arm_ == 0 && tap_ == 0) {
+                tap_x_ = std::clamp(wares_[size_t(q)].tap_x, 0, 255), tap_y_ = std::clamp(wares_[size_t(q)].tap_y, 0, 191);
+                tap_ = kTapFrames;
+                o.touch = true, o.x = tap_x_, o.y = tap_y_;
+            }
+        }
         swallow_ = o.keys & held;
         return o;
     }
@@ -151,6 +159,12 @@ private:
             if (wares[i].id == id) return int(i);
         return -1;
     }
+    static int quit(const std::vector<ShopWare>& wares) {
+        int best = -1;
+        for (size_t i = 0; i < wares.size(); i++)
+            if (wares[i].flat && (best < 0 || wares[i].box.cx() > wares[size_t(best)].box.cx())) best = int(i);
+        return best;
+    }
     static uint32_t leftmost(const std::vector<ShopWare>& wares) {
         size_t best = 0;
         for (size_t i = 1; i < wares.size(); i++)
@@ -175,6 +189,79 @@ private:
     int tap_x_ = 0, tap_y_ = 0;
     uint32_t stick_dir_ = 0;  // the stick pushed as a direction (a D-pad key), until it comes back
     uint32_t swallow_ = 0;
+};
+
+// The wares' pictures (the Single layout's shop page, single_draw.hpp): when to keep a picture of the counter, and where
+// each ware is in it. The counter is kept at rest - the player choosing, none held up - and the wares' pictures are cut
+// from that one: while a ware is held up to look at, or the camera moves, the same places on the screen show it, not them.
+class ShopPictures {
+public:
+    static constexpr int kSettle = 8;          // the wares the same this many frames: the picture has them there too
+    static constexpr int kAgain = 10;          // kept again this often at rest: the shop fades in with the wares in place
+    static constexpr float kTall = 1.4f;       // a picture is this much higher than the touch box: the wares stand out of it
+    static constexpr float kShape = 1.25f;     // ... and up to this much wider than high (the page's tiles)
+    struct Ware {
+        uint32_t id = 0;  // the game's actor
+        int item = -1;
+        ChoiceBox box;    // where the game takes a touch on it, on the picture (DS pixels; unsqueezed, below)
+    };
+
+    // In widescreen the game's camera squeezes the 3D's 256 + 2 * extra pixels across into the DS's 256: where a touch
+    // box on the 3D is on the picture.
+    static ChoiceBox unsqueezed(ChoiceBox b, int extra) {
+        const float k = (256.0f + 2.0f * float(extra)) / 256.0f;
+        b.x0 = 128.0f + (b.x0 - 128.0f) * k, b.x1 = 128.0f + (b.x1 - 128.0f) * k;
+        return b;
+    }
+
+    // One game frame. `resting`: the counter is at rest, `wares` as they are on it; `have`: the kept picture is there.
+    // True: keep the screen as it is now (once they are still, then every kAgain frames: the fade over, one sold).
+    bool frame(bool resting, const std::vector<Ware>& wares, bool have) {
+        if (!resting || wares.empty()) {
+            still_ = 0;
+            return false;
+        }
+        still_ = same(wares, last_) ? still_ + 1 : 1;
+        last_ = wares;
+        if (still_ < kSettle || (have && same(wares, kept_) && (still_ - kSettle) % kAgain != 0)) return false;
+        kept_ = wares;
+        crops_.clear();
+        for (size_t i = 0; i < wares.size(); i++) crops_.push_back(crop(wares, i));
+        return true;
+    }
+    // Where ware `id` is in the kept picture; null when it is not there as `item` (sold since).
+    const ChoiceBox* find(uint32_t id, int item) const {
+        for (size_t i = 0; i < kept_.size(); i++)
+            if (kept_[i].id == id && kept_[i].item == item) return &crops_[i];
+        return nullptr;
+    }
+    void reset() { *this = ShopPictures{}; }
+
+private:
+    static bool same(const std::vector<Ware>& a, const std::vector<Ware>& b) {
+        return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const Ware& x, const Ware& y) {
+            return x.id == y.id && x.item == y.item && x.box.x0 == y.box.x0 && x.box.y0 == y.box.y0 &&
+                   x.box.x1 == y.box.x1 && x.box.y1 == y.box.y1;
+        });
+    }
+    // The touch box is smaller than the ware: made higher, then widened to the tile's shape, but no further than halfway
+    // to the next ware beside it.
+    static ChoiceBox crop(const std::vector<Ware>& wares, size_t i) {
+        ChoiceBox b = wares[i].box;
+        const float tall = b.h() * kTall;
+        float half = tall * kShape * 0.5f;
+        for (size_t j = 0; j < wares.size(); j++) {
+            const ChoiceBox& o = wares[j].box;
+            if (j != i && o.y0 < b.y1 && o.y1 > b.y0) half = std::min(half, std::fabs(o.cx() - b.cx()) * 0.5f);
+        }
+        const float cx = b.cx(), cy = b.cy();
+        b.y0 = std::max(0.0f, cy - tall * 0.5f), b.y1 = std::min(192.0f, cy + tall * 0.5f);
+        b.x0 = std::max(0.0f, std::min(b.x0, cx - half)), b.x1 = std::min(256.0f, std::max(b.x1, cx + half));
+        return b;
+    }
+    std::vector<Ware> last_, kept_;
+    std::vector<ChoiceBox> crops_;
+    int still_ = 0;
 };
 
 }  // namespace ntr

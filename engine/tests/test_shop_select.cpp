@@ -146,6 +146,15 @@ void buttons() {
     CHECK(highlighted(s) == 0x91);
     o = s.step(b, ntr::KeyA, ntr::KeyA);
     CHECK(o.touch && o.x == 160 && o.y == 180);
+    // B: the button furthest right (Quit), wherever the highlight is; with no button up it is not the selector's.
+    ShopSelect q;
+    arm(q, b);
+    o = q.step(b, ntr::KeyB, ntr::KeyB);
+    CHECK(o.touch && o.x == 160 && o.y == 180 && (o.keys & ntr::KeyB));
+    ShopSelect n;
+    arm(n, counter());
+    o = n.step(counter(), ntr::KeyB, ntr::KeyB);
+    CHECK(!o.touch && !(o.keys & ntr::KeyB));
     // The wares' Quit with them, below: Down from a ware reaches it.
     std::vector<ShopWare> w = counter();
     w.push_back(quit);
@@ -156,6 +165,44 @@ void buttons() {
     t.step(w, ntr::KeyDown, ntr::KeyDown);
     CHECK(highlighted(t) == 0x91);
 }
+
+// The wares' pictures: kept once the counter is at rest, not while one is held up; one sold: kept again.
+void pictures() {
+    using ntr::ShopPictures;
+    std::vector<ShopPictures::Ware> w{{1, 2, {60, 80, 80, 110}}, {2, 5, {90, 80, 110, 110}}, {3, 9, {200, 80, 220, 110}}};
+    ShopPictures p;
+    const auto settle = [&](bool have) {
+        int kept = 0;
+        for (int i = 0; i < ShopPictures::kSettle + 1; i++) kept += p.frame(true, w, have || kept > 0);
+        return kept;
+    };
+    for (int i = 0; i < 40; i++) CHECK(!p.frame(false, w, false));  // (the camera moves in)
+    CHECK(!p.find(1, 2));
+    for (int i = 0; i < ShopPictures::kSettle - 1; i++) CHECK(!p.frame(true, w, false));
+    CHECK(p.frame(true, w, false) && p.find(1, 2) && p.find(2, 5));
+    int again = 0;  // (the same counter: again now and then, the shop may have been fading in)
+    for (int i = 0; i < ShopPictures::kAgain * 3; i++) again += p.frame(true, w, true);
+    CHECK(again == 3);
+    for (int i = 0; i < 40; i++) CHECK(!p.frame(false, w, true));  // (one held up: the picture stays)
+    CHECK(p.find(1, 2));
+    // Wider than the touch box, to halfway to the next ware (15 each side), or to the tile's shape.
+    const ChoiceBox a = *p.find(1, 2), c = *p.find(3, 9);
+    const auto near = [](float x, float y) { return std::fabs(x - y) < 0.01f; };
+    CHECK(near(a.x0, 55) && near(a.x1, 85) && near(a.y0, 74) && near(a.y1, 116));
+    CHECK(near(c.x0, 210 - 26.25f) && near(c.x1, 210 + 26.25f));
+    // Widescreen (16:9): Molida's bombs and shield, touched at 65-102 and 155-192, are at 44-92 and 165-213.
+    const ChoiceBox b = ShopPictures::unsqueezed({65, 34, 102, 82}, 43), d = ShopPictures::unsqueezed({155, 34, 192, 82}, 43);
+    CHECK(std::fabs(b.x0 - 44) < 1.5f && std::fabs(b.x1 - 92) < 2.0f && b.y0 == 34 && b.y1 == 82);
+    CHECK(std::fabs(d.x0 - 165) < 2.0f && std::fabs(d.x1 - 213) < 1.5f);
+    CHECK(ShopPictures::unsqueezed({65, 34, 102, 82}, 0).x0 == 65);
+    w[1].item = 1;  // (sold: no picture of what was there, then one of the counter as it is)
+    for (int i = 0; i < 3; i++) p.frame(false, w, true);
+    CHECK(!p.find(2, 1) && settle(true) == 1 && p.find(2, 1) && !p.find(2, 5));
+    for (int i = 0; i < 3; i++) p.frame(false, w, true);
+    CHECK(settle(false) == 1);  // (the picture lost, as with Android's GL context: again)
+    p.reset();
+    CHECK(!p.find(1, 2));
+}
 }  // namespace
 
 int main() {
@@ -163,6 +210,7 @@ int main() {
     tap();
     follow();
     buttons();
+    pictures();
     if (failures == 0) std::printf("test_shop_select: all passed\n");
     return failures == 0 ? 0 : 1;
 }
