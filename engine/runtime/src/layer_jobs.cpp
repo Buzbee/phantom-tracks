@@ -6,6 +6,7 @@
 #include "OpenGLSupport.h"
 #include "gx_hook.hpp"
 
+#include <cstring>
 #include <chrono>  // TEMP timing
 #include <cstdio>
 namespace melonDS { extern int FfccLayerJobSections; }
@@ -153,15 +154,14 @@ void LayerJobs::finish_read(Read& r) {
     drop_fence(r);
     const size_t count = size_t(r.w) * 192;
     glBindBuffer(GL_PIXEL_PACK_BUFFER, r.pbo);
-    const auto* src = static_cast<const uint8_t*>(
-        glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, GLsizeiptr(count * 4), GL_MAP_READ_BIT));
+    const void* src = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, GLsizeiptr(count * 4), GL_MAP_READ_BIT);
     if (!src) return;
+    // Copied whole first: the driver's memory may be uncached, where reading byte by byte took 9 ms a picture.
     r.pixels.resize(count);
-    for (size_t i = 0; i < count; i++) {  // (RGBA bytes, the DS's first line first: to 0xAARRGGBB)
-        const uint8_t* s = src + i * 4;
-        r.pixels[i] = uint32_t(s[3]) << 24 | uint32_t(s[0]) << 16 | uint32_t(s[1]) << 8 | s[2];
-    }
+    std::memcpy(r.pixels.data(), src, count * 4);
     glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+    for (uint32_t& p : r.pixels)  // (RGBA bytes, the DS's first line first: to 0xAARRGGBB)
+        p = (p & 0xFF00FF00u) | (p & 0xFFu) << 16 | (p >> 16 & 0xFFu);
     r.pixels_wide_layer = r.wide_layer;
     r.have = true;
 }

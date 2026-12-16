@@ -1995,7 +1995,7 @@ private:
                 for (int e = 0; e < 2; e++) {
                     shop_text_[e] = ntr::LayerJob{e, uint8_t(e == 0 ? ntr::LayerJob::ALL & ~ntr::LayerJob::BG0
                                                                      : ntr::LayerJob::ALL),
-                                                  false, true, true, true};
+                                                  false, true, true, !std::getenv("PT_NOLAZY")};  // TEMP
                     layer_want_.add(shop_text_[e]);
                 }
                 shop_box_new_ = false;
