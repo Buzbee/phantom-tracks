@@ -1990,23 +1990,23 @@ private:
                 if (shop_now) shop_state_ = st;
                 if (count_game_frame) shop_seen_.frame(shop_now);
                 if (!shop_seen_.on(10)) shop_pictures_.reset();
-                // The message box: the 2D of the engine that was on the top screen the frame before (its picture comes
-                // a frame late), no captures; cut out on the CPU.
+                // The message box: the 2D of the engine that was on the top screen in the frame its picture is from, no
+                // captures; cut out on the CPU. Lazy: read every frame, the wait for the GPU halved the frame rate.
                 for (int e = 0; e < 2; e++) {
                     shop_text_[e] = ntr::LayerJob{e, uint8_t(e == 0 ? ntr::LayerJob::ALL & ~ntr::LayerJob::BG0
                                                                      : ntr::LayerJob::ALL),
-                                                  false, true, true};
+                                                  false, true, true, true};
                     layer_want_.add(shop_text_[e]);
                 }
                 shop_box_new_ = false;
-                if (count_game_frame && before_wide_layer >= 0) {
-                    int pw = 0;
-                    const ntr::LayerJob& j = shop_text_[ntr::engine_of_screen(0, before_wide_layer)];
-                    if (const uint32_t* px = ntr::find_layer_pixels(frame, j, &pw)) {
-                        const bool got = ntr::cut_text_box(px, pw, shop_finder_, shop_box_, &shop_box_w_, &shop_box_h_);
-                        shop_box_seen_.frame(got);
-                        shop_box_new_ = got;
-                    }
+                for (int i = 0; count_game_frame && i < frame.layer_count; i++) {
+                    const ntr::Frame::LayerPicture& p = frame.layer[i];
+                    if (!p.pixels_new || p.pixels_wide_layer < 0) continue;
+                    const int e = ntr::engine_of_screen(0, p.pixels_wide_layer);
+                    if (p.job != shop_text_[e]) continue;
+                    const bool got = ntr::cut_text_box(p.pixels, p.pixels_width, shop_finder_, shop_box_, &shop_box_w_, &shop_box_h_);
+                    shop_box_seen_.frame(got);
+                    shop_box_new_ = got;
                 }
             } else if (count_game_frame) {
                 shop_seen_.reset(), shop_box_seen_.reset(), shop_pictures_.reset();
@@ -2109,7 +2109,7 @@ private:
             one_cam_.not_drawn();
         }
         if (single && single_.scene == ntr::SingleScene::Shop) {  // (the shop monitor)
-            const bool box = shop_box_seen_.on(6) && shop_box_w_ > 0;
+            const bool box = shop_box_seen_.on(2) && shop_box_w_ > 0;  // (pictures read, one every few frames)
             ntr::draw_shop(*gl_, frame, single_, shop_state_, hint_keys, box ? shop_box_.data() : nullptr, shop_box_w_,
                            shop_box_h_, shop_box_new_ || !shop_box_drawn_, view.smooth, layer_held(0), layer_held(1),
                            board_moved);

@@ -41,11 +41,13 @@ void LayerJobs::finish_frame(Frame& frame, bool gl, int scale) {
         Read& r = read_[k];
         if (r.job != j) {  // (another job in this place: its earlier picture is not this one's)
             r.pending = r.have = false;
+            drop_fence(r);
             r.job = j;
         }
-        if (r.pending) {
+        bool read_now = false;
+        if (r.pending && (!j.lazy || ready(r))) {
             finish_read(r);
-            touched = true;
+            touched = read_now = true;
         }
         Frame::LayerPicture& p = frame.layer[k];
         p.job = j;
@@ -54,13 +56,21 @@ void LayerJobs::finish_frame(Frame& frame, bool gl, int scale) {
         p.width = done ? melonDS::FfccLayerJobW[k] / scale : 0;
         p.pixels = j.cpu && r.have ? r.pixels.data() : nullptr;
         p.pixels_width = p.pixels ? r.w : 0;
-        if (j.cpu && done) {
+        p.pixels_new = p.pixels && read_now;
+        p.pixels_wide_layer = p.pixels ? r.pixels_wide_layer : -1;
+        if (j.cpu && done && !r.pending) {
+            r.wide_layer = frame.wide_layer;
             start_read(r, p.gl_texture, melonDS::FfccLayerJobW[k], melonDS::FfccLayerJobH[k], scale);
             touched = true;
         }
         melonDS::FfccLayerJobDone[k] = 0;
     }
     frame.layer_count = n;
+    // The lazy jobs: none drawn while one of their reads is on its way (they stay of the same frame).
+    bool waiting = false;
+    for (int k = 0; k < n; k++) waiting |= jobs_[size_t(k)].lazy && read_[k].pending;
+    for (int k = 0; k < n; k++)
+        if (jobs_[size_t(k)].lazy) melonDS::FfccLayerJobEngine[k] = waiting ? -1 : jobs_[size_t(k)].engine ? 1 : 0;
     if (!touched) return;
     // (the frontend draws next: it binds what it uses, but starts from the window's framebuffer)
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
@@ -103,11 +113,25 @@ void LayerJobs::start_read(Read& r, unsigned tex, int tw, int th, int scale) {
     glBindBuffer(GL_PIXEL_PACK_BUFFER, r.pbo);
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
     glReadPixels(0, 0, w, 192, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    drop_fence(r);
+    if (r.job.lazy) r.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     r.pending = true;
+}
+
+// Whether the GPU has finished the read (asked without waiting; an error counts as done: the map then waits for it).
+bool LayerJobs::ready(const Read& r) {
+    return !r.fence ||
+           glClientWaitSync(static_cast<GLsync>(r.fence), GL_SYNC_FLUSH_COMMANDS_BIT, 0) != GL_TIMEOUT_EXPIRED;
+}
+
+void LayerJobs::drop_fence(Read& r) {
+    if (r.fence) glDeleteSync(static_cast<GLsync>(r.fence));
+    r.fence = nullptr;
 }
 
 void LayerJobs::finish_read(Read& r) {
     r.pending = false;
+    drop_fence(r);
     const size_t count = size_t(r.w) * 192;
     glBindBuffer(GL_PIXEL_PACK_BUFFER, r.pbo);
     const auto* src = static_cast<const uint8_t*>(
@@ -119,10 +143,12 @@ void LayerJobs::finish_read(Read& r) {
         r.pixels[i] = uint32_t(s[3]) << 24 | uint32_t(s[0]) << 16 | uint32_t(s[1]) << 8 | s[2];
     }
     glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+    r.pixels_wide_layer = r.wide_layer;
     r.have = true;
 }
 
 void LayerJobs::drop(Read& r, bool names_valid) {
+    if (names_valid) drop_fence(r);
     if (names_valid && r.fbo_src) {
         glDeleteFramebuffers(1, &r.fbo_src);
         glDeleteFramebuffers(1, &r.fbo_dst);

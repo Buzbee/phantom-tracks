@@ -96,9 +96,11 @@ struct LayerJob {
     bool backdrop = false;       // keep the backdrop colour (else alpha 0 where only it shows)
     bool no_bitmap = false;      // leave out bitmap backgrounds and bitmap sprites (display capture's pictures)
     bool cpu = false;            // also give its pixels (Frame::LayerPicture::pixels, a frame older), for analysis
+    bool lazy = false;           // with `cpu`: the pixels when the GPU has them, some frames late, never waiting for it; the
+                                 // job is drawn only for a frame that is read (the lazy jobs all for the same one)
     bool operator==(const LayerJob& o) const {
         return engine == o.engine && layers == o.layers && backdrop == o.backdrop && no_bitmap == o.no_bitmap &&
-               cpu == o.cpu;
+               cpu == o.cpu && lazy == o.lazy;
     }
     bool operator!=(const LayerJob& o) const { return !(*this == o); }
 };
@@ -136,6 +138,8 @@ struct Frame {
         int width = 0;
         const uint32_t* pixels = nullptr;
         int pixels_width = 0;  // (the width of `pixels`, which may be an older picture's)
+        bool pixels_new = false;     // `pixels` came with this frame
+        int pixels_wide_layer = -1;  // wide_layer of the frame `pixels` is from: where engine A was then
     };
     int layer_count = 0;
     LayerPicture layer[kMaxLayerJobs]{};
