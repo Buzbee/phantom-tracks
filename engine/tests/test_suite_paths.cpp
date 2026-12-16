@@ -1,5 +1,5 @@
 // Portable mode (frontend/src/suite_paths.hpp): which data folder the PC launcher picks, and the copy into a portable
-// folder (what it carries, what it leaves, that it never overwrites).
+// folder (what it carries, what it leaves, which copy wins, overlapping folders, and a copy cut short).
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -110,6 +110,88 @@ static void test_copy(const fs::path& tmp) {
     CHECK(sp::copy_data(tmp / "missing", to).empty());
 }
 
+
+static void test_overlap(const fs::path& tmp) {
+    const fs::path from = tmp / "overlap" / "pc";
+    write(from / "games/ph/saves/AZEE.sav", "pc save");
+    // The destination inside the source copied into itself, level after level. It is refused, and nothing is made.
+    CHECK(!sp::copy_data(from, from / "PhantomTracks" / "data").empty());
+    CHECK(!fs::exists(from / "PhantomTracks"));
+    // The same folder (spelled with a .. in it), and a source inside the destination, are refused too.
+    CHECK(!sp::copy_refusal(from, from / "games" / "..").empty());
+    CHECK(!sp::copy_refusal(from, tmp / "overlap").empty());
+    // A folder whose name only starts the same is not inside it.
+    CHECK(sp::copy_refusal(from, tmp / "overlap" / "pc2" / "data").empty());
+    CHECK(sp::copy_data(from, tmp / "overlap" / "pc2" / "data").empty());
+    CHECK(read(tmp / "overlap" / "pc2" / "data" / "games/ph/saves/AZEE.sav") == "pc save");
+}
+
+static void test_which_copy(const fs::path& tmp) {
+    const fs::path from = tmp / "choice" / "pc", to = tmp / "choice" / "usb" / "data";
+    write(from / "shared.ini", "scale=4\n");
+    write(from / "games/ph/saves/AZEE.sav", "newer pc save");
+    write(from / "games/st/saves/BKIE.sav", "pc st save");
+    CHECK(!sp::has_saves(to));
+    write(to / "games/ph/settings.ini", "renderer=gl\n");  // (settings alone are not saves)
+    CHECK(!sp::has_saves(to));
+    write(to / "shared.ini", "scale=3\n");
+    write(to / "games/ph/saves/AZEE.sav", "older portable save");
+    write(to / "games/ph/states/resume.state", "portable only");
+    CHECK(sp::has_saves(to));
+
+    // Keep portable: what is there stays, only what is missing arrives.
+    CHECK(sp::copy_data(from, to).empty());
+    CHECK(read(to / "games/ph/saves/AZEE.sav") == "older portable save");
+    CHECK(read(to / "games/st/saves/BKIE.sav") == "pc st save");
+    CHECK(!fs::exists(to / "portable-backup"));
+
+    // Use this PC's, after being asked: matching files are the PC's, the portable ones they replaced are set
+    // aside whole, a file only in the portable copy stays, and the PC copy is untouched.
+    CHECK(sp::copy_data(from, to, nullptr, sp::ExistingFiles::ReplaceWithBackup).empty());
+    CHECK(read(to / "games/ph/saves/AZEE.sav") == "newer pc save");
+    CHECK(read(to / "shared.ini") == "scale=4\n");
+    CHECK(read(to / "portable-backup/games/ph/saves/AZEE.sav") == "older portable save");
+    CHECK(read(to / "portable-backup/shared.ini") == "scale=3\n");
+    CHECK(read(to / "games/ph/states/resume.state") == "portable only");
+    CHECK(read(from / "games/ph/saves/AZEE.sav") == "newer pc save");
+    CHECK(!sp::copy_incomplete(to));
+
+    // A second such choice does not overwrite the first backup.
+    write(from / "games/ph/saves/AZEE.sav", "newest pc save");
+    CHECK(sp::copy_data(from, to, nullptr, sp::ExistingFiles::ReplaceWithBackup).empty());
+    CHECK(read(to / "games/ph/saves/AZEE.sav") == "newest pc save");
+    CHECK(read(to / "portable-backup/games/ph/saves/AZEE.sav") == "older portable save");
+    CHECK(read(to / "portable-backup-2/games/ph/saves/AZEE.sav") == "newer pc save");
+}
+
+static void test_cut_short(const fs::path& tmp) {
+    const fs::path from = tmp / "retry" / "pc", to = tmp / "retry" / "usb" / "data";
+    write(from / "shared.ini", "scale=3\n");
+    write(from / "games/ph/saves/AZEE.sav", "pc save");
+    CHECK(sp::should_offer_copy(to, from));  // (a new, empty portable folder)
+
+    // A copy that fails partway (here a file sits where games/ has to go): the marker stays, so the offer comes
+    // back even though the folder is no longer empty.
+    write(to / "games", "in the way");
+    CHECK(!sp::copy_data(from, to).empty());
+    CHECK(sp::copy_incomplete(to));
+    CHECK(sp::should_offer_copy(to, from));
+
+    // The retry finishes it and takes the marker away; a finished folder is not offered again.
+    fs::remove(to / "games");
+    CHECK(sp::copy_data(from, to).empty());
+    CHECK(read(to / "games/ph/saves/AZEE.sav") == "pc save");
+    CHECK(!sp::copy_incomplete(to));
+    CHECK(!sp::should_offer_copy(to, from));
+
+    // A folder started empty in, and played in since, has no marker and is not offered the copy again.
+    const fs::path empty = tmp / "retry" / "empty" / "data";
+    write(empty / "games/ph/settings.ini", "renderer=gl\n");
+    CHECK(!sp::should_offer_copy(empty, from));
+    // Nothing on this PC to copy: no offer either.
+    CHECK(!sp::should_offer_copy(tmp / "retry" / "fresh", tmp / "retry" / "missing"));
+}
+
 static void test_marker(const fs::path& tmp) {
     const fs::path prog = tmp / "marker";
     fs::create_directories(prog);
@@ -127,6 +209,9 @@ int main() {
     test_program_folder();
     test_skip();
     test_copy(tmp);
+    test_overlap(tmp);
+    test_which_copy(tmp);
+    test_cut_short(tmp);
     test_marker(tmp);
     fs::remove_all(tmp);
     if (failures) return 1;

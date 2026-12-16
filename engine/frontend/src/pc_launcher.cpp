@@ -2055,7 +2055,7 @@ void Window::draw_settings(const View& view, const std::vector<Stop>& stops, uin
         draw_action_row("Built game", view.game_line, Action::Rebuild, "Rebuild");
         draw_action_row("Data folder", view.data_dir, Action::OpenFolder, "Open folder");
         // (drawn even when the button is off: its line says where the data is)
-        if (view.suite_settings) draw_action_row("Portable copy", view.portable_line, Action::MakePortable, "Make portable");
+        if (view.suite_settings) draw_action_row("Portable copy", view.portable_line, Action::MakePortable, view.portable_button.c_str());
         draw_action_row("Uninstall game", "Removes ROM and compiled binary; keeps saves", Action::Uninstall, "Uninstall");
         if (!view.games.empty() &&
             view.games[size_t(std::clamp(view.selected_game, 0, int(view.games.size()) - 1))].can_import_legacy) {

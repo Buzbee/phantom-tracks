@@ -549,12 +549,13 @@ const ntr::GameDescriptor* keep_rom_copy(const fs::path& picked, const fs::path&
 // Copies the launcher's data into a portable folder (suite_paths.hpp), on a thread, with the build screen's progress bar:
 // a ROM and two built games can take a while on a USB stick.
 std::string copy_data_with_progress(ntr::launcher::Window& win, const ntr::launcher::View& view, const fs::path& from,
-                                    const fs::path& to) {
+                                    const fs::path& to,
+                                    ntr::suite_paths::ExistingFiles existing = ntr::suite_paths::ExistingFiles::Keep) {
     std::atomic<int> pct{0};
     std::atomic<bool> done{false};
     std::string err;
     std::thread worker([&] {
-        err = ntr::suite_paths::copy_data(from, to, &pct);
+        err = ntr::suite_paths::copy_data(from, to, &pct, existing);
         done = true;
     });
     const uint64_t t0 = SDL_GetTicks();
@@ -1368,26 +1369,28 @@ int main(int argc, char* argv[]) {
     if (!portable_error.empty())
         SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, "Portable copy", portable_error.c_str(), nullptr);
     // A new portable copy (an empty data folder) on a PC that has the launcher's data: offer to bring it along.
-    {
-        std::error_code ec;
-        if (portable && !fs::exists(data_root / "games", ec) && !fs::exists(data_root / "shared.ini", ec) &&
-            fs::is_directory(per_user_root / "games", ec)) {
-            const SDL_MessageBoxButtonData buttons[] = {
-                {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Copy"},
-                {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Start empty"},
-            };
-            const std::string msg = "This is a portable copy (portable.txt). Copy your games, saves and settings from "
-                                    "this PC into it?\n\nFrom: " + u8(per_user_root) + "\nTo: " + u8(data_root) +
-                                    "\n\nThe copy on this PC stays as it is.";
-            const SDL_MessageBoxData box{SDL_MESSAGEBOX_INFORMATION, nullptr, "Portable copy", msg.c_str(), 2, buttons,
-                                         nullptr};
-            int choice = 0;
-            if (SDL_ShowMessageBox(&box, &choice) && choice == 1) {
-                ntr::launcher::View v;
-                v.app_name = "Phantom Tracks";
-                const std::string err = copy_data_with_progress(win, v, per_user_root, data_root);
-                if (!err.empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Portable copy", err.c_str(), nullptr);
-            }
+    // A copy that failed partway left its marker behind, so it is offered again even though games/ exists; the
+    // files that did arrive are kept and only the missing ones are copied.
+    if (portable && ntr::suite_paths::should_offer_copy(data_root, per_user_root)) {
+        const bool again = ntr::suite_paths::copy_incomplete(data_root);
+        const SDL_MessageBoxButtonData buttons[] = {
+            {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, again ? "Copy again" : "Copy"},
+            {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, again ? "Not now" : "Start empty"},
+        };
+        const std::string msg =
+            (again ? "The copy into this portable folder did not finish. Copy the missing games, saves and "
+                     "settings from this PC again? The files that did arrive are kept."
+                   : "This is a portable copy (portable.txt). Copy your games, saves and settings from this PC into it?") +
+            std::string("\n\nFrom: ") + u8(per_user_root) + "\nTo: " + u8(data_root) +
+            "\n\nThe copy on this PC stays as it is.";
+        const SDL_MessageBoxData box{SDL_MESSAGEBOX_INFORMATION, nullptr, "Portable copy", msg.c_str(), 2, buttons,
+                                     nullptr};
+        int choice = 0;
+        if (SDL_ShowMessageBox(&box, &choice) && choice == 1) {
+            ntr::launcher::View v;
+            v.app_name = "Phantom Tracks";
+            const std::string err = copy_data_with_progress(win, v, per_user_root, data_root);
+            if (!err.empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Portable copy", err.c_str(), nullptr);
         }
     }
 
@@ -1584,11 +1587,15 @@ int main(int argc, char* argv[]) {
         view.rom_note = active_ge.rom_note;
         view.game_line = active_ge.game_line;
         view.data_dir = u8(active_dir);
-        view.portable_line = portable ? "On: everything is in " + u8(data_root)
-                           : root.kind == ntr::suite_paths::RootKind::CommandLine
-                               ? "Off: --data-dir " + u8(data_root)
-                               : "Off: keep games, saves and settings beside the program (USB stick, other drive)";
-        view.can_make_portable = root.kind == ntr::suite_paths::RootKind::PerUser;
+        const bool portable_incomplete = portable && ntr::suite_paths::copy_incomplete(data_root);
+        view.portable_line = portable_incomplete
+                                 ? "The copy from this PC did not finish: copy the missing files again"
+                             : portable ? "On: everything is in " + u8(data_root)
+                             : root.kind == ntr::suite_paths::RootKind::CommandLine
+                                 ? "Off: --data-dir " + u8(data_root)
+                                 : "Off: keep games, saves and settings beside the program (USB stick, other drive)";
+        view.can_make_portable = root.kind == ntr::suite_paths::RootKind::PerUser || portable_incomplete;
+        view.portable_button = portable_incomplete ? "Copy again" : "Make portable";
         view.resume_time = active_ge.resume_time;
         view.can_play = active_ge.can_play, view.old_build = active_ge.old_build;
 
@@ -1905,21 +1912,61 @@ int main(int argc, char* argv[]) {
             continue;
         }
         if (act == ntr::launcher::Action::MakePortable && view.can_make_portable) {
+            if (portable) {  // (a copy that did not finish: the missing files only, what arrived is kept)
+                std::error_code ec;
+                std::string err = fs::is_directory(per_user_root / "games", ec)
+                                      ? copy_data_with_progress(win, view, per_user_root, data_root)
+                                      : "There is no Phantom Tracks data on this PC to copy from (" +
+                                            u8(per_user_root) + ").";
+                if (!err.empty()) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Portable copy", err.c_str(), nullptr);
+                else toast_msg = "Portable copy finished";
+                continue;
+            }
             const fs::path to = program_dir / ntr::suite_paths::kDataFolder;
-            const SDL_MessageBoxButtonData buttons[] = {
-                {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Make portable"},
-                {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
-            };
-            const std::string msg = "Keep Phantom Tracks' games, saves and settings beside the program from now on?\n\n"
-                                    "They are copied to " + u8(to) + " and the launcher starts again from there. "
-                                    "The copy in " + u8(data_root) + " stays as it is.";
-            const SDL_MessageBoxData box{SDL_MESSAGEBOX_INFORMATION, nullptr, "Make portable", msg.c_str(), 2, buttons,
-                                         nullptr};
-            int choice = 0;
-            if (!SDL_ShowMessageBox(&box, &choice) || choice != 1) continue;
+            if (const std::string refusal = ntr::suite_paths::copy_refusal(data_root, to); !refusal.empty()) {
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Make portable", refusal.c_str(), nullptr);
+                continue;
+            }
+            // A data folder with saves in it already (portable.txt was deleted, play went on in the per-user
+            // folder, Make portable is pressed again): never restart on one copy without asking which. Cancel
+            // is the default, the per-user copy stays either way, and replaced files are set aside, not lost.
+            ntr::suite_paths::ExistingFiles existing = ntr::suite_paths::ExistingFiles::Keep;
+            if (ntr::suite_paths::has_saves(to)) {
+                const SDL_MessageBoxButtonData buttons[] = {
+                    {0, 1, "Use this PC's"},
+                    {0, 2, "Keep portable"},
+                    {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT | SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
+                };
+                const std::string msg =
+                    "The portable folder already has saves in it. Which copy should Phantom Tracks use?\n\n"
+                    "Use this PC's: the games, saves and settings in " +
+                    u8(data_root) + " replace the matching files in " + u8(to) +
+                    ". The portable files they replace are moved into portable-backup inside it, and files only "
+                    "in the portable folder stay.\n\n"
+                    "Keep portable: the saves already in " +
+                    u8(to) + " stay, and only missing files are copied over.\n\n"
+                             "The copy on this PC stays as it is either way.";
+                const SDL_MessageBoxData box{SDL_MESSAGEBOX_INFORMATION, nullptr, "Make portable", msg.c_str(), 3,
+                                             buttons, nullptr};
+                int choice = 0;
+                if (!SDL_ShowMessageBox(&box, &choice) || choice == 0) continue;
+                if (choice == 1) existing = ntr::suite_paths::ExistingFiles::ReplaceWithBackup;
+            } else {
+                const SDL_MessageBoxButtonData buttons[] = {
+                    {SDL_MESSAGEBOX_BUTTON_RETURNKEY_DEFAULT, 1, "Make portable"},
+                    {SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, 0, "Cancel"},
+                };
+                const std::string msg = "Keep Phantom Tracks' games, saves and settings beside the program from now on?\n\n"
+                                        "They are copied to " + u8(to) + " and the launcher starts again from there. "
+                                        "The copy in " + u8(data_root) + " stays as it is.";
+                const SDL_MessageBoxData box{SDL_MESSAGEBOX_INFORMATION, nullptr, "Make portable", msg.c_str(), 2, buttons,
+                                             nullptr};
+                int choice = 0;
+                if (!SDL_ShowMessageBox(&box, &choice) || choice != 1) continue;
+            }
             // (the copy first, the marker last: a copy cut short leaves the launcher on the per-user folder)
             std::string err = ntr::suite_paths::check_writable(program_dir);
-            if (err.empty()) err = copy_data_with_progress(win, view, data_root, to);
+            if (err.empty()) err = copy_data_with_progress(win, view, data_root, to, existing);
             if (err.empty()) err = ntr::suite_paths::write_marker(program_dir);
             if (!err.empty()) {
                 SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Make portable", err.c_str(), nullptr);
