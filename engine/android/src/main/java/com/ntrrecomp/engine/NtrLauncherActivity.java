@@ -147,6 +147,37 @@ public class NtrLauncherActivity extends Activity {
                 rom().isFile(), false)) music.preloadPuzzle(rom());
     }
 
+    /** The PC launcher's --game / --continue / --start (GitHub issue #134), as intent extras, from adb or a shortcut app:
+     *  am start -n com.phantomtracks.app/.LauncherActivity --es game st [--ez continue true | --ez start true].
+     *  A game that is not installed, or needs building first, opens on the launcher as from a tap (refresh() starts that
+     *  build); an unknown game id leaves the launcher as it was. Each extra is used once, so coming back from the game
+     *  shows the launcher. */
+    private void startFromIntent() {
+        final Intent in = getIntent();
+        if (in == null || building) return;
+        final String id = in.getStringExtra("game");
+        final boolean cont = in.getBooleanExtra("continue", false);
+        final boolean start = in.getBooleanExtra("start", false);
+        in.removeExtra("game");
+        in.removeExtra("continue");
+        in.removeExtra("start");
+        if (id != null && registry.isSuite()) {
+            boolean known = false;
+            for (GameConfig g : registry.games()) known |= g.gameId.equals(id);
+            if (!known) {
+                android.util.Log.w("NtrLauncher", "intent extra game=" + id + ": no such game");
+                return;
+            }
+            selectGame(registry.byId(id));
+        }
+        if (!cont && !start) return;
+        final boolean ready = rom().isFile() && (!cfg.shell || module().isFile()) && !moduleStale();
+        if (!ready) return;
+        final Intent game = new Intent(this, cfg.gameActivityClass);
+        if (cont) game.putExtra(NtrGameActivity.EXTRA_CONTINUE, true);
+        launchGame(game);
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -229,6 +260,7 @@ public class NtrLauncherActivity extends Activity {
             launchGame(new Intent(this, cfg.gameActivityClass).putExtra("unpaced", !paced).putExtra("exit_after", n)
                     .putExtra(NtrGameActivity.EXTRA_CONTINUE, cont));
         }
+        startFromIntent();
         if (getIntent() != null && getIntent().getBooleanExtra(EXTRA_RELAUNCH, false)) {
             getIntent().removeExtra(EXTRA_RELAUNCH);
             if (resume("state").isFile()) relaunchWhenGameGone(System.currentTimeMillis() + 4000);
