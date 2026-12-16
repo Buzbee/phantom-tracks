@@ -77,7 +77,7 @@ void Music::set_volume(double gain) { std::lock_guard<std::mutex> g(lock_); volu
 void Music::stop() {
     SDL_AudioStream* s = nullptr;
     { std::lock_guard<std::mutex> g(lock_);
-      gate_.invalidate(); shot_gate_.invalidate(); s = stream_; stream_ = nullptr;
+      gate_.invalidate(); s = stream_; stream_ = nullptr;
       samples_.clear(); shot_.clear(); key_.clear(); at_ = loop_ = shot_at_ = 0; gain_ = target_ = 0; }
     status_ = Status::None;
     if (s) SDL_DestroyAudioStream(s);  // outside the lock the callback takes
@@ -86,7 +86,7 @@ void Music::ensure(const Want& want) {
     uint64_t generation;
     { std::lock_guard<std::mutex> g(lock_);
       if (want.key == key_) return;  // never restarts on redraw, skip or replay
-      key_ = want.key; rom_ = want.rom; target_ = 0;  // the old one fades out (0.25 s)
+      key_ = want.key; target_ = 0;  // the old one fades out (0.25 s)
       gate_.invalidate(); generation = gate_.begin(); }
     if (!want.enabled || (want.file.empty() && (want.rom.empty() || want.track < 0))) { status_ = Status::None; return; }
     status_ = Status::Making;
@@ -121,25 +121,6 @@ void Music::load(Want want, uint64_t generation) {
       samples_ = std::move(samples); loop_ = loop; at_ = 0; gain_ = 0; target_ = 1; }
     status_ = Status::On;
 }
-void Music::shot(fs::path rom, int entry, double gain) {
-    if (rom.empty()) return;
-    uint64_t generation;
-    { std::lock_guard<std::mutex> g(lock_); generation = shot_gate_.begin(); }
-    open_stream();
-    std::thread([this, rom, entry, gain, generation] {
-        gateway::Song s; std::string e;
-        if (!gateway::render_archive_sequence(rom, 0, entry, s, e)) return;
-        level(s.samples);
-        std::lock_guard<std::mutex> g(lock_);
-        if (!shot_gate_.accept(generation)) return;  // stopped for a launch meanwhile: dropped
-        shot_ = std::move(s.samples); shot_at_ = 0; shot_gain_ = gain;
-    }).detach();
-}
-void Music::trigger_puzzle() {
-    fs::path rom; { std::lock_guard<std::mutex> g(lock_); rom = rom_; }
-    shot(rom, 1, .55);
-}
-void Music::trigger_nav(fs::path ph_rom) { shot(std::move(ph_rom), 29, .30); }
 void Music::preload_launch(fs::path rom, std::string game, int choice) {
     if (rom.empty() || launcher_ux::clamp_launch_sound(choice) == launcher_ux::kLaunchOff) return;
     const std::string key = launch_key_of(rom, game, choice);
@@ -169,7 +150,7 @@ void Music::launch_jingle(fs::path rom, std::string game, int choice) {
     // The music stops first, whatever happens next: no late track render
     // can resurrect under the jingle or the game.
     { std::lock_guard<std::mutex> g(lock_);
-      gate_.invalidate(); shot_gate_.invalidate();
+      gate_.invalidate();
       samples_.clear(); shot_.clear(); key_.clear(); at_ = loop_ = shot_at_ = 0; gain_ = target_ = 0; }
     status_ = Status::None;
     if (samples.empty() && !render_launch(rom, game, choice, samples)) return;

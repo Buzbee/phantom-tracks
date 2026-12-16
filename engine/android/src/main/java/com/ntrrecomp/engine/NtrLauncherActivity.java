@@ -120,10 +120,12 @@ public class NtrLauncherActivity extends Activity {
                 && LauncherUx.launchJingleWanted(sounds, launchSound, rom().isFile(), straightToGame())) {
             // Music stops inside; the chosen jingle (that game's ROM, in memory, preloaded)
             // plays while the launcher is still in front, then the game starts. Capped, and
-            // any failure launches at once. Sounds off never delays anything.
-            music.playLaunchJingle(cfg.gameId, launchSound, rom(), () -> look.root.post(() -> {
-                if (!isFinishing()) startActivity(intent);
-            }));
+            // any failure launches at once. Off never delays anything.
+            music.playLaunchJingle(cfg.gameId, launchSound, rom(),
+                    ux.getInt(LauncherUx.KEY_VOLUME, LauncherUx.DEFAULT_VOLUME),
+                    () -> look.root.post(() -> {
+                        if (!isFinishing()) startActivity(intent);
+                    }));
             return;
         }
         if (music != null) music.stop();
@@ -208,20 +210,8 @@ public class NtrLauncherActivity extends Activity {
         getSharedPreferences(SUITE_PREFS, MODE_PRIVATE).edit().putString(PREF_SELECTED_GAME, cfg.gameId).apply();
         look.setGameConfig(cfg);
         refresh();
-        // Provisional launcher sounds, default off, on game select (launch jingle: see launchGame). On is the puzzle candidate from this game's ROM; try-the-fairy is the
-        // fairy candidate from Phantom Hourglass's, as on PC. In memory only, silence without
-        // a ROM.
-        final int sounds = LauncherUx.clampSounds(getSharedPreferences(SUITE_PREFS, MODE_PRIVATE)
-                .getInt(LauncherUx.KEY_LAUNCHER_SOUNDS, 0));
-        if (music != null && sounds != 0 && !straightToGame()) {
-            if (sounds == 2) {
-                final GameConfig ph = registry.byId("ph");
-                music.triggerShot(LauncherMusic.SHOT_FAIRY,
-                        new File(GameRegistry.filesDir(this, ph), ph.romRelPath));
-            } else {
-                music.triggerShot(LauncherMusic.SHOT_PUZZLE, rom());
-            }
-        }
+        // Selection only changes the game, its music and the preload (in refresh): no
+        // sound here. The launch sound is on Play, Start and Resume only (launchGame).
     }
 
     @Override

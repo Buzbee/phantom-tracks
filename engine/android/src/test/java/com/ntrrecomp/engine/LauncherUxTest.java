@@ -84,7 +84,7 @@ public class LauncherUxTest {
     @Test public void launchJingleGateAndCap() {
         assertFalse(LauncherUx.launchJingleWanted(0, 0, true, false));   // sounds off: no delay
         assertTrue(LauncherUx.launchJingleWanted(1, 0, true, false));
-        assertTrue(LauncherUx.launchJingleWanted(2, 0, true, false));    // fairy mode still jingles, as PC
+        assertTrue(LauncherUx.launchJingleWanted(2, 0, true, false));    // legacy sounds=2 is on
         assertTrue(LauncherUx.launchJingleWanted(1, LauncherUx.LAUNCH_GEM, true, false));
         assertFalse(LauncherUx.launchJingleWanted(1, LauncherUx.LAUNCH_OFF, true, false));
         assertFalse(LauncherUx.launchJingleWanted(2, LauncherUx.LAUNCH_OFF, true, false));
@@ -98,6 +98,36 @@ public class LauncherUxTest {
         assertEquals(3300, LauncherUx.launchJingleMs(32000 * 2 * 3300 / 1000, 32000, 2)); // the gem, whole
         assertEquals(4500, LauncherUx.launchJingleMs(32000 * 2 * 10, 32000, 2)); // capped
         assertEquals(0, LauncherUx.launchJingleMs(0, 32000, 2));
+    }
+
+    @Test public void launchSoundRowMigration() {
+        // Callers read a missing sounds key as 0 and a missing choice as the puzzle, so a
+        // fresh install (0, puzzle) is Off, and sounds off is Off whatever choice is stored.
+        assertEquals(LauncherUx.LAUNCH_OFF,
+                LauncherUx.launchRowChoice(0, LauncherUx.LAUNCH_PUZZLE));
+        for (int choice = 0; choice <= LauncherUx.LAUNCH_OFF; choice++)
+            assertEquals(LauncherUx.LAUNCH_OFF, LauncherUx.launchRowChoice(0, choice));
+        assertEquals(LauncherUx.LAUNCH_PUZZLE,
+                LauncherUx.launchRowChoice(1, LauncherUx.LAUNCH_PUZZLE));
+        // The legacy fairy test (sounds=2) is simply on: no stored choice stays the puzzle,
+        // and a stored sound is kept under either on value.
+        assertEquals(LauncherUx.LAUNCH_PUZZLE,
+                LauncherUx.launchRowChoice(2, LauncherUx.LAUNCH_PUZZLE));
+        for (int choice = LauncherUx.LAUNCH_ITEM; choice <= LauncherUx.LAUNCH_GEM; choice++) {
+            assertEquals(choice, LauncherUx.launchRowChoice(1, choice));
+            assertEquals(choice, LauncherUx.launchRowChoice(2, choice));
+        }
+        assertEquals(LauncherUx.LAUNCH_OFF, LauncherUx.launchRowChoice(1, LauncherUx.LAUNCH_OFF));
+        assertEquals(LauncherUx.LAUNCH_OFF, LauncherUx.launchRowChoice(2, LauncherUx.LAUNCH_OFF));
+        // Unknown values: a choice nobody offered is the puzzle, sounds below 0 is off and
+        // above 2 clamps to legacy on.
+        assertEquals(LauncherUx.LAUNCH_PUZZLE, LauncherUx.launchRowChoice(1, -1));
+        assertEquals(LauncherUx.LAUNCH_PUZZLE, LauncherUx.launchRowChoice(2, 99));
+        assertEquals(LauncherUx.LAUNCH_OFF, LauncherUx.launchRowChoice(-1, LauncherUx.LAUNCH_GEM));
+        assertEquals(LauncherUx.LAUNCH_GEM, LauncherUx.launchRowChoice(7, LauncherUx.LAUNCH_GEM));
+        // The launch gate follows the row.
+        assertFalse(LauncherUx.launchJingleWanted(0, LauncherUx.LAUNCH_GEM, true, false));
+        assertTrue(LauncherUx.launchJingleWanted(2, LauncherUx.LAUNCH_PUZZLE, true, false));
     }
 
     @Test public void layoutGate() {

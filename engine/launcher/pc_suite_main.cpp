@@ -1000,13 +1000,11 @@ void append_launcher_rows(std::vector<ntr::launcher::Option>& opts,
     row("Opens on", {"Last played", "Phantom Hourglass", "Spirit Tracks"},
         std::clamp(std::atoi(cfg_get(shared, "start", "0").c_str()), 0, 2), Kind::Stepper,
         "The game chosen when the launcher opens.", "start");
-    row("Launcher sounds", {"Off", "On", "On, try the fairy"},
-        ux::clamp_sounds(std::atoi(cfg_get(shared, "launcher_sounds", "0").c_str())), Kind::Stepper,
-        "From your own ROM, in memory only. Silence before a ROM. The fairy is a candidate to hear.",
-        "launcher_sounds");
     row("Launch sound", {"Puzzle solved", "Item get", "Small item", "Heart container", "Gem", "Off"},
-        ux::clamp_launch_sound(std::atoi(cfg_get(shared, "launch_sound", "0").c_str())), Kind::Stepper,
-        "On Play and Continue, from that game's own ROM, when launcher sounds are on. The game starts when it ends.",
+        ux::launch_row_choice(std::atoi(cfg_get(shared, "launcher_sounds", "0").c_str()),
+                              std::atoi(cfg_get(shared, "launch_sound", "0").c_str())),
+        Kind::Stepper,
+        "On Play, Start and Resume only, from that game's own ROM, in memory only. The game starts when it ends.",
         "launch_sound");
     row("Intro motion", {"Full", "Fade only"}, cfg_get(shared, "splash_fade", "0") != "0" ? 1 : 0, Kind::Stepper,
         "Plays every time the launcher opens. Any button skips it.", "splash_fade");
@@ -1567,10 +1565,6 @@ int main(int argc, char* argv[]) {
                 std::atoi(cfg_get(shared_cfg, "launch_sound", "0").c_str()), !active_rom.empty()))
             music.preload_launch(active_rom, active_desc.id,
                                  std::atoi(cfg_get(shared_cfg, "launch_sound", "0").c_str()));
-        if (ntr::launcher_ux::clamp_sounds(std::atoi(cfg_get(shared_cfg, "launcher_sounds", "0").c_str())) == 2) {
-            const fs::path ph_rom = kept_rom(data_root / "games" / "ph", games[0]);
-            view.on_navigate = [&music, ph_rom] { music.trigger_nav(ph_rom); };
-        }
         {
             std::string help = music_files.empty()
                 ? "From your ROM. For your own, put 16 bit .wav files in the music folder."
@@ -1732,7 +1726,16 @@ int main(int argc, char* argv[]) {
                     if (key == "ov_tex_filter") erase_scoped_key(shared_ini_path, game_inis, scope, "textures");
                     if (key == "ov_frame_rate") erase_scoped_key(shared_ini_path, game_inis, scope, "interpolate");
                 }
-            } else if (key == "volume" || key == "start" || key == "launcher_sounds" || key == "launch_sound" || key == "splash_fade") {
+            } else if (key == "launch_sound") {
+                // One row, two stored keys (launcher_ux_logic.hpp): a sound
+                // turns sounds on, Off turns them off, so the derived row
+                // and the launch gate always read back what was chosen.
+                auto sh = ntr::suite_cfg::load_ini(shared_ini_path);
+                const int c = ntr::launcher_ux::clamp_launch_sound(chosen);
+                sh["launch_sound"] = std::to_string(c);
+                sh["launcher_sounds"] = c == ntr::launcher_ux::kLaunchOff ? "0" : "1";
+                ntr::suite_cfg::save_ini(shared_ini_path, sh);
+            } else if (key == "volume" || key == "start" || key == "splash_fade") {
                 auto sh = ntr::suite_cfg::load_ini(shared_ini_path);
                 sh[key] = std::to_string(chosen);
                 ntr::suite_cfg::save_ini(shared_ini_path, sh);
@@ -1938,8 +1941,9 @@ int main(int argc, char* argv[]) {
             }
             // The chosen jingle, whole, before anything spawns: music.stop()
             // below used to land a moment after an asynchronous render
-            // started, so on PC the puzzle never sounded at all. Sounds
-            // off, launch sound off, or any failure delays nothing.
+            // started, so on PC the puzzle never sounded at all. Play and
+            // Continue only, never a test state; Off or any failure
+            // delays nothing.
             if ((act == ntr::launcher::Action::Play || act == ntr::launcher::Action::Continue) &&
                 ntr::launcher_ux::launch_jingle_wanted(
                     std::atoi(cfg_get(shared_cfg, "launcher_sounds", "0").c_str()),

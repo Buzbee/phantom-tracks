@@ -119,27 +119,6 @@ JNIEXPORT jlongArray JNICALL Java_com_ntrrecomp_engine_LauncherMusic_nativeEnsur
     return out;
 }
 
-// One short provisional sound, in memory only, levelled the PC way: kind 0 is the puzzle
-// candidate (archive 0, entry 1), kind 1 the fairy candidate (PH archive 0, entry 29).
-// Both are candidates to hear, default off, and nothing is written down.
-JNIEXPORT jshortArray JNICALL Java_com_ntrrecomp_engine_LauncherMusic_nativeShot(JNIEnv* env, jclass,
-                                                                                  jstring rom_path,
-                                                                                  jint kind) {
-    const fs::path rom = from_java(env, rom_path);
-    if (rom.empty()) return nullptr;
-    gateway::Song s;
-    std::string err;
-    if (!gateway::render_archive_sequence(rom, 0, kind == 1 ? 29 : 1, s, err)) return nullptr;
-    if (s.samples.size() < 2) return nullptr;
-    int peak = 1;
-    for (int16_t v : s.samples) peak = std::max(peak, std::abs(int(v)));
-    const double level = std::min(8.0, 14000.0 / peak);
-    for (auto& v : s.samples) v = int16_t(std::clamp(v * level, -32768.0, 32767.0));
-    jshortArray out = env->NewShortArray(jsize(s.samples.size()));
-    if (out) env->SetShortArrayRegion(out, 0, jsize(s.samples.size()), s.samples.data());
-    return out;
-}
-
 // The chosen launch jingle from that game's own ROM, in memory only and levelled the PC way:
 // the puzzle is a sequence-archive effect in both games, the rest are short sequences that
 // end, and which sequence is which is the shared launcher_ux mapping, so the phone and the

@@ -215,19 +215,27 @@ inline bool picture_cache_current(const PictureStamp& cached, const PictureStamp
     return now.present && cached.present && cached.path == now.path && cached.mtime == now.mtime &&
            cached.size == now.size;
 }
+// 0 off, 1 on, 2 the retired test mode: still accepted as on so an old
+// config keeps its launch sound, but never written again.
 inline int clamp_sounds(int v) { return std::clamp(v, 0, 2); }
 
-// The launch jingle, chosen once for both games: puzzle solved is the
-// default whenever launcher sounds are on, so an old config (or a fresh
-// install that turns sounds on) hears exactly what it heard before this
-// row existed. Off here silences Play/Continue only; the sounds row above
-// it still owns game-select and the fairy. An unknown value is the puzzle,
-// never a surprise silence.
+// The launch jingle, chosen once for both games, and the only launcher
+// sound there is: it plays on Play/Continue and nowhere else, never on
+// focus, selection or navigation. One row shows it, with Off as a choice;
+// the two stored keys behind the row stay for compatibility. Sounds off
+// (or missing, a fresh install) shows Off whatever launch_sound says;
+// sounds on, legacy 2 included, shows the stored choice, where missing
+// reads as the puzzle and an unknown value is the puzzle too, never a
+// surprise silence. Choosing a sound writes launcher_sounds=1 with it;
+// choosing Off writes launch_sound=5 and launcher_sounds=0.
 inline constexpr int kLaunchPuzzle = 0, kLaunchItem = 1, kLaunchSmallItem = 2,
                      kLaunchHeart = 3, kLaunchGem = 4, kLaunchOff = 5;
 inline int clamp_launch_sound(int v) { return v >= 0 && v <= kLaunchOff ? v : kLaunchPuzzle; }
+inline int launch_row_choice(int sounds, int choice) {
+    return clamp_sounds(sounds) == 0 ? kLaunchOff : clamp_launch_sound(choice);
+}
 inline bool launch_jingle_wanted(int sounds, int choice, bool has_rom) {
-    return clamp_sounds(sounds) != 0 && clamp_launch_sound(choice) != kLaunchOff && has_rom;
+    return launch_row_choice(sounds, choice) != kLaunchOff && has_rom;
 }
 // Where a choice lives in that game's own sound archive: -1 for the puzzle
 // (a sequence-archive effect, both games) and for off, else the sequence

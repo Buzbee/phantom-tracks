@@ -29,7 +29,6 @@ import java.util.Map;
 final class LauncherMusic {
     enum Status { None, Making, On, Failed }
 
-    static final int SHOT_PUZZLE = 0, SHOT_FAIRY = 1;
     private static final int RATE = 32000, CHANNELS = 2, CHUNK_FRAMES = 1024;
 
     private static Boolean loaded;
@@ -52,7 +51,6 @@ final class LauncherMusic {
     private static native void nativeBegin(long generation);
     private static native long[] nativeEnsureTrack(String game, int index, String romPath,
                                                    String cachePath, long generation);
-    private static native short[] nativeShot(String romPath, int kind);
     private static native short[] nativeLaunchShot(String game, String romPath, int choice);
 
     int trackCount(String game) { return available() ? nativeTrackCount(game) : 0; }
@@ -172,26 +170,9 @@ final class LauncherMusic {
         setStatus(Status.On);
     }
 
-    private short[] shotSamples(int kind, File rom) {
-        final String cacheKey = kind + "|" + LauncherUx.fileStamp(rom.getAbsolutePath(),
-                rom.lastModified(), rom.length());
-        synchronized (lock) {
-            final short[] hit = shotCache.get(cacheKey);
-            if (hit != null) return hit;
-        }
-        short[] samples;
-        try {
-            samples = nativeShot(rom.getAbsolutePath(), kind);
-        } catch (RuntimeException e) {
-            return null;
-        }
-        if (samples == null || samples.length < 2) return null;
-        synchronized (lock) { shotCache.put(cacheKey, samples); }
-        return samples;
-    }
-
     private short[] launchSamples(String game, int choice, File rom) {
-        final String cacheKey = "launch|" + game + "|" + LauncherUx.clampLaunchSound(choice) + "|"
+        final int wanted = LauncherUx.clampLaunchSound(choice);
+        final String cacheKey = "launch|" + game + "|" + wanted + "|"
                 + LauncherUx.fileStamp(rom.getAbsolutePath(), rom.lastModified(), rom.length());
         synchronized (lock) {
             final short[] hit = shotCache.get(cacheKey);
@@ -199,8 +180,8 @@ final class LauncherMusic {
         }
         short[] samples;
         try {
-            samples = nativeLaunchShot(game, rom.getAbsolutePath(), choice);
-        } catch (RuntimeException e) {
+            samples = nativeLaunchShot(game, rom.getAbsolutePath(), wanted);
+        } catch (RuntimeException | LinkageError e) {
             return null;
         }
         if (samples == null || samples.length < 2) return null;
@@ -216,84 +197,73 @@ final class LauncherMusic {
         t.start();
     }
 
-    /** The chosen jingle on Play/Continue, from that game's own ROM, in memory only.
-     *  Music stops first; the jingle plays on its own track while the launcher is still in
-     *  front, and done runs after its real length (capped at 4.5 s, headroom over the
-     *  longest sound offered), or at once on any failure or at zero volume, so it is
-     *  neither clipped instantly nor a hostage. */
-    void playLaunchJingle(String game, int choice, File rom, Runnable done) {
-        stop();
+    /** One launch-jingle line for the log: the choice, its length and the stage only. No
+     *  paths and no game data, so a silent launch can be diagnosed from this alone. */
+    private static void logJingle(int choice, long ms, String stage) {
+        android.util.Log.i("NtrLauncher",
+                "launch jingle choice=" + choice + " ms=" + ms + " stage=" + stage);
+    }
+
+    private synchronized boolean writerAlive() {
+        return writerRunning && writer != null && writer.isAlive();
+    }
+
+    /** The chosen jingle on Play, Start or Resume, from that game's own ROM, in memory only.
+     *  It plays through the same AudioTrack writer and mixer as the launcher music, not a
+     *  track of its own: the samples are made first (usually preloaded), the writer is
+     *  started if the music was off and none exists, the music is cleared under the lock and
+     *  the jingle is installed as the one shot, and done runs once the writer has consumed
+     *  it plus a short drain for the track buffer. Never a hostage: no library, no ROM, zero
+     *  volume, a failed render, no writer, a stopped writer or the capped length plus 700 ms
+     *  deadline all launch, each with its stage in the log. */
+    void playLaunchJingle(String game, int choice, File rom, int volume10, Runnable done) {
+        final int wanted = LauncherUx.clampLaunchSound(choice);
         final Thread t = new Thread(() -> {
+            long ms = 0;
             try {
-                if (!available() || rom == null || !rom.isFile()) return;
-                final double gain;
-                synchronized (lock) { gain = .55 * volume; }
-                if (gain <= 0) return;
-                final short[] raw = launchSamples(game, choice, rom);
-                final long ms = raw == null ? 0 : LauncherUx.launchJingleMs(raw.length, RATE, CHANNELS);
-                if (ms <= 0) return;
-                final short[] samples = new short[raw.length];
-                for (int i = 0; i < raw.length; i++) samples[i] = clamp16(raw[i] * gain);
-                final AudioTrack tr = new AudioTrack.Builder()
-                        .setAudioAttributes(new AudioAttributes.Builder()
-                                .setUsage(AudioAttributes.USAGE_GAME)
-                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                                .build())
-                        .setAudioFormat(new AudioFormat.Builder()
-                                .setSampleRate(RATE)
-                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                                .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
-                                .build())
-                        .setBufferSizeInBytes(samples.length * 2)
-                        .setTransferMode(AudioTrack.MODE_STATIC)
-                        .build();
-                try {
-                    if (tr.getState() != AudioTrack.STATE_INITIALIZED) return;
-                    requestFocus();
-                    tr.write(samples, 0, samples.length);
-                    tr.play();
-                    Thread.sleep(ms);
-                } finally {
-                    try { tr.pause(); tr.flush(); } catch (RuntimeException ignored) {}
-                    tr.release();
-                    abandonFocus();
+                setVolume(volume10);
+                if (!available()) { logJingle(wanted, ms, "no-library"); return; }
+                if (rom == null || !rom.isFile()) { logJingle(wanted, ms, "no-rom"); return; }
+                if (LauncherUx.volumeGain(volume10) <= 0) { logJingle(wanted, ms, "zero-volume"); return; }
+                final short[] samples = launchSamples(game, wanted, rom);
+                ms = samples == null ? 0 : LauncherUx.launchJingleMs(samples.length, RATE, CHANNELS);
+                if (ms <= 0) { logJingle(wanted, ms, "render"); return; }
+                startWriter();  // the music may be off, so no writer may exist yet
+                if (!writerAlive()) { logJingle(wanted, ms, "no-writer"); return; }
+                final long generation;
+                synchronized (lock) {
+                    generation = gate.invalidate();  // no late music render can land under it
+                    key = "";
+                    closeSourceLocked();
+                    gain = 0;
+                    target = 0;
+                    shot = samples;
+                    shotAt = 0;
+                    shotGain = .55;
                 }
-            } catch (Exception ignored) {
-                // silence, and the launch still happens below
+                nativeBegin(generation);
+                status = Status.None;  // no callback: a posted refresh must not restart it
+                logJingle(wanted, ms, "playing");
+                final long deadline = System.nanoTime() + (ms + 700) * 1_000_000L;
+                while (true) {
+                    final boolean consumed;
+                    synchronized (lock) { consumed = shot != samples; }
+                    if (consumed) break;
+                    if (!writerAlive()) { logJingle(wanted, ms, "writer-stopped"); return; }
+                    if (System.nanoTime() >= deadline) { logJingle(wanted, ms, "deadline"); return; }
+                    Thread.sleep(10);
+                }
+                Thread.sleep(250);  // drain: the writer buffer is about 128 ms at the coded size
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                logJingle(wanted, ms, "interrupted");
+            } catch (Exception | LinkageError e) {
+                logJingle(wanted, ms, "error");
             } finally {
+                try { stop(); } catch (Exception | LinkageError ignored) {}
                 done.run();
             }
         }, "launcher-jingle");
-        t.setDaemon(true);
-        t.start();
-    }
-
-    /** One short provisional sound from the player's own ROM, in memory only, on game select. */
-    void triggerShot(int kind, File rom) {
-        if (!available() || rom == null || !rom.isFile()) return;
-        startWriter();
-        final long generation = gate.begin();
-        final String cacheKey = kind + "|" + LauncherUx.fileStamp(rom.getAbsolutePath(),
-                rom.lastModified(), rom.length());
-        final Thread t = new Thread(() -> {
-            short[] samples;
-            synchronized (lock) { samples = shotCache.get(cacheKey); }
-            if (samples == null) {
-                try {
-                    samples = nativeShot(rom.getAbsolutePath(), kind);
-                } catch (RuntimeException e) {
-                    samples = null;
-                }
-                if (samples == null || samples.length < 2) return;   // silence, honestly
-                synchronized (lock) { shotCache.put(cacheKey, samples); }
-            }
-            synchronized (lock) {
-                if (!gate.accept(generation)) return;  // stopped for a launch meanwhile: dropped
-                shot = samples;
-                shotAt = 0;
-                shotGain = kind == SHOT_FAIRY ? .30 : .55;
-            }
-        }, "launcher-shot");
         t.setDaemon(true);
         t.start();
     }
