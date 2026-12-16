@@ -44,6 +44,7 @@ enum class Action {
     OpenControllerMap,
     CloseControllerMap,
     ToggleMusic,
+    MakePortable,
 };
 
 enum class Category {
@@ -116,6 +117,9 @@ struct View {
     std::string rom_note;  // shown under the ROM line, in the warning colour
     std::string game_line;
     std::string data_dir;
+    std::string portable_line;       // Settings > Files > Portable copy (suite_paths.hpp)
+    bool can_make_portable = false;  // (the per-user folder is in use, or a portable copy did not finish)
+    std::string portable_button = "Make portable";  // ("Copy again" when a copy did not finish)
     std::string resume_time;
     bool can_play = false;
     bool old_build = false;  // (with can_play: another version built the game, Play builds it again)
