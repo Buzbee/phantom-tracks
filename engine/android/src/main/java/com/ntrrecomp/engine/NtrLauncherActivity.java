@@ -56,22 +56,9 @@ public class NtrLauncherActivity extends Activity {
     /** The recompiled game, for a shell APK (cfg.shell): frontend main.cpp loads it from here when present. */
     private File module() { return new File(gameFiles(), "game/" + cfg.moduleLibName); }
 
-    /** Which app install the game module was built by (lastUpdateTime:versionCode); a newer app rebuilds it. */
-    private File moduleStamp() { return new File(gameFiles(), "game/built-for.txt"); }
-
-    private String appStamp() { return GameBuilder.appStamp(this); }
-
-    /** True when the app was updated since the game was built (the new engine needs the game built again). A module
-     *  without a stamp (copied in by the PC scripts, or built before stamps) is taken as current. */
-    private boolean moduleStale() {
-        if (!cfg.shell || !module().isFile() || !moduleStamp().isFile()) return false;
-        try (BufferedReader r = new BufferedReader(new FileReader(moduleStamp()))) {
-            final String line = r.readLine();
-            return line == null || !line.trim().equals(appStamp());
-        } catch (IOException e) {
-            return false;
-        }
-    }
+    /** True when the app was updated since the game was built (GameBuilder.moduleStale, the
+     *  same check the launcher status shows). */
+    private boolean moduleStale() { return GameBuilder.moduleStale(this, cfg); }
 
     private File save() { return new File(gameFiles(), cfg.saveRelPath); }
 
@@ -299,6 +286,7 @@ public class NtrLauncherActivity extends Activity {
         final LauncherLook.HeroState hs = new LauncherLook.HeroState();
         hs.hasRom = rom().isFile();
         hs.hasModule = !cfg.shell || module().isFile();
+        hs.moduleStale = moduleStale();
         hs.hasResume = resume("state").isFile();
         if (hs.hasResume) hs.resumeTime = resumeTime();
         if (hs.hasRom) hs.romSummary = rom().getName() + " (" + (rom().length() >> 20) + " MB)";
@@ -315,7 +303,7 @@ public class NtrLauncherActivity extends Activity {
                 if (f.isFile() && f.getName().endsWith(".state")) hs.testStates.add(f);
             }
         }
-        if (moduleStale() && !building && hs.hasRom) {
+        if (hs.moduleStale && !building && hs.hasRom) {
             look.root.post(() -> buildGame(true));
         }
 

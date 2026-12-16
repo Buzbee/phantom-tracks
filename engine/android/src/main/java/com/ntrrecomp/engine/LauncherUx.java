@@ -28,6 +28,29 @@ final class LauncherUx {
 
     private LauncherUx() {}
 
+    // ---- Game status --------------------------------------------------------------------------
+
+    static final int STATUS_ROM_REQUIRED = 0, STATUS_NEEDS_BUILD = 1,
+            STATUS_NEEDS_UPDATE = 2, STATUS_READY = 3;
+
+    /** What a game needs before it can play. A built game from an older app install is not
+     *  Ready: selecting it rebuilds it first (GameBuilder.moduleStale), so the status says
+     *  Needs update up front. Stale only counts with a module there to be stale. */
+    static int gameStatus(boolean hasRom, boolean hasModule, boolean moduleStale) {
+        if (!hasRom) return STATUS_ROM_REQUIRED;
+        if (!hasModule) return STATUS_NEEDS_BUILD;
+        return moduleStale ? STATUS_NEEDS_UPDATE : STATUS_READY;
+    }
+
+    static String gameStatusLabel(int status) {
+        switch (status) {
+            case STATUS_READY: return "Ready";
+            case STATUS_NEEDS_UPDATE: return "Needs update";
+            case STATUS_NEEDS_BUILD: return "Needs build";
+            default: return "ROM required";
+        }
+    }
+
     static String musicKey(String game) { return "music_" + game; }
     static String continuePictureKey(String game) { return "continue_picture_" + game; }
 
