@@ -520,7 +520,9 @@ public final class DsPad extends View {
 
     /** The vehicle's touch controls are in use (a vehicle, the setting on, Controls not set to Controller). */
     private boolean vehicleTouch(int vehicleMode) {
-        return vehicleMode == VEHICLE_TRAIN && prefs.getBoolean("vehicle_touch", true) && mode != 1;
+        // Follow the zones actually up, not mode alone: Top/peek train controls count, a map or conversation
+        // keeps the picture all stylus, and no layout leaves neither zones nor pad.
+        return NativeInput.nativeVehicleZonesOn() && prefs.getBoolean("vehicle_touch", true) && mode != 1;
     }
 
     /** The vehicle's touch controls' settings to the game: the controls' size and opacity (the same as this view's),

@@ -690,6 +690,8 @@ struct Shared {
     std::atomic<bool> zelda_key{false}, zelda_pad_up{false};
     std::atomic<uint32_t> train_buttons{0};       // the train's actions held (VehicleButton bits; the main loop, by train_map)
     ntr::VehicleTouchLink vtouch;                 // the vehicle's touch zones: the main loop's fingers (touch_zones.hpp)
+    std::atomic<int> train_hud_gear{0}, train_hud_target{0}, train_hud_queued{0};
+    std::atomic<bool> train_hud_armed{false};
     // Button actions' pointer is up (st_actions.hpp): with the top screen alone shown, the touch screen is shown
     // instead meanwhile (the pointer is there), and the top one again after - one screen, a controller, the whole game.
     std::atomic<bool> pointer_shown{false};
@@ -1005,8 +1007,7 @@ public:
         // the Spirit Flute Left / Right (or the stick) slide the flute, and L, R or X blows (X: else the spin attack).
         // (the flute's overlay stays loaded after the flute is put away: its screen only while the flute's update runs)
         const bool flute_out = st::flute_frame();
-        st::actions::Screen screen = st::actions::screen_of(loaded, st::actions::kOverlaySlots);
-        if (screen == st::actions::Screen::Flute && !flute_out) screen = st::actions::Screen::Other;
+        st::actions::Screen screen = st::actions::screen_of(loaded, st::actions::kOverlaySlots, flute_out);
         if (screen != last_screen_ && st::pad_debug())
             std::fprintf(stderr, "pad: screen %d (frame %llu)\n", int(screen), (unsigned long long)f);
         last_screen_ = screen;
@@ -1019,7 +1020,7 @@ public:
         // there, the cannon), nor the game's (a D-pad patched ROM's own code opens the rail map on Left). With or
         // without Button actions, a patched ROM too. (the main loop sends them as train_buttons, vehicle_binds.hpp)
         const bool train_on = (s_.train.load() & 1) && screen == st::actions::Screen::Train;
-        ntr::pad::vehicle_mode.store(int(train_on ? ntr::VehicleMode::Train : ntr::VehicleMode::None));
+        const bool train_map = train_on && map_open();  // (mode published below, once dialogue is known)
         uint32_t train_buttons = train_on ? s_.train_buttons.load() : 0;
         // A conversation: Link talking (PlayerDemo 3 or 4), or text on the train, with a text box shown - and no map
         // open (the map drawing or the world map: the touch screen is played there). The pointer stays away then, as
@@ -1041,6 +1042,17 @@ public:
         if (dialogue != last_dialogue_ && st::pad_debug())
             std::fprintf(stderr, "pad: dialogue %s (frame %llu)\n", dialogue ? "on" : "off", (unsigned long long)f);
         last_dialogue_ = dialogue;
+        // Real states, as Phantom Hourglass's boat answers: driving, or map/conversation/cutscene where the
+        // picture is the stylus alone and no lever or cord gesture can be queued into the wrong screen. The
+        // pause menu's overlay identity is not verified; its picture is passthrough either way.
+        const bool train_driving = train_on && !train_map && !dialogue && !cutscene;
+        const ntr::VehicleMode train_mode = !train_on ? ntr::VehicleMode::None
+                                            : train_driving ? ntr::VehicleMode::Train : ntr::VehicleMode::Map;
+        if (int(train_mode) != ntr::pad::vehicle_mode.load() && st::pad_debug())
+            std::fprintf(stderr, "pad: train mode %s (map %d dialogue %d cutscene %d frame %llu)\n",
+                         ntr::vehicle_mode_name(train_mode), int(train_map), int(dialogue), int(cutscene),
+                         (unsigned long long)f);
+        ntr::pad::vehicle_mode.store(int(train_mode));
         // (the phone's floating joystick: a drag over the picture is the stylus's anywhere but here)
         const bool walking = link_free && !cutscene && !item && !train && !flute_active && !map_open();
         if (walking != ntr::pad::walking.exchange(walking) && st::pad_debug())
@@ -1301,11 +1313,26 @@ public:
             }
             touching = true, tx = std::clamp(px, 0, 255), ty = py;
         }
-        if (train_on) {
+        if (train_on && !train_driving && seq_.busy()) seq_.cancel();  // (no driving gesture plays into a map)
+        if (train_driving) {
+            train_gone_ = 0;
             vraw_.buttons |= train_buttons;
             if (!vraw_.mouse_right) vraw_.mouse_dx = vraw_.mouse_dy = 0;  // (the mouse turns the view only with its right button)
-            if (live) s_.vtouch.take(vraw_);  // (the touch zones: the rail, the buttons, the view's taps and drags)
+            vraw_.mouse_look_hold = true;
+            vraw_.touch_down = touching;
+            if (live) s_.vtouch.take(vraw_);  // (the touch zones: latched edges, the rail, the buttons)
+            if (vraw_.aim_valid) {  // (a synthesized tap gets the pointer's edge-safe treatment; fingers never do)
+                int lx = 128, ly = 120, px = 0, py = 0;
+                st::link_on_screen(lx, ly);
+                ntr::edge_safe_touch(float(lx), float(ly), vraw_.aim_x, vraw_.aim_y, px, py);
+                vraw_.aim_x = float(px), vraw_.aim_y = float(py);
+            }
+            if (st::pad_debug() && (vraw_.touch_pressed || vraw_.throttle >= 0 || vraw_.aim_valid))
+                std::fprintf(stderr, "pad: train touch take pressed %x held %x throttle %d aim %d (frame %llu)\n",
+                             vraw_.touch_pressed, vraw_.touch_buttons, vraw_.throttle, int(vraw_.aim_valid),
+                             (unsigned long long)f);
             const ntr::VehicleIntent in = vehicle_.blend(vraw_, 1.0f / 60.0f);
+            if (in.boost) held |= ntr::KeyL;  // (the existing L/R speed preset; gated on Button actions in st_pad.cpp)
             const st::train::Readback rb =
                 st::train::read(st::train::release_addresses(), [this](uint32_t a) { return rt_->peek32(a); });
             const int opts = s_.train.load();
@@ -1323,12 +1350,16 @@ public:
             }
             train_readback_ = rb.valid;
             train_hud_ = train_.hud();
+            s_.train_hud_gear = train_hud_.gear, s_.train_hud_target = train_hud_.target_gear;
+            s_.train_hud_queued = train_hud_.queued_switch, s_.train_hud_armed = train_hud_.reverse_armed;
             on_train_ = true;
-        } else if (on_train_) {  // (off the train, or its controls turned off: the next trip starts afresh)
+        } else if (on_train_ && !train_on && ++train_gone_ > 30) {
+            // Off the train for good (a one-frame flicker, a map or a conversation keeps gear and queue).
             train_.reset();
             vehicle_.reset();
             seq_.cancel();
             on_train_ = train_readback_ = false;
+            train_gone_ = 0;
         }
         st::set_flute_auto_duet(ntr::pad::flute_auto_duet.load());
         st::duet_frame();
@@ -1612,9 +1643,22 @@ private:
     // throttle rail (its lit notch the gear), the whistle, the switch's arrows.
     void draw_vehicle_zones() {
         ntr::VehicleDraw d;
-        if (!s_.vtouch.drawn(d)) return;
+        if (!s_.vtouch.drawn(d)) {
+            // PC pad/keys get the same cues the touch controls show, never computed and thrown away.
+            if (!on_train_ || (!train_hud_.queued_switch && !train_hud_.reverse_armed)) return;
+            int w = 0, h = 0;
+            SDL_GetWindowSizeInPixels(window_, &w, &h);
+            const std::string t = train_hud_.queued_switch
+                                      ? (train_hud_.queued_switch < 0 ? "SWITCH LEFT" : "SWITCH RIGHT")
+                                      : "DOWN: REVERSE";
+            const float size = std::max(12.0f, float(h) * 0.025f);
+            gl_->fill({(float(w) - size * float(t.size())) / 2 - size / 2, float(h) - size * 2,
+                       size * float(t.size()) + size, size * 1.6f}, 0xC0182028u);
+            gl_->text((float(w) - size * float(t.size())) / 2, float(h) - size * 1.7f, size, t, 0xFFFFFFFFu);
+            return;
+        }
         ntr::draw_vehicle_layout(
-            d, on_train_ ? train_hud_.gear + 1 : -1, [this](const ntr::Rect& r, uint32_t argb) { gl_->fill(r, argb); },
+            d, on_train_ ? train_hud_ : ntr::VehicleHud{}, [this](const ntr::Rect& r, uint32_t argb) { gl_->fill(r, argb); },
             [this](float x, float y, float size, const std::string& s, uint32_t argb) { gl_->text(x, y, size, s, argb); });
     }
 
@@ -2038,8 +2082,8 @@ private:
             if (!flute_single)
                 draw_pointer(v.bottom, layer_wide(1) ? extra : 0, hint_keys, hud_bot ? frame_hud.data() : nullptr,
                              hud_bot ? frame_hud_count : 0);
-            if (!flute_single) draw_vehicle_zones();
         }
+        if (!flute_single) draw_vehicle_zones();  // (Top and peek too: controls without a touch picture)
         if (single && single_hints_)  // (the key hints beside the minimap: "Map", "Hide")
             ntr::draw_mini_hints(*gl_, single_, view.minimap, hint_keys, hint_hits);
         if (single && single_.scene == ntr::SingleScene::Peek) {  // (the map peek: "Back", top right)
@@ -2444,6 +2488,7 @@ private:
     st::train::Train train_;        // the train's controls (st_train.hpp)
     ntr::VehicleHud train_hud_;     // ...what they show (the touch rail lights the gear)
     bool on_train_ = false;         // the train's controls ran last frame
+    int train_gone_ = 0;            // frames off the train (a flicker does not reset it)
     uint32_t train_choice_keys_ = 0;  // the lever's Up / Down held for the choice selector last frame (on the train)
     bool train_readback_ = false;   // ...with the game's train read back
     st::actions::Pointer pointer_;   // Button actions' pointer on the game's screens (st_actions.hpp)
@@ -4173,6 +4218,7 @@ int main(int argc, char** argv) {
     // controls and the game's view. On a PC once a finger has touched the window (a mouse alone needs none).
     ntr::TouchZones zones;
     bool zones_on = false;
+    int zones_mode = 0;
 #ifdef __ANDROID__
     bool touch_seen = true;
 #else
@@ -4488,6 +4534,7 @@ int main(int argc, char** argv) {
 #endif
                     if (!(on_train && ntr::vehicle_key_bits(settings.train_binds, ntr::VehicleSet::Train, k)))
                         shared.pressed |= key_bit(settings.buttons, k);  // (on the train: the train's)
+                    if ((key_bit(settings.buttons, k) & ntr::KeyStart) && !menu_open) menu_tap = 6;  // (keyboard Start: Menu too)
                     // The Lid key: a tap closes and opens the DS (a tap shorter than a frame would be lost to the
                     // held-key check below); held longer, it stays shut until let go.
                     if (settings.buttons.lid_key > 0 && int(k) == settings.buttons.lid_key && !menu_open)
@@ -5077,28 +5124,34 @@ int main(int argc, char** argv) {
         // the window, and touch in use (Controls not set to Controller). Their stylus ("Classic stylus") is the stylus.
         {
             const int vmode = ntr::pad::vehicle_mode.load(), vflags = ntr::pad::vehicle_flags.load();
-            const bool want = vmode != 0 && (vflags & 1) && touch_seen && settings.pad_mode != 1 && !menu_open &&
-                              !ntr::second::active() && !flute_single && views.bottom_shown && views.bottom.w > 0;
-            if (want != zones_on) zones.clear();
+            // Train controls even with no touch picture (Top, Single peek); a map needs its picture.
+            const bool want = (vflags & 1) && touch_seen && settings.pad_mode != 1 && !menu_open &&
+                              !ntr::second::active() && !flute_single &&
+                              (vmode == int(ntr::VehicleMode::Train) ||
+                               (vmode == int(ntr::VehicleMode::Map) && views.bottom_shown && views.bottom.w > 0));
+            if (want != zones_on || vmode != zones_mode) zones.clear();
+            zones_mode = vmode;
             zones_on = want;
             ntr::TouchOutput out;
-            int tap_x = 0, tap_y = 0;
+            ntr::VehicleTouchLink::TapDs tap_ds{};
             if (zones_on) {
                 ntr::VehicleOverlay o;
                 o.scale = float(ntr::pad::vehicle_scale.load()) / 100.0f;
                 o.opacity = float(ntr::pad::vehicle_opacity.load()) / 100.0f;
-                // (the overlay's STYLUS button flips the setting while the vehicle lasts: the rail map is drawn on)
-                o.classic_stylus = ((vflags & 2) != 0) != ((zones.latched() & ntr::kVbMap) != 0);
+                o.classic_stylus = (vflags & 2) != 0;
                 o.throttle_left = (vflags & 4) != 0;
-                zones.set_layout(ntr::vehicle_layout(ntr::VehicleMode(vmode), float(win_pw), float(win_ph), views.bottom, o));
+                zones.set_layout(ntr::vehicle_layout(ntr::VehicleMode(vmode), float(win_pw), float(win_ph),
+                                                     views.bottom_shown ? views.bottom : ntr::Rect{}, o));
                 out = zones.take();
-                if (out.taps)
-                    ntr::to_ds(views.bottom, wide_layer != 0 ? wide_extra : 0, out.tap_x, out.tap_y, tap_x, tap_y,
+                for (int i = 0; i < out.taps; i++)
+                    ntr::to_ds(views.bottom, wide_layer != 0 ? wide_extra : 0, out.tap_points[size_t(i)].first,
+                               out.tap_points[size_t(i)].second, tap_ds[size_t(i)].first, tap_ds[size_t(i)].second,
                                hud.data(), hud_count);
                 if (out.stylus && !menu_open) down = true, mx = out.stylus_x, my = out.stylus_y;
                 finger_down = false;  // (the old stylus finger: the zones' now)
             }
-            shared.vtouch.publish(zones_on, zones, out, tap_x, tap_y);
+            shared.vtouch.publish(zones_on, zones, out, tap_ds);
+            ntr::pad::vehicle_zones_on.store(zones_on);
         }
         {  // (the mouse for the item-aware aiming: where it is over the touch screen, a button down or not; any window
             // shape, layout or widescreen width - the margins included, for the direction)
@@ -5231,6 +5284,33 @@ int main(int argc, char** argv) {
             SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
             SDL_RenderDebugText(renderer, (lw - tw) / 2, lh - 22, note.c_str());
             SDL_SetRenderScale(renderer, 1, 1);
+        }
+        {  // the train controls too: hit-tested zones are never invisible in the fallback
+            ntr::VehicleDraw d;
+            if (shared.vtouch.drawn(d)) {
+                ntr::VehicleHud hud;
+                hud.valid = ntr::pad::vehicle_mode.load() == int(ntr::VehicleMode::Train);
+                hud.gear = shared.train_hud_gear.load(), hud.target_gear = shared.train_hud_target.load();
+                hud.queued_switch = shared.train_hud_queued.load(), hud.reverse_armed = shared.train_hud_armed.load();
+                SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+                auto colour = [&](uint32_t argb) {
+                    SDL_SetRenderDrawColor(renderer, Uint8(argb >> 16), Uint8(argb >> 8), Uint8(argb), Uint8(argb >> 24));
+                };
+                ntr::draw_vehicle_layout(
+                    d, hud,
+                    [&](const ntr::Rect& r, uint32_t argb) {
+                        colour(argb);
+                        const SDL_FRect box{r.x, r.y, r.w, r.h};
+                        SDL_RenderFillRect(renderer, &box);
+                    },
+                    [&](float x, float y, float size, const std::string& t, uint32_t argb) {
+                        colour(argb);
+                        const float k = std::max(0.25f, size / 8.0f);
+                        SDL_SetRenderScale(renderer, k, k);
+                        SDL_RenderDebugText(renderer, x / k, y / k, t.c_str());
+                        SDL_SetRenderScale(renderer, 1, 1);
+                    });
+            }
         }
         SDL_RenderPresent(renderer);
         if (!fresh) SDL_Delay(1);

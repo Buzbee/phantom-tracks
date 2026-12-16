@@ -1627,7 +1627,7 @@ private:
         ntr::VehicleDraw d;
         if (!s_.vtouch.drawn(d)) return;
         ntr::draw_vehicle_layout(
-            d, -1, [this](const ntr::Rect& r, uint32_t argb) { gl_->fill(r, argb); },
+            d, ntr::VehicleHud{}, [this](const ntr::Rect& r, uint32_t argb) { gl_->fill(r, argb); },
             [this](float x, float y, float size, const std::string& s, uint32_t argb) { gl_->text(x, y, size, s, argb); });
     }
 
@@ -4392,6 +4392,7 @@ int main(int argc, char** argv) {
     // controls and the game's view. On a PC once a finger has touched the window (a mouse alone needs none).
     ntr::TouchZones zones;
     bool zones_on = false;
+    int zones_mode = 0;
 #ifdef __ANDROID__
     bool touch_seen = true;
 #else
@@ -5284,26 +5285,28 @@ int main(int argc, char** argv) {
             const int vmode = ntr::pad::vehicle_mode.load(), vflags = ntr::pad::vehicle_flags.load();
             const bool want = ntr::vehicle_touch_controls(ntr::VehicleMode(vmode)) && (vflags & 1) && touch_seen && settings.pad_mode != 1 && !menu_open &&
                               !ntr::second::active() && views.bottom_shown && views.bottom.w > 0;
-            if (want != zones_on) zones.clear();
+            if (want != zones_on || vmode != zones_mode) zones.clear();
+            zones_mode = vmode;
             zones_on = want;
             ntr::TouchOutput out;
-            int tap_x = 0, tap_y = 0;
+            ntr::VehicleTouchLink::TapDs tap_ds{};
             if (zones_on) {
                 ntr::VehicleOverlay o;
                 o.scale = float(ntr::pad::vehicle_scale.load()) / 100.0f;
                 o.opacity = float(ntr::pad::vehicle_opacity.load()) / 100.0f;
-                // (the overlay's STYLUS button flips the setting while the vehicle lasts: the rail map is drawn on)
-                o.classic_stylus = ((vflags & 2) != 0) != ((zones.latched() & ntr::kVbMap) != 0);
+                o.classic_stylus = (vflags & 2) != 0;
                 o.throttle_left = (vflags & 4) != 0;
                 zones.set_layout(ntr::vehicle_layout(ntr::VehicleMode(vmode), float(win_pw), float(win_ph), views.bottom, o));
                 out = zones.take();
-                if (out.taps)
-                    ntr::to_ds(views.bottom, wide_layer != 0 ? wide_extra : 0, out.tap_x, out.tap_y, tap_x, tap_y,
+                for (int i = 0; i < out.taps; i++)
+                    ntr::to_ds(views.bottom, wide_layer != 0 ? wide_extra : 0, out.tap_points[size_t(i)].first,
+                               out.tap_points[size_t(i)].second, tap_ds[size_t(i)].first, tap_ds[size_t(i)].second,
                                hud.data(), hud_count);
                 if (out.stylus && !menu_open) down = true, mx = out.stylus_x, my = out.stylus_y;
                 finger_down = false;  // (the old stylus finger: the zones' now)
             }
-            shared.vtouch.publish(zones_on, zones, out, tap_x, tap_y);
+            shared.vtouch.publish(zones_on, zones, out, tap_ds);
+            ntr::pad::vehicle_zones_on.store(zones_on);
         }
         {  // (the mouse for the item-aware aiming: where it is over the touch screen, a button down or not; any window
             // shape, layout or widescreen width - the margins included, for the direction)

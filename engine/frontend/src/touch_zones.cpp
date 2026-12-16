@@ -49,41 +49,49 @@ VehicleLayout vehicle_layout(VehicleMode mode, float win_w, float win_h, const R
     l.opacity = std::clamp(o.opacity, 0.05f, 1.0f);
     l.touch = touch;
     if (mode == VehicleMode::None || win_w <= 0 || win_h <= 0) return l;
-    // One unit: a tenth of the window's short side, times the player's size.
     const float u = std::min(win_w, win_h) * 0.1f * std::clamp(o.scale, 0.5f, 2.0f);
-    const float m = 0.35f * u;  // the margin from the window's edge
+    const float m = 0.25f * u;
     l.ds_px = touch.h > 0 ? touch.h / 192.0f : u / 10.0f;
     const bool have_view = touch.w > 0 && touch.h > 0;
-    // The controls' middle: under the picture when there is room there (a phone held upright), else the window's.
-    const float below = have_view ? win_h - (touch.y + touch.h) : 0.0f;
-    const float block_h = 4.6f * u;  // (the rail; the buttons beside it reach 2.6 units under the middle)
-    const float cy = below >= 5.4f * u + 2 * m ? touch.y + touch.h + below / 2 : win_h / 2;
-
-    if (mode != VehicleMode::Train) {  // (the chart, the ship: the stylus, as on the DS)
+    if (mode != VehicleMode::Train || o.classic_stylus) {
+        // The chart, rail map, conversation, ship, or Classic stylus: the stylus alone, as on the DS.
         if (have_view) l.add(area_zone(ZoneKind::DsPassthrough, touch));
         return l;
     }
-    const ZoneKind view = o.classic_stylus ? ZoneKind::DsPassthrough : ZoneKind::Viewport;
-    if (mode == VehicleMode::Train) {
-        Zone rail;
-        rail.kind = ZoneKind::ThrottleRail;
-        const float rw = 1.3f * u;
-        rail.rect = {o.throttle_left ? m : win_w - m - rw, cy - block_h / 2, rw, block_h};
-        rail.notches = 4;
-        rail.notch_labels = {"REV", "STOP", "SLOW", "FAST"};
-        l.add(rail);
-        const float bw = 2.6f * u, x0 = o.throttle_left ? win_w - m - bw : m;
-        l.add(button_zone({x0, cy - 1.5f * u, bw, 1.3f * u}, kVbWhistle, "WHISTLE"));
-        l.add(button_zone({x0, cy + 0.2f * u, 1.2f * u, 1.2f * u}, kVbSwitchLeft, "<"));
-        l.add(button_zone({x0 + bw - 1.2f * u, cy + 0.2f * u, 1.2f * u, 1.2f * u}, kVbSwitchRight, ">"));
-        // The stylus for the view, on and off: the rail map (not told apart from the train's screen yet) is drawn on.
-        Zone pen = button_zone({x0, cy + 1.6f * u, bw, 1.0f * u}, kVbMap, "STYLUS");
-        pen.toggle = true;
-        l.add(pen);
-        if (have_view) l.add(area_zone(view, touch));
-        return l;
-    }
-    // The ship and the rest (vehicle_touch_controls): the touch screen is the stylus, nothing drawn.
+    // Picture-anchored, never window-anchored: under the picture when the block truly fits there (portrait,
+    // Both included), else beside the touch picture itself (never centred on the Both seam), scaled to the
+    // picture height when that is smaller. No picture (Top, Single peek) still gets the full controls, so
+    // there is no state where the train runs and nothing controls it. Bars are used as they are: a wide rail
+    // in the bar when there is one, an edge overlay only when there is nowhere else.
+    const float below = have_view ? win_h - (touch.y + touch.h) : 0.0f;
+    const bool under = have_view && below >= 4.4f * u;
+    float block_h = 4.6f * u;
+    if (under) block_h = std::min(block_h, below - m);
+    else if (have_view) block_h = std::min(block_h, touch.h);
+    block_h = std::max(block_h, std::min(win_h, 2.0f * u));
+    const float v = block_h / 4.6f;  // the block's own unit
+    float top = under ? touch.y + touch.h + (below - block_h) / 2
+                      : (have_view ? touch.y + (touch.h - block_h) / 2 : (win_h - block_h) / 2);
+    top = std::clamp(top, 0.0f, std::max(0.0f, win_h - block_h));
+    const float rw = 2.0f * u, bw = 2.8f * u;
+    Zone rail;
+    rail.kind = ZoneKind::ThrottleRail;
+    rail.rect = {o.throttle_left ? m : win_w - m - rw, top, rw, block_h};
+    rail.notches = 4;
+    rail.notch_labels = {"REV", "STOP", "SLOW", "FAST"};
+    l.add(rail);
+    const float x0 = o.throttle_left ? win_w - m - bw : m;
+    const float gap = 0.14f * v, half = (bw - gap) / 2;
+    float y = top;
+    auto row = [&](float h) { const float at = y; y += h + gap; return at; };
+    l.add(button_zone({x0, row(1.05f * v), bw, 1.05f * v}, kVbWhistle, "WHISTLE"));
+    const float sw_y = row(1.05f * v);
+    l.add(button_zone({x0, sw_y, half, 1.05f * v}, kVbSwitchLeft, "LEFT"));
+    l.add(button_zone({x0 + half + gap, sw_y, half, 1.05f * v}, kVbSwitchRight, "RIGHT"));
+    const float rm_y = row(0.95f * v);
+    l.add(button_zone({x0, rm_y, half, 0.95f * v}, kVbMap, "ROUTE"));
+    l.add(button_zone({x0 + half + gap, rm_y, half, 0.95f * v}, kVbMenu, "MENU"));
+    l.add(button_zone({x0, y, bw, 0.95f * v}, kVbBoost, "BOOST"));
     if (have_view) l.add(area_zone(ZoneKind::DsPassthrough, touch));
     return l;
 }
@@ -129,6 +137,7 @@ void TouchZones::down(uint64_t id, float x, float y, uint64_t ms) {
             break;
         case ZoneKind::Button:
             if (f->z.toggle) latched_ ^= f->z.button;
+            else out_.pressed |= f->z.button;
             break;
         case ZoneKind::DsPassthrough: {
             bool other = false;
@@ -173,7 +182,8 @@ void TouchZones::up(uint64_t id, float x, float y, uint64_t ms) {
     if (!f) return;
     move(id, x, y, ms);
     if (f->z.kind == ZoneKind::Viewport && !f->drag && ms - f->t0 <= tuning_.tap_ms) {
-        out_.taps++;
+        if (out_.taps < TouchOutput::kMaxTaps) out_.tap_points[size_t(out_.taps)] = {f->x0, f->y0};
+        out_.taps = std::min(out_.taps + 1, TouchOutput::kMaxTaps);
         out_.tap_x = f->x0, out_.tap_y = f->y0;  // (where it went down: the point aimed at)
     }
     f->used = false;
@@ -217,6 +227,7 @@ TouchOutput TouchZones::take() {
     out_.cam_dx = out_.cam_dy = 0;
     out_.throttle = -1;
     out_.taps = 0;
+    out_.pressed = 0;
     return o;
 }
 
@@ -250,22 +261,23 @@ bool TouchZones::stick(float& cx, float& cy, float& x, float& y) const {
 
 // ---- VehicleTouchLink ----------------------------------------------------------------------------------------------
 
-void VehicleTouchLink::publish(bool on, const TouchZones& z, const TouchOutput& out, int tap_ds_x, int tap_ds_y) {
+void VehicleTouchLink::publish(bool on, const TouchZones& z, const TouchOutput& out, const TapDs& tap_ds) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!on) {
         stick_x_ = stick_y_ = cam_dx_ = cam_dy_ = 0;
-        buttons_ = 0;
+        buttons_ = pressed_ = 0;
         throttle_ = -1;
-        taps_ = 0;
+        taps_.clear();
         draw_ = {};
         on_ = false;
         return;
     }
     stick_x_ = out.stick_x, stick_y_ = out.stick_y;
     buttons_ = out.buttons;
+    pressed_ |= out.pressed;  // edges latch: a down and up between game frames is still a press
     cam_dx_ += out.cam_dx, cam_dy_ += out.cam_dy;
     if (out.throttle >= 0) throttle_ = out.throttle;
-    if (out.taps > 0) taps_ += out.taps, tap_x_ = tap_ds_x, tap_y_ = tap_ds_y;
+    for (int i = 0; i < out.taps && taps_.size() < 16; i++) taps_.push_back(tap_ds[size_t(i)]);
     draw_.layout = z.layout();
     draw_.held_zones = z.held_zones();
     draw_.rail_notch = z.rail_notch();
@@ -279,15 +291,18 @@ bool VehicleTouchLink::take(VehicleRaw& raw) {
     if (!on_) return false;
     raw.touch_x = stick_x_, raw.touch_y = stick_y_;
     raw.touch_buttons |= buttons_;
+    raw.touch_pressed |= pressed_;
     raw.touch_cam_dx += cam_dx_, raw.touch_cam_dy += cam_dy_;
     if (throttle_ >= 0) raw.throttle = throttle_;
-    if (taps_ > 0) {
+    if (!taps_.empty()) {  // one a frame, each with its own edge and point; the rest wait, none collapse
         raw.touch_buttons |= kVbFire;
-        raw.aim_x = float(tap_x_), raw.aim_y = float(tap_y_), raw.aim_valid = true;
+        raw.touch_pressed |= kVbFire;
+        raw.aim_x = float(taps_.front().first), raw.aim_y = float(taps_.front().second), raw.aim_valid = true;
+        taps_.pop_front();
     }
     cam_dx_ = cam_dy_ = 0;
     throttle_ = -1;
-    taps_ = 0;
+    pressed_ = 0;
     return true;
 }
 
@@ -314,16 +329,21 @@ void label(const TextFn& text, const Rect& r, const std::string& s, float max_si
 
 }  // namespace
 
-void draw_vehicle_layout(const VehicleDraw& d, int rail_gear, const FillFn& fill, const TextFn& text) {
+void draw_vehicle_layout(const VehicleDraw& d, const VehicleHud& hud, const FillFn& fill, const TextFn& text) {
     const VehicleLayout& l = d.layout;
     const float a = l.opacity;
-    constexpr uint32_t kBack = 0x182028, kHeld = 0x4878B8, kLit = 0x3C8C46, kInk = 0xFFFFFF;
+    constexpr uint32_t kBack = 0x182028, kHeld = 0x4878B8, kLit = 0x3C8C46, kPending = 0xB8862A, kInk = 0xFFFFFF;
+    const int rail_gear = hud.valid ? hud.gear + 1 : -1;
+    const int rail_target = hud.valid ? hud.target_gear + 1 : -1;
     for (int i = 0; i < l.count; i++) {
         const Zone& z = l.zones[size_t(i)];
         const bool held = ((d.held_zones >> i) & 1u) || (z.toggle && (d.latched & z.button));
         const Rect& r = z.rect;
         if (z.kind == ZoneKind::Button) {
-            fill(r, with_alpha(held ? kHeld : kBack, held ? std::min(1.0f, a + 0.2f) : a));
+            const bool queued = hud.valid && ((z.button == kVbSwitchLeft && hud.queued_switch < 0) ||
+                                              (z.button == kVbSwitchRight && hud.queued_switch > 0));
+            fill(r, with_alpha(held ? kHeld : queued ? kPending : kBack,
+                               held || queued ? std::min(1.0f, a + 0.2f) : a));
             label(text, r, z.label, r.h * 0.4f, with_alpha(kInk, std::min(1.0f, a + 0.3f)));
         } else if (z.kind == ZoneKind::ThrottleRail) {
             fill(r, with_alpha(kBack, a));
@@ -333,6 +353,8 @@ void draw_vehicle_layout(const VehicleDraw& d, int rail_gear, const FillFn& fill
                 const Rect c{r.x, r.y + r.h - float(k + 1) * cell, r.w, cell};
                 if (k == d.rail_notch) fill(c, with_alpha(kHeld, std::min(1.0f, a + 0.2f)));
                 else if (k == rail_gear) fill(c, with_alpha(kLit, a));
+                else if (k == rail_target) fill(c, with_alpha(kPending, a));
+                else if (k == 0 && hud.valid && hud.reverse_armed) fill(c, with_alpha(kPending, a * 0.7f));
                 if (k > 0) fill({r.x, c.y + c.h - line / 2, r.w, line}, with_alpha(kInk, a * 0.5f));
                 const char* s = k < int(z.notch_labels.size()) ? z.notch_labels[size_t(k)] : nullptr;
                 if (s) label(text, c, s, cell * 0.35f, with_alpha(kInk, std::min(1.0f, a + 0.3f)));
