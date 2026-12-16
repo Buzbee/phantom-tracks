@@ -111,6 +111,7 @@
 #include "aim_hud.hpp"
 #include "touch_seq.hpp"
 #include "touch_zones.hpp"
+#include "ui_text.hpp"
 #include "choice_select.hpp"
 #include "shop_select.hpp"
 #include "ph_shop.hpp"
@@ -1626,9 +1627,14 @@ private:
     void draw_vehicle_zones() {
         ntr::VehicleDraw d;
         if (!s_.vtouch.drawn(d)) return;
-        ntr::draw_vehicle_layout(
-            d, ntr::VehicleHud{}, [this](const ntr::Rect& r, uint32_t argb) { gl_->fill(r, argb); },
-            [this](float x, float y, float size, const std::string& s, uint32_t argb) { gl_->text(x, y, size, s, argb); });
+        ntr::draw_vehicle_layout(d, ntr::VehicleHud{}, {[this](const ntr::Rect& r, uint32_t argb) { gl_->fill(r, argb); },
+             [this](const ntr::Rect& r, float radius, uint32_t argb, float border) {
+                 gl_->round_rect(r, radius, argb, border);
+             },
+             [this](const ntr::Rect& r, float px, const std::string& s, uint32_t argb) {
+                 if (const float w = ntr::ui_text_width(px, s); w > r.w * 0.84f && w > 0) px *= r.w * 0.84f / w;
+                 gl_->ui_text(r.x + r.w / 2, r.y + r.h / 2, px, s, argb, 1);
+             }});
     }
 
     void start_save(int slot) {

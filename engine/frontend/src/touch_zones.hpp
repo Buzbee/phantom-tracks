@@ -182,10 +182,16 @@ private:
     VehicleDraw draw_;
 };
 
-// Draws the zones' controls (not the picture) with `fill` (a box, ARGB) and `text` (8x8 letters, one square each,
-// at a size). `hud`: current and pending gear, queued switch and reverse cue, all shown on the controls.
-using FillFn = std::function<void(const Rect&, uint32_t)>;
-using TextFn = std::function<void(float x, float y, float size, const std::string&, uint32_t)>;
-void draw_vehicle_layout(const VehicleDraw& d, const VehicleHud& hud, const FillFn& fill, const TextFn& text);
+// Draws the zones' controls (not the picture). `hud`: current and pending gear, queued switch and reverse cue,
+// all shown on the controls. The painter is the caller's renderer: a plain box, a rounded box (border > 0: only
+// its outline, that thick, inside the rectangle), and a label centred in its rectangle at `px`, shrunk only so
+// it is no wider than 84% of it. Every rectangle handed to the painter lies in the control's own hit rectangle,
+// and each control's outer rectangle is that hit rectangle exactly: the look can change, the touch never does.
+struct VehiclePainter {
+    std::function<void(const Rect&, uint32_t)> fill;
+    std::function<void(const Rect&, float radius, uint32_t, float border)> round;
+    std::function<void(const Rect&, float px, const std::string&, uint32_t)> label;
+};
+void draw_vehicle_layout(const VehicleDraw& d, const VehicleHud& hud, const VehiclePainter& paint);
 
 }  // namespace ntr

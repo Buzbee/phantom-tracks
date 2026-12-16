@@ -321,18 +321,22 @@ uint32_t with_alpha(uint32_t rgb, float a) {
     return (uint32_t(std::clamp(a, 0.0f, 1.0f) * 255.0f + 0.5f) << 24) | (rgb & 0xFFFFFFu);
 }
 
-void label(const TextFn& text, const Rect& r, const std::string& s, float max_size, uint32_t argb) {
-    if (s.empty()) return;
-    const float size = std::max(1.0f, std::min(max_size, r.w * 0.85f / float(s.size())));
-    text(r.x + (r.w - size * float(s.size())) / 2, r.y + (r.h - size) / 2, size, s, argb);
-}
+float corner(const Rect& r) { return std::clamp(0.16f * std::min(r.w, r.h), 6.0f, 22.0f); }
+float edge_w(const Rect& r) { return std::clamp(0.025f * std::min(r.w, r.h), 1.5f, 3.0f); }
+float strong_w(const Rect& r) { return std::clamp(0.045f * std::min(r.w, r.h), 2.5f, 5.0f); }
+Rect inset(const Rect& r, float by) { return {r.x + by, r.y + by, std::max(0.0f, r.w - 2 * by), std::max(0.0f, r.h - 2 * by)}; }
 
 }  // namespace
 
-void draw_vehicle_layout(const VehicleDraw& d, const VehicleHud& hud, const FillFn& fill, const TextFn& text) {
+void draw_vehicle_layout(const VehicleDraw& d, const VehicleHud& hud, const VehiclePainter& paint) {
     const VehicleLayout& l = d.layout;
     const float a = l.opacity;
-    constexpr uint32_t kBack = 0x182028, kHeld = 0x4878B8, kLit = 0x3C8C46, kPending = 0xB8862A, kInk = 0xFFFFFF;
+    // "Chart and rail", the menu's own look (menu_detail.hpp, which is not for other files, so the values are
+    // copied here): ink navy panels, a brass accent, a signal's green. The player's opacity is the idle
+    // panel's; a state being shown is a little more solid, as it always was.
+    constexpr uint32_t kPanel = 0x121A22, kMuted = 0xA9B8C4, kText = 0xEDF2F5, kBrass = 0xE8B84B, kInk = 0x161106,
+                       kSignal = 0x8FD07A, kDanger = 0xFF8A7A, kDivider = 0x2E4356;
+    const float lit = std::min(1.0f, a + 0.2f), words = std::min(1.0f, a + 0.3f);
     const int rail_gear = hud.valid ? hud.gear + 1 : -1;
     const int rail_target = hud.valid ? hud.target_gear + 1 : -1;
     for (int i = 0; i < l.count; i++) {
@@ -342,37 +346,62 @@ void draw_vehicle_layout(const VehicleDraw& d, const VehicleHud& hud, const Fill
         if (z.kind == ZoneKind::Button) {
             const bool queued = hud.valid && ((z.button == kVbSwitchLeft && hud.queued_switch < 0) ||
                                               (z.button == kVbSwitchRight && hud.queued_switch > 0));
-            fill(r, with_alpha(held ? kHeld : queued ? kPending : kBack,
-                               held || queued ? std::min(1.0f, a + 0.2f) : a));
-            label(text, r, z.label, r.h * 0.4f, with_alpha(kInk, std::min(1.0f, a + 0.3f)));
+            if (held) {
+                paint.round(r, corner(r), with_alpha(kBrass, lit), 0);
+            } else {
+                paint.round(r, corner(r), with_alpha(kPanel, a), 0);
+                paint.round(r, corner(r), with_alpha(queued ? kBrass : kMuted, queued ? words : a * 0.85f),
+                            queued ? strong_w(r) : edge_w(r));
+            }
+            if (queued && !held) {  // chosen ahead: a short brass bar under the word, well inside the button
+                const float bh = std::clamp(r.h * 0.06f, 3.0f, 7.0f), bw = r.w * 0.36f;
+                const Rect bar{r.x + (r.w - bw) / 2, r.y + r.h - std::max(6.0f, r.h * 0.12f) - bh, bw, bh};
+                paint.round(bar, bh / 2, with_alpha(kBrass, words), 0);
+            }
+            if (!z.label.empty())
+                paint.label(r, r.h * 0.34f, z.label,
+                            with_alpha(held ? kInk : queued ? kBrass : kText, words));
         } else if (z.kind == ZoneKind::ThrottleRail) {
-            fill(r, with_alpha(kBack, a));
+            paint.round(r, corner(r), with_alpha(kPanel, a), 0);
+            paint.round(r, corner(r), with_alpha(kMuted, a * 0.85f), edge_w(r));
             const int n = std::max(1, z.notches);
-            const float cell = r.h / float(n), line = std::max(1.0f, r.w * 0.03f);
+            const float cell = r.h / float(n), line = std::clamp(cell * 0.02f, 1.0f, 3.0f);
+            for (int k = 1; k < n; k++)  // thin dividers between the notches, stopped short of the edges
+                paint.fill({r.x + r.w * 0.10f, r.y + float(k) * cell - line / 2, r.w * 0.80f, line},
+                           with_alpha(kDivider, words));
             for (int k = 0; k < n; k++) {
                 const Rect c{r.x, r.y + r.h - float(k + 1) * cell, r.w, cell};
-                if (k == d.rail_notch) fill(c, with_alpha(kHeld, std::min(1.0f, a + 0.2f)));
-                else if (k == rail_gear) fill(c, with_alpha(kLit, a));
-                else if (k == rail_target) fill(c, with_alpha(kPending, a));
-                else if (k == 0 && hud.valid && hud.reverse_armed) fill(c, with_alpha(kPending, a * 0.7f));
-                if (k > 0) fill({r.x, c.y + c.h - line / 2, r.w, line}, with_alpha(kInk, a * 0.5f));
+                // One state a notch, in the old order: the finger on it, the gear the train is in, the gear
+                // asked for, reverse armed by the detent.
+                uint32_t word = kMuted;
+                const Rect chip = inset(c, std::clamp(0.07f * std::min(c.w, c.h), 3.0f, 10.0f));
+                const float cr = std::clamp(0.14f * std::min(chip.w, chip.h), 5.0f, 16.0f);
+                if (k == d.rail_notch) {
+                    paint.round(chip, cr, with_alpha(kBrass, lit), 0);
+                    word = kInk;
+                } else if (k == rail_gear) {
+                    paint.round(chip, cr, with_alpha(kSignal, lit), 0);
+                    word = kInk;
+                } else if (k == rail_target) {
+                    paint.round(chip, cr, with_alpha(kBrass, words), strong_w(c));
+                    word = kBrass;
+                } else if (k == 0 && hud.valid && hud.reverse_armed) {
+                    paint.round(chip, cr, with_alpha(kDanger, words), strong_w(c));
+                    word = kDanger;
+                }
                 const char* s = k < int(z.notch_labels.size()) ? z.notch_labels[size_t(k)] : nullptr;
-                if (s) label(text, c, s, cell * 0.35f, with_alpha(kInk, std::min(1.0f, a + 0.3f)));
+                if (s) paint.label(c, cell * 0.30f, s, with_alpha(word, words));
             }
         }
     }
     if (d.stick) {  // the floating stick: a ring at its centre, a knob at the finger
         const float r = TouchTuning{}.stick_ds * l.ds_px, t = std::max(2.0f, r * 0.08f);
-        const uint32_t ring = with_alpha(kInk, a * 0.6f);
-        fill({d.stick_cx - r, d.stick_cy - r, 2 * r, t}, ring);
-        fill({d.stick_cx - r, d.stick_cy + r - t, 2 * r, t}, ring);
-        fill({d.stick_cx - r, d.stick_cy - r, t, 2 * r}, ring);
-        fill({d.stick_cx + r - t, d.stick_cy - r, t, 2 * r}, ring);
+        paint.round({d.stick_cx - r, d.stick_cy - r, 2 * r, 2 * r}, r, with_alpha(kMuted, a * 0.8f), t);
         float kx = d.stick_x - d.stick_cx, ky = d.stick_y - d.stick_cy;
         const float len = std::hypot(kx, ky);
         if (len > r) kx = kx / len * r, ky = ky / len * r;
         const float k = r * 0.35f;
-        fill({d.stick_cx + kx - k, d.stick_cy + ky - k, 2 * k, 2 * k}, with_alpha(kHeld, std::min(1.0f, a + 0.2f)));
+        paint.round({d.stick_cx + kx - k, d.stick_cy + ky - k, 2 * k, 2 * k}, k, with_alpha(kBrass, lit), 0);
     }
 }
 

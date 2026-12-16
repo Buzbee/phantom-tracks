@@ -105,6 +105,7 @@
 #include "aim_hud.hpp"
 #include "touch_seq.hpp"
 #include "touch_zones.hpp"
+#include "ui_text.hpp"
 #include "choice_select.hpp"
 #include "shop_select.hpp"
 #include "menu_select.hpp"
@@ -1661,15 +1662,27 @@ private:
             const std::string t = train_hud_.queued_switch
                                       ? (train_hud_.queued_switch < 0 ? "SWITCH LEFT" : "SWITCH RIGHT")
                                       : "DOWN: REVERSE";
-            const float size = std::max(12.0f, float(h) * 0.025f);
-            gl_->fill({(float(w) - size * float(t.size())) / 2 - size / 2, float(h) - size * 2,
-                       size * float(t.size()) + size, size * 1.6f}, 0xC0182028u);
-            gl_->text((float(w) - size * float(t.size())) / 2, float(h) - size * 1.7f, size, t, 0xFFFFFFFFu);
+            // The touch controls' own look ("chart and rail", touch_zones.cpp): a navy pill, brass for a
+            // switch chosen ahead, the danger colour for reverse.
+            float px = std::clamp(float(h) * 0.030f, 16.0f, 40.0f);
+            if (const float room = float(w) - 24.0f, need = ntr::ui_text_width(px, t) + px * 1.4f; need > room && need > 0)
+                px *= room / need;
+            const float bw = ntr::ui_text_width(px, t) + px * 1.4f, bh = px * 1.8f;
+            const ntr::Rect box{(float(w) - bw) / 2, float(h) - bh - px * 0.6f, bw, bh};
+            const uint32_t accent = train_hud_.queued_switch ? 0xFFE8B84Bu : 0xFFFF8A7Au;
+            gl_->round_rect(box, std::clamp(0.16f * bh, 6.0f, 22.0f), 0xE6121A22u);
+            gl_->round_rect(box, std::clamp(0.16f * bh, 6.0f, 22.0f), accent, std::clamp(0.045f * bh, 2.5f, 5.0f));
+            gl_->ui_text(box.x + bw / 2, box.y + bh / 2, px, t, accent, 1);
             return;
         }
-        ntr::draw_vehicle_layout(
-            d, on_train_ ? train_hud_ : ntr::VehicleHud{}, [this](const ntr::Rect& r, uint32_t argb) { gl_->fill(r, argb); },
-            [this](float x, float y, float size, const std::string& s, uint32_t argb) { gl_->text(x, y, size, s, argb); });
+        ntr::draw_vehicle_layout(d, on_train_ ? train_hud_ : ntr::VehicleHud{}, {[this](const ntr::Rect& r, uint32_t argb) { gl_->fill(r, argb); },
+             [this](const ntr::Rect& r, float radius, uint32_t argb, float border) {
+                 gl_->round_rect(r, radius, argb, border);
+             },
+             [this](const ntr::Rect& r, float px, const std::string& s, uint32_t argb) {
+                 if (const float w = ntr::ui_text_width(px, s); w > r.w * 0.84f && w > 0) px *= r.w * 0.84f / w;
+                 gl_->ui_text(r.x + r.w / 2, r.y + r.h / 2, px, s, argb, 1);
+             }});
     }
 
     // A save state of the frame being shown: its picture now, the state itself when the game gives a moment.
@@ -5335,20 +5348,35 @@ int main(int argc, char** argv) {
                 auto colour = [&](uint32_t argb) {
                     SDL_SetRenderDrawColor(renderer, Uint8(argb >> 16), Uint8(argb >> 8), Uint8(argb), Uint8(argb >> 24));
                 };
+                // Plainer here (SDL's renderer has no rounded corners and only its debug letters), but the
+                // same rectangles, colours and words, all inside the control that is hit.
+                auto box = [&](const ntr::Rect& r, uint32_t argb) {
+                    colour(argb);
+                    const SDL_FRect b{r.x, r.y, r.w, r.h};
+                    SDL_RenderFillRect(renderer, &b);
+                };
                 ntr::draw_vehicle_layout(
                     d, hud,
-                    [&](const ntr::Rect& r, uint32_t argb) {
-                        colour(argb);
-                        const SDL_FRect box{r.x, r.y, r.w, r.h};
-                        SDL_RenderFillRect(renderer, &box);
-                    },
-                    [&](float x, float y, float size, const std::string& t, uint32_t argb) {
-                        colour(argb);
-                        const float k = std::max(0.25f, size / 8.0f);
-                        SDL_SetRenderScale(renderer, k, k);
-                        SDL_RenderDebugText(renderer, x / k, y / k, t.c_str());
-                        SDL_SetRenderScale(renderer, 1, 1);
-                    });
+                    {box,
+                     [&](const ntr::Rect& r, float, uint32_t argb, float border) {
+                         if (border <= 0) return box(r, argb);
+                         colour(argb);
+                         for (int i = 0; i < std::max(1, int(std::lround(border))); i++) {
+                             const SDL_FRect b{r.x + float(i), r.y + float(i), r.w - 2.0f * float(i),
+                                               r.h - 2.0f * float(i)};
+                             if (b.w > 0 && b.h > 0) SDL_RenderRect(renderer, &b);
+                         }
+                     },
+                     [&](const ntr::Rect& r, float px, const std::string& t, uint32_t argb) {
+                         colour(argb);
+                         float size = px * 0.8f;  // the debug letters are as wide as they are tall
+                         if (!t.empty()) size = std::min(size, r.w * 0.84f / float(t.size()));
+                         const float k = std::max(0.25f, size / 8.0f);
+                         SDL_SetRenderScale(renderer, k, k);
+                         SDL_RenderDebugText(renderer, (r.x + (r.w - size * float(t.size())) / 2) / k,
+                                             (r.y + (r.h - size) / 2) / k, t.c_str());
+                         SDL_SetRenderScale(renderer, 1, 1);
+                     }});
             }
         }
         SDL_RenderPresent(renderer);

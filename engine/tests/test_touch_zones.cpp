@@ -345,8 +345,10 @@ void test_draw() {
     std::vector<Rect> boxes;
     int texts = 0;
     VehicleHud hud; hud.valid = true; hud.gear = 1; hud.target_gear = 2; hud.queued_switch = 1;
-    draw_vehicle_layout(d, hud, [&](const Rect& r, uint32_t) { boxes.push_back(r); },
-                        [&](float, float, float, const std::string&, uint32_t) { texts++; });
+    draw_vehicle_layout(d, hud,
+                        {[&](const Rect& r, uint32_t) { boxes.push_back(r); },
+                         [&](const Rect& r, float, uint32_t, float) { boxes.push_back(r); },
+                         [&](const Rect& r, float, const std::string&, uint32_t) { boxes.push_back(r), texts++; }});
     CHECK(!boxes.empty());
     CHECK(texts == 4 + 6);  // the rail's four notches, the six buttons
     for (const Rect& b : boxes) {
@@ -358,6 +360,15 @@ void test_draw() {
             if (b.x >= r.x - 1 && b.y >= r.y - 1 && b.x + b.w <= r.x + r.w + 1 && b.y + b.h <= r.y + r.h + 1) inside = true;
         }
         CHECK(inside);
+    }
+    // And drawn no smaller: each control's outer box is its hit rectangle exactly, however it is dressed.
+    for (int i = 0; i < l.count; i++) {
+        const Zone& zn = l.zones[size_t(i)];
+        if (zn.kind == ZoneKind::DsPassthrough) continue;
+        bool exact = false;
+        for (const Rect& b : boxes)
+            if (near(b.x, zn.rect.x) && near(b.y, zn.rect.y) && near(b.w, zn.rect.w) && near(b.h, zn.rect.h)) exact = true;
+        CHECK(exact);
     }
 }
 
