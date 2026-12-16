@@ -156,6 +156,34 @@ void buttons() {
     t.step(w, ntr::KeyDown, ntr::KeyDown);
     CHECK(highlighted(t) == 0x91);
 }
+
+// The wares' pictures: kept once the counter is at rest, not while one is held up; one sold: kept again.
+void pictures() {
+    using ntr::ShopPictures;
+    std::vector<ShopPictures::Ware> w{{1, 2, {60, 80, 80, 110}}, {2, 5, {90, 80, 110, 110}}, {3, 9, {200, 80, 220, 110}}};
+    ShopPictures p;
+    const auto settle = [&](bool have) {
+        int kept = 0;
+        for (int i = 0; i < ShopPictures::kSettle * 2; i++) kept += p.frame(true, w, have || kept > 0);
+        return kept;
+    };
+    for (int i = 0; i < 40; i++) CHECK(!p.frame(false, w, false));  // (the camera moves in)
+    CHECK(!p.find(1, 2));
+    for (int i = 0; i < ShopPictures::kSettle - 1; i++) CHECK(!p.frame(true, w, false));
+    CHECK(p.frame(true, w, false) && p.find(1, 2) && p.find(2, 5));
+    CHECK(settle(true) == 0);  // (the same counter: not again)
+    for (int i = 0; i < 40; i++) CHECK(!p.frame(false, w, true));  // (one held up: the picture stays)
+    CHECK(p.find(1, 2) && settle(true) == 0);
+    // Wider than the touch box, to halfway to the next ware (15 each side), or to the tile's shape.
+    const ChoiceBox a = *p.find(1, 2), c = *p.find(3, 9);
+    CHECK(a.x0 == 55 && a.x1 == 85 && a.y0 == 80 && a.y1 == 110);
+    CHECK(c.x0 == 210 - 18.75f && c.x1 == 210 + 18.75f);
+    w[1].item = 1;  // (sold: no picture of what was there, then one of the counter as it is)
+    CHECK(!p.find(2, 1) && settle(true) == 1 && p.find(2, 1) && !p.find(2, 5));
+    CHECK(settle(false) == 1);  // (the picture lost, as with Android's GL context: again)
+    p.reset();
+    CHECK(!p.find(1, 2));
+}
 }  // namespace
 
 int main() {
@@ -163,6 +191,7 @@ int main() {
     tap();
     follow();
     buttons();
+    pictures();
     if (failures == 0) std::printf("test_shop_select: all passed\n");
     return failures == 0 ? 0 : 1;
 }

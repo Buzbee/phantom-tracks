@@ -177,4 +177,65 @@ private:
     uint32_t swallow_ = 0;
 };
 
+// The wares' pictures (the Single layout's shop page, single_draw.hpp): when to keep a picture of the counter, and where
+// each ware is in it. The counter is kept at rest - the player choosing, none held up - and the wares' pictures are cut
+// from that one: while a ware is held up to look at, or the camera moves, the same places on the screen show it, not them.
+class ShopPictures {
+public:
+    static constexpr int kSettle = 8;          // the wares the same this many frames: the picture has them there too
+    static constexpr float kShape = 1.25f;     // a picture is up to this much wider than high (the page's tiles)
+    struct Ware {
+        uint32_t id = 0;  // the game's actor
+        int item = -1;
+        ChoiceBox box;    // where the game takes a touch on it (DS pixels)
+    };
+
+    // One game frame. `resting`: the counter is at rest, `wares` as they are on it; `have`: the kept picture is there.
+    // True: keep the screen as it is now (the first time, then when the wares have changed: one sold, another shop).
+    bool frame(bool resting, const std::vector<Ware>& wares, bool have) {
+        if (!resting || wares.empty()) {
+            still_ = 0;
+            return false;
+        }
+        still_ = same(wares, last_) ? still_ + 1 : 1;
+        last_ = wares;
+        if (still_ < kSettle || (have && same(wares, kept_))) return false;
+        kept_ = wares;
+        crops_.clear();
+        for (size_t i = 0; i < wares.size(); i++) crops_.push_back(crop(wares, i));
+        return true;
+    }
+    // Where ware `id` is in the kept picture; null when it is not there as `item` (sold since).
+    const ChoiceBox* find(uint32_t id, int item) const {
+        for (size_t i = 0; i < kept_.size(); i++)
+            if (kept_[i].id == id && kept_[i].item == item) return &crops_[i];
+        return nullptr;
+    }
+    void reset() { *this = ShopPictures{}; }
+
+private:
+    static bool same(const std::vector<Ware>& a, const std::vector<Ware>& b) {
+        return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const Ware& x, const Ware& y) {
+            return x.id == y.id && x.item == y.item && x.box.x0 == y.box.x0 && x.box.y0 == y.box.y0 &&
+                   x.box.x1 == y.box.x1 && x.box.y1 == y.box.y1;
+        });
+    }
+    // The touch box is narrower than many wares: widened to the tile's shape, but no further than halfway to the next
+    // ware beside it.
+    static ChoiceBox crop(const std::vector<Ware>& wares, size_t i) {
+        ChoiceBox b = wares[i].box;
+        float half = b.h() * kShape * 0.5f;
+        for (size_t j = 0; j < wares.size(); j++) {
+            const ChoiceBox& o = wares[j].box;
+            if (j != i && o.y0 < b.y1 && o.y1 > b.y0) half = std::min(half, std::fabs(o.cx() - b.cx()) * 0.5f);
+        }
+        const float cx = b.cx();
+        b.x0 = std::max(0.0f, std::min(b.x0, cx - half)), b.x1 = std::min(256.0f, std::max(b.x1, cx + half));
+        return b;
+    }
+    std::vector<Ware> last_, kept_;
+    std::vector<ChoiceBox> crops_;
+    int still_ = 0;
+};
+
 }  // namespace ntr

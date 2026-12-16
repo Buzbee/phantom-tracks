@@ -1590,6 +1590,7 @@ public:
             std::lock_guard<std::mutex> lock(s_.save_mutex);
             s_.save_backup_pending = true;
         }
+        if (ok) shop_pictures_.reset(), in_shop_.reset();
         if (ok) ph::hd_text_reset(), ph::dialogue::reset(), menu_sel_.reset(), menu_yield_.reset();
         if (ok) {  // (the ship's controls start afresh: no tap, lever ask or view touch from before the load)
             boat_.reset(), vehicle_.reset(), seq_.cancel(), salvage_.reset();
@@ -1853,6 +1854,16 @@ private:
         bool story = false;  // the story view (story_now)
         int second_w = 0, second_h = 0;
         const bool two_displays = ntr::second::begin(second_w, second_h);
+        // In a shop (its wares are there, ph_pad_hooks.hpp) the Single layout's page shows the game's own message box, so
+        // the game draws its letters (HD text would leave the box empty); and no Top text on touch, in any layout. With
+        // only that setting on, the letters it would have replaced are the game's again too.
+        if (count_game_frame) {
+            std::vector<ph::padhooks::ShopWareSpot> spots;
+            int seller = -1;
+            in_shop_.frame(rt_->peek32(0x027E0618u) == 2 && ph::padhooks::shop_wares(spots, seller));
+        }
+        const bool in_shop = in_shop_.on(30);
+        ph::set_hd_text_paused(in_shop && ((view.layout == Layout::Single && !two_displays) || !view.hd_text));
         // Two-screen 3D as one picture (the "Two-screen scenes" setting: One camera; LinkFarore's seam camera,
         // ntr/seam_camera.h): in a boss fight (ntr::boss_course_ph: not Crayk's lair) in play (gGame.mModeId 2, DTCM
         // 0x027E0618, both releases), with a GPU renderer (layer renders), whatever the Screen setting but Both: the
@@ -1938,6 +1949,7 @@ private:
                 std::vector<ph::padhooks::ShopWareSpot> spots;
                 int seller = -1;
                 ntr::ShopState st;
+                std::vector<ntr::ShopPictures::Ware> counter;
                 if (ph::padhooks::shop_wares(spots, seller)) {
                     ntr::ChoiceBox hb;
                     const bool hl = shop_.active && shop_sel_.highlighted(hb);
@@ -1953,6 +1965,8 @@ private:
                         if (w.x1 > w.x0) r.box = {float(w.x0), float(w.y0), float(w.x1), float(w.y1)}, r.tap_x = cx, r.tap_y = cy;
                         r.focus = w.raised || (hl && w.x1 > w.x0 && hb.x0 == r.box.x0 && hb.y0 == r.box.y0);
                         st.picked |= w.raised;
+                        if (r.box.w() > 0) counter.push_back({w.actor, w.item, r.box});
+                        r.id = w.actor;
                         st.wares.push_back(r);
                     }
                     std::sort(st.wares.begin(), st.wares.end(),
@@ -1965,8 +1979,16 @@ private:
                     st.talking = (rt_->peek32(0x027E0C68u + 0x04u) & 0xFFu) != 0;
                 }
                 const bool shop_now = !st.wares.empty();
+                // The wares' pictures: from one of the counter at rest (the player choosing, none held up).
+                st.resting = seller == 2 && !st.picked;
+                if (count_game_frame && shop_pictures_.frame(st.resting, counter, gl_->has_kept_screen()) &&
+                    !gl_->keep_screen(frame, 1, layer_held(1)))
+                    shop_pictures_.reset();
+                for (ntr::ShopRow& r : st.wares)
+                    if (const ntr::ChoiceBox* p = shop_pictures_.find(r.id, r.item)) r.kept = true, r.picture = *p;
                 if (shop_now) shop_state_ = st;
                 if (count_game_frame) shop_seen_.frame(shop_now);
+                if (!shop_seen_.on(10)) shop_pictures_.reset();
                 // The message box: the 2D of the engine that was on the top screen the frame before (its picture comes
                 // a frame late), no captures; cut out on the CPU.
                 for (int e = 0; e < 2; e++) {
@@ -1986,7 +2008,7 @@ private:
                     }
                 }
             } else if (count_game_frame) {
-                shop_seen_.reset(), shop_box_seen_.reset();
+                shop_seen_.reset(), shop_box_seen_.reset(), shop_pictures_.reset();
             }
             sf.shop = shop_seen_.on(10) && dual_3d_ && !shop_state_.wares.empty();
             // The title (mode 1, StartupScreen, with two-screen 3D: the seagulls): the logo over its sky, covering the
@@ -2122,7 +2144,8 @@ private:
             gl_->draw_hd_text(1, v.bottom, bot_extra, wide_bot ? frame_hud.data() : nullptr,
                               wide_bot ? frame_hud_count : 0);
             // (Single: the top screen's words while the minimap is away for a message; HD text, GPU renderers.)
-            if (!v.top_shown && !(single && message_.shown) && (view.subtitles || (single && single_message_))) {
+            if (!v.top_shown && !(single && message_.shown) && !in_shop &&
+                (view.subtitles || (single && single_message_))) {
                 gl_->draw_top_subtitles_on_bottom(v.bottom, bot_extra, ui);
             }
             draw_vehicle_zones();
@@ -2255,7 +2278,7 @@ private:
             const bool hud = layer_extra && layer == frame.wide_layer;
             // (Not the top screen's text when it is already shown as subtitles: drawn twice, at two sizes, the HD
             // font's atlas would be rebuilt every frame.)
-            if (!(view.subtitles && layer == 0))
+            if (!(view.subtitles && !in_shop && layer == 0))
                 gl_->draw_hd_text(layer, r, layer_extra, hud ? frame_hud.data() : nullptr, hud ? frame_hud_count : 0);
 #ifndef __ANDROID__
             ntr::minimap_frame(*gl_, r, ntr::pad::map_hot.load(), float(w), float(h), ui,
@@ -2573,6 +2596,8 @@ private:
     // The shop monitor (single_draw.hpp): what the shop shows, its message box cut out of the top screen.
     ntr::ShopState shop_state_;
     ntr::Recently shop_seen_, shop_box_seen_;
+    ntr::ShopPictures shop_pictures_;  // where each ware is in the kept picture of the counter (shop_select.hpp)
+    ntr::Recently in_shop_;            // a shop's wares seen lately, whatever the layout
     ntr::LayerJob shop_text_[2];
     ntr::MessageBoxFinder shop_finder_;
     std::vector<uint32_t> shop_box_;
