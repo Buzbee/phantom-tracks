@@ -413,6 +413,7 @@ struct Settings {
     bool minimap = true;      // PC: the screen not shown, small in a corner (minimap.hpp; the phone has its own)
     bool one_camera = false;  // Single: two-screen scenes as one picture ("Two-screen scenes", single_screen.hpp)
     ntr::MapPlace map_place;  // ...where, and how big (minimap_place=side,mx,my,scale; absent: the default place)
+    ntr::MapPlace single_map_place;  // the Single minimap, once dragged (single_minimap_place=...; absent: the scene's own)
 };
 
 Settings load_settings(const fs::path& p) {
@@ -478,6 +479,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "one_camera") s.one_camera = v == "1";
         else if (k == "minimap_place") ntr::minimap::parse(v, s.map_place);
 #endif
+        else if (k == "single_minimap_place") ntr::minimap::parse(v, s.single_map_place);  // (the phone too: its drag is native)
         else if (k == "subtitles") s.subtitles = v == "1";
         else if (k == "pad_play") s.pad_play = v == "1";
         else if (k == "ship_controls") s.boat = (s.boat & ~1) | (v == "1" ? 1 : 0);
@@ -559,6 +561,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "one_camera=" << (s.one_camera ? 1 : 0) << "\n";
     if (s.map_place.custom) f << "minimap_place=" << ntr::minimap::format(s.map_place) << "\n";
 #endif
+    if (s.single_map_place.custom) f << "single_minimap_place=" << ntr::minimap::format(s.single_map_place) << "\n";
     if (s.dev) f << "dev=1\n";  // (developer only: written back only when set by hand)
     if (s.join_screens) f << "join_screens=1\n";  // (a test: written back only when set)
 }
@@ -737,6 +740,7 @@ struct Shared {
     std::mutex hint_mutex;
     ntr::HintKeys hint_keys;
     ntr::HintHits hint_hits;
+    ntr::Rect single_mini;  // the Single minimap as drawn (empty: not shown), for its drag (minimap.hpp)
     ntr::MovedPieces single_moved;  // (the menu board's corner buttons: where a press on them goes)
     ntr::OneCameraHud single_hud;   // (the one-camera scene's HUD, drawn full size: a press on it goes to its piece)
     std::atomic<bool> single_peek{false};
@@ -2064,6 +2068,9 @@ private:
             single_hints_ = hud_ok && scene == ntr::SingleScene::Field;
             single_ = ntr::compute_single_views(float(w), float(h), scene, extra, dual_3d_ ? 2 : frame.wide_layer, map_ok,
                                                 at_sea);
+            // Dragged before: where the player put it, not the scene corner (minimap.hpp, PlacedMap).
+            single_.mini = ntr::PlacedMap::rect(view.single_map_place, single_.mini, float(w), float(h),
+                                                ntr::kSingleMapAspect);
             v = single_.views;
             story = scene == ntr::SingleScene::Story;
         } else {
@@ -2203,6 +2210,7 @@ private:
         {
             std::lock_guard<std::mutex> lock(s_.hint_mutex);
             s_.hint_hits = hint_hits;
+            s_.single_mini = single && single_.mini_shown ? single_.mini : ntr::Rect{};
             s_.single_moved = board_moved;
             s_.single_hud = cam_hud;
         }
@@ -4462,6 +4470,40 @@ int main(int argc, char** argv) {
         return true;
     };
 #endif
+
+    // The Single minimap's own drag (minimap.hpp, PlacedMap), phone and PC alike: a tap or click opens the map
+    // peek, a drag moves it, a second finger pinches it, a mouse corner or the wheel sizes it. Offered every
+    // finger first, so a vehicle's touch zones do not take it; the Map and Hide pills beside it are not in it.
+    ntr::PlacedMap single_map;
+    bool single_map_capture = false;  // a left press began on it (PC): the touch screen does not get it
+    auto single_mini_shown = [&] {
+        std::lock_guard<std::mutex> lock(shared.hint_mutex);
+        return shared.single_mini;
+    };
+    auto single_map_done = [&](ntr::MapAction a) {
+        if (a == ntr::MapAction::Swap) shared.single_peek = true;
+        else if (a == ntr::MapAction::Commit && !testing) save_settings(settings_path, settings);
+        if (a != ntr::MapAction::None) publish(false);
+    };
+    auto single_map_finger = [&](uint32_t type, uint64_t id, float x, float y, float w, float h) {
+        if (type == SDL_EVENT_FINGER_DOWN) {
+            if (testing || menu_open || !shared.single_now.load() || ntr::second::active()) return false;
+            return single_map.finger_down(id, x, y, single_mini_shown(), settings.single_map_place, w, h,
+                                          ntr::kSingleMapAspect);
+        }
+        if (!single_map.holds(id)) return false;
+        if (type == SDL_EVENT_FINGER_MOTION) {
+            if (single_map.finger_move(id, x, y, settings.single_map_place, w, h, ntr::kSingleMapAspect) ==
+                ntr::MapAction::Changed)
+                publish(false);
+        } else if (type == SDL_EVENT_FINGER_UP) {
+            single_map_done(single_map.finger_up(id, settings.single_map_place, w, h, ntr::kSingleMapAspect));
+        } else {
+            single_map.finger_cancel(settings.single_map_place);
+            publish(false);
+        }
+        return true;
+    };
     std::vector<uint32_t> pixels(size_t(kW) * kH * 2);
     while (!shared.game_done) {
 #ifdef __ANDROID__
@@ -4492,6 +4534,9 @@ int main(int argc, char** argv) {
                 case SDL_EVENT_FINGER_CANCELED: {
                     const float fx = e.tfinger.x * float(win_pw), fy = e.tfinger.y * float(win_ph);
                     touch_seen = true;
+                    if (single_map_finger(e.type, uint64_t(e.tfinger.fingerID), fx, fy, float(win_pw),
+                                          float(win_ph)))
+                        break;
 #ifndef __ANDROID__
                     if (map_finger(e.type, uint64_t(e.tfinger.fingerID), fx, fy, float(win_pw), float(win_ph))) break;
 #endif
@@ -4667,6 +4712,11 @@ int main(int argc, char** argv) {
                         ntr::MenuState ms = menu_state();
                         menu_done(ms, menu.click(e.button.x * density, e.button.y * density, float(win_pw), float(win_ph),
                                                  ui, ms));
+                    } else if (!menu.open && e.button.button == SDL_BUTTON_LEFT && shared.single_now.load() &&
+                               !single_map_capture) {  // on the Single minimap?
+                        single_map_capture = single_map.mouse_down(e.button.x * density, e.button.y * density,
+                                                                   single_mini_shown(), settings.single_map_place,
+                                                                   float(win_pw), float(win_ph), ntr::kSingleMapAspect);
                     } else if (!menu.open && e.button.button == SDL_BUTTON_LEFT && !map_capture && !map_fingers.active()) {  // on the minimap?
                         map_capture = map_mouse.down(e.button.x * density, e.button.y * density, map_hit,
                                                      settings.map_place, float(win_pw), float(win_ph), map_aspect);
@@ -4693,6 +4743,14 @@ int main(int argc, char** argv) {
                         settings.map_place = ntr::minimap::scaled(settings.map_place, std::pow(1.08f, y), float(win_pw),
                                                                   float(win_ph), map_aspect);
                         if (!map_edit) save_settings(settings_path, settings);  // (the edit mode saves on A)
+                    } else if (!menu.open && shared.single_now.load() &&
+                               single_mini_shown().contains(e.wheel.mouse_x * density, e.wheel.mouse_y * density)) {
+                        const float y = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
+                        settings.single_map_place = ntr::PlacedMap::wheeled(
+                            single_mini_shown(), settings.single_map_place, std::pow(1.08f, y), float(win_pw),
+                            float(win_ph), ntr::kSingleMapAspect);
+                        save_settings(settings_path, settings);
+                        publish(false);
                     }
                     break;
 #endif
@@ -5265,12 +5323,31 @@ int main(int argc, char** argv) {
             ntr::pad::map_hot = map_edit ? 2 : (map_capture || map_fingers.active() || over) ? 1 : 0;
         }
 #endif
+
+#ifndef __ANDROID__
+        if (single_map_capture) {  // the mouse on the Single minimap, as the other minimap's above
+            float px = 0, py = 0;
+            const bool left = (SDL_GetMouseState(&px, &py) & SDL_BUTTON_LMASK) != 0;
+            if (menu_open || !shared.single_now.load()) {
+                single_map.cancel(settings.single_map_place);
+                single_map_capture = false;
+                publish(false);
+            } else if (left) {
+                if (single_map.mouse_move(px * density, py * density, settings.single_map_place, float(win_pw),
+                                          float(win_ph), ntr::kSingleMapAspect) == ntr::MapAction::Changed)
+                    publish(false);
+            } else {
+                single_map_capture = false;
+                single_map_done(single_map.mouse_up(settings.single_map_place));
+            }
+        }
+#endif
         // The stylus: the mouse's left button or the finger, where the touch screen is shown. (Not a press that began
         // on the minimap: that one is the minimap's. With the item-aware aiming on, the mouse is the item's aim and its
         // buttons the item's - published below - and a finger is still the stylus.)
         float mx = 0, my = 0;
         const SDL_MouseButtonFlags mouse_buttons = SDL_GetMouseState(&mx, &my);
-        const bool mouse_here = !menu_open && !map_capture && SDL_GetMouseFocus() == window;
+        const bool mouse_here = !menu_open && !map_capture && !single_map_capture && SDL_GetMouseFocus() == window;
         bool down = mouse_here && (mouse_buttons & SDL_BUTTON_LMASK) && !shared.aim_active.load();
         mx *= density, my *= density;  // (window coordinates to pixels)
         const float hover_x = mx, hover_y = my;

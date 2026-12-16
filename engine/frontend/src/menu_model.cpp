@@ -248,8 +248,8 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
         out.push_back(std::move(r));
     }
     r = toggle(kRowMinimap, "display.minimap", "Minimap", s.minimap,
-               "The screen not shown, small in a corner: drag it to move it, click it to swap the screens. Not with both "
-               "screens or Single shown. F6 turns it on and off.");
+               "The screen not shown, small in a corner: drag it to move it, click it to swap the screens (in Single, to "
+               "look at the map). Not with both screens shown. F6 turns it on and off.");
     r.section = "MINIMAP";
     out.push_back(std::move(r));
     r = action(kRowMinimapEdit, "display.minimap_edit", "Move and resize minimap", "Open",
@@ -257,7 +257,7 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
                "B puts it back, Y resets it.");
     if (!s.minimap) r.reason = "Turn the Minimap on first.";
     else if (s.layout == ntr::Layout::Both) r.reason = "No minimap while both screens are shown.";
-    else if (s.layout == ntr::Layout::Single) r.reason = "No minimap with Single.";
+    else if (s.layout == ntr::Layout::Single) r.reason = "In Single, drag the minimap itself.";
     out.push_back(std::move(r));
     r = choice(kRowFps, "display.fps", "FPS counter", {"Off", "Top left", "Top right", "Bottom left", "Bottom right"},
                s.fps ? s.fps_corner + 1 : 0, "The game's frames a second, in a corner of the picture. F4 shows and hides it.");
