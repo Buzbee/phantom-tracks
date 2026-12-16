@@ -939,11 +939,23 @@ std::vector<int> Window::launcher_rows(const View& view) const {
     return rows;
 }
 bool Window::side_page() const { return page_ == 1 || page_ == 2 || page_ == 3; }
+launcher_ux::PageNav Window::page_nav() const { return {page_, return_page_, options_from_, map_return_}; }
+void Window::set_page_nav(const launcher_ux::PageNav& nav) {
+    page_ = nav.page;
+    return_page_ = nav.return_page;
+    options_from_ = nav.options_from;
+    map_return_ = nav.map_return;
+}
+void Window::nav_home() { auto n = page_nav(); n.home(); set_page_nav(n); }
+void Window::nav_game() { auto n = page_nav(); n.game(); set_page_nav(n); }
+void Window::nav_options() { auto n = page_nav(); n.options(); set_page_nav(n); }
+void Window::nav_side(int page) { auto n = page_nav(); n.side(page); set_page_nav(n); }
+void Window::nav_map() { auto n = page_nav(); n.map(); set_page_nav(n); }
+void Window::nav_back() { auto n = page_nav(); n.back(); set_page_nav(n); }
 // Settings and About reached from one another, or from the controller map, keep going back where the user first
-// came from (return_page_), so Esc or B always ends on a suite page and never loops between the two.
+// came from (launcher_ux::PageNav), so Esc or B always ends at Home and never loops.
 Action Window::to_side_page(int page) {
-    if (page_ == 3 && (map_return_ == 0 || map_return_ == 4 || map_return_ == 5)) return_page_ = map_return_;
-    page_ = page;
+    nav_side(page);
     scroll_y_ = 0;
     listening_ds_ = listening_extra_ = listening_action_ = -1;
     return Action::None;
@@ -1304,9 +1316,9 @@ Action Window::suite_key(View& view, int code) {
         if (code == kInRight || code == kInDown) return select(1);
         if (code == kInFlip) return select(1 - sel);
         if (code == kInConfirm) return g.installed ? Action::Play : Action::Install;
-        if (code == kInDetails) { page_ = 4; game_row_ = 0; navigated(view); }
-        if (code == kInOptions) { options_from_ = 0; page_ = 5; navigated(view); }
-        if (code == kInSettings) { return_page_ = 0; page_ = 1; }
+        if (code == kInDetails) { nav_game(); game_row_ = 0; navigated(view); }
+        if (code == kInOptions) { nav_options(); navigated(view); }
+        if (code == kInSettings) { nav_side(1); }
         if (code == kInQuit) return Action::Quit;
         if (code == kInContinue && g.installed && !g.resume_time.empty()) return Action::Continue;
         if (code == kInChangeRom && g.installed) return Action::ChangeRom;
@@ -1321,17 +1333,17 @@ Action Window::suite_key(View& view, int code) {
                 if (!g.installed || g.resume_time.empty()) { note_ = "Nothing to continue from"; return Action::None; }
                 return Action::Continue;
             }
-            if (game_row_ == 2) { if (g.installed) return Action::Rebuild; return_page_ = 4; page_ = 1; return Action::None; }
-            page_ = 0; navigated(view);
-        } else if (code == kInCancel) { page_ = 0; navigated(view); }
+            if (game_row_ == 2) { if (g.installed) return Action::Rebuild; nav_side(1); return Action::None; }
+            nav_back(); navigated(view);
+        } else if (code == kInCancel) { nav_back(); navigated(view); }
         else if (code == kInFlip) return select(1 - sel);
-        else if (code == kInOptions) { options_from_ = 4; page_ = 5; navigated(view); }
-        else if (code == kInSettings) { return_page_ = 4; page_ = 1; }
+        else if (code == kInOptions) { nav_options(); navigated(view); }
+        else if (code == kInSettings) { nav_side(1); }
         else if (code == kInChangeRom) return Action::ChangeRom;
         else if (code == kInQuit) return Action::Quit;
     } else if (page_ == 5) {
         const auto rows = launcher_rows(view);
-        if (rows.empty()) { page_ = options_from_; return Action::None; }
+        if (rows.empty()) { nav_back(); return Action::None; }
         if (code == kInUp || code == kInDown) {
             opt_row_ = (opt_row_ + (code == kInDown ? 1 : int(rows.size()) - 1)) % int(rows.size());
             navigated(view);
@@ -1345,8 +1357,8 @@ Action Window::suite_key(View& view, int code) {
             std::vector<Stop> one{s};
             return activate(view, one, 0);
         } else if (code == kInFlip) return select(1 - sel);
-        else if (code == kInCancel || code == kInOptions) { page_ = options_from_; navigated(view); }
-        else if (code == kInSettings) { return_page_ = 5; page_ = 1; }
+        else if (code == kInCancel || code == kInOptions) { nav_back(); navigated(view); }
+        else if (code == kInSettings) { nav_side(1); }
         else if (code == kInQuit) return Action::Quit;
     }
     return Action::None;
@@ -2482,14 +2494,14 @@ Action Window::activate(View& view, const std::vector<Stop>& stops, int index) {
         note_.clear();
         switch (s.ui) {
             case kUiSelect:  // the sidebar and the other game's card: select, go home, never launch
-                page_ = 0;
+                nav_home();
                 if (s.ui_arg == std::clamp(view.selected_game, 0, 1)) return Action::None;
                 view.selected_game = s.ui_arg; navigated(view); return Action::SelectGame;
             case kUiTab:  // the options tabs: select and stay
                 if (s.ui_arg == std::clamp(view.selected_game, 0, 1)) return Action::None;
                 view.selected_game = s.ui_arg; navigated(view); return Action::SelectGame;
-            case kUiHome: page_ = 0; return Action::None;
-            case kUiAbout: if (side_page()) return to_side_page(2); return_page_ = page_; page_ = 2; scroll_y_ = 0; return Action::None;
+            case kUiHome: nav_home(); return Action::None;
+            case kUiAbout: if (side_page()) return to_side_page(2); nav_side(2); scroll_y_ = 0; return Action::None;
             case kUiContinue: return Action::Continue;
             case kUiInstall: return Action::Install;
             case kUiUpdate: return view.update_downloading ? Action::None
@@ -2497,11 +2509,11 @@ Action Window::activate(View& view, const std::vector<Stop>& stops, int index) {
             case kUiReport: return Action::ReportBug;
             case kUiGitHub: return Action::OpenGitHub;
             case kUiFolder: return Action::OpenFolder;
-            case kUiRemap: map_return_ = page_; page_ = 3; focus_ = 0; return Action::None;
+            case kUiRemap: nav_map(); focus_ = 0; return Action::None;
             case kUiPlay: return suite_key(view, kInConfirm);
             case kUiDetails: return suite_key(view, kInDetails);
             case kUiOptions:
-                if (side_page()) { options_from_ = page_; page_ = 5; navigated(view); return Action::None; }
+                if (side_page()) { nav_options(); navigated(view); return Action::None; }
                 return page_ == 5 ? Action::None : suite_key(view, kInOptions);
             case kUiQuit: return Action::Quit;
             case kUiMusic: return Action::ToggleMusic;
@@ -2518,7 +2530,7 @@ Action Window::activate(View& view, const std::vector<Stop>& stops, int index) {
     }
     if (s.rail_game >= 0) {
         view.selected_game = s.rail_game;
-        page_ = 0;
+        nav_home();
         return Action::SelectGame;
     }
     if (s.rail_page >= 0) {
@@ -2610,7 +2622,7 @@ Action Window::activate(View& view, const std::vector<Stop>& stops, int index) {
         return Action::None;
     }
     if (s.action == Action::OpenControllerMap) {
-        map_return_ = page_; page_ = 3;
+        nav_map();
         listening_ds_ = -1;
         listening_extra_ = -1;
         listening_action_ = -1;
@@ -2618,7 +2630,7 @@ Action Window::activate(View& view, const std::vector<Stop>& stops, int index) {
         return Action::None;
     }
     if (s.action == Action::CloseControllerMap) {
-        page_ = map_return_;
+        nav_back();
         listening_ds_ = -1;
         listening_extra_ = -1;
         listening_action_ = -1;
@@ -2817,7 +2829,8 @@ Action Window::run(View& view) {
                     continue;
                 }
                 if (sc == SDL_SCANCODE_ESCAPE && page_ != 0) {
-                    page_ = (page_ == 3) ? map_return_ : (suite(view) ? return_page_ : 0);
+                    if (suite(view)) nav_back();
+                    else page_ = page_ == 3 ? map_return_ : 0;
                     continue;
                 }
                 if ((page_ == 1 || page_ == 2) && (sc == SDL_SCANCODE_PAGEDOWN || sc == SDL_SCANCODE_PAGEUP))
@@ -2883,7 +2896,8 @@ Action Window::run(View& view) {
                     const Action a = activate(view, stops, focus_);
                     if (a != Action::None) return a;
                 } else if ((pad_b == ntr::kPadEast || pad_b == ntr::kPadWest) && page_ != 0) {
-                    page_ = (page_ == 3) ? map_return_ : (suite(view) ? return_page_ : 0);
+                    if (suite(view)) nav_back();
+                    else page_ = page_ == 3 ? map_return_ : 0;
                 }
             }
         } while (SDL_PollEvent(&e));

@@ -36,6 +36,55 @@ inline RectD contain_rect(double iw, double ih, RectD box) {
     const double w = iw * sc, h = ih * sc;
     return {box.x + (box.w - w) / 2, box.y + (box.h - h) / 2, w, h};
 }
+// ---- Which page Esc goes back to ------------------------------------------
+// Pages: 0 Home, 1 Settings, 2 About, 3 the controller map, 4 a game's page,
+// 5 Launcher options. Every move that sets a return page goes through here,
+// because deciding it at each button let two pages point at each other: Home
+// > Settings > Launcher options (sidebar) > Settings (sidebar) left Options
+// going back to Settings and Settings going back to Options, so Esc bounced
+// between them and never reached Home.
+// The rule that cannot cycle: Launcher options only ever goes back to Home or
+// a game's page, never to a sidebar page. Settings and About may go back to
+// Options, but only when opened from it, and Options then goes to Home or the
+// game's page. The map goes back to the page that opened it.
+struct PageNav {
+    int page = 0;
+    int return_page = 0;   // where Settings and About go back to: 0, 4 or 5
+    int options_from = 0;  // where Launcher options goes back to: 0 or 4, nothing else
+    int map_return = 1;    // the page that opened the controller map
+    void home() { page = 0; }
+    void game() { page = 4; }
+    void options() {
+        if (page == 5) return;
+        if (page == 0 || page == 4) options_from = page;
+        else if (page == 3 && (map_return == 0 || map_return == 4)) options_from = map_return;
+        else if (!(page == 3 && map_return == 5) && (return_page == 0 || return_page == 4))
+            options_from = return_page;
+        // Otherwise this page was itself opened from Options (return_page 5),
+        // so Options keeps the Home or game page it already goes back to.
+        if (options_from != 4) options_from = 0;
+        page = 5;
+    }
+    void side(int target) {  // Settings or About
+        if (page == 0 || page == 4 || page == 5) return_page = page;
+        else if (page == 3 && (map_return == 0 || map_return == 4 || map_return == 5)) return_page = map_return;
+        // Settings, About and a map opened from Settings keep the return page
+        // they were first reached from, so hopping in the sidebar adds no step.
+        if (return_page != 4 && return_page != 5) return_page = 0;
+        page = target;
+    }
+    void map() {
+        if (page != 3) map_return = page;
+        page = 3;
+    }
+    void back() {  // Esc, B and the Back buttons
+        if (page == 3) page = map_return;
+        else if (page == 1 || page == 2) page = (return_page == 4 || return_page == 5) ? return_page : 0;
+        else if (page == 5) page = options_from == 4 ? 4 : 0;
+        else if (page == 4) page = 0;
+    }
+};
+
 // The intro plays every time the launcher is opened. The old splash_seen key
 // is deliberately not consulted (a legacy value in shared.ini changes
 // nothing); only "already shown in this process" stops it repeating on every
