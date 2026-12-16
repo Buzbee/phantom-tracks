@@ -1,4 +1,5 @@
 #include "launcher_ux_logic.hpp"
+#undef NDEBUG  // a Release ctest must still run the assertions
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -141,5 +142,66 @@ int main() {
     assert(!picture_cache_current(was, {"states/resume.png", 0, 0, false}));       // gone
     assert(!picture_cache_current(was, {"other/resume.png", 1000, 5000, true}));
     assert(clamp_sounds(9) == 2 && clamp_sounds(-1) == 0);
+    // Home layout: Android's naming and default, suite two games only.
+    assert(clamp_layout(0) == 0 && clamp_layout(1) == 1 && clamp_layout(2) == 0 && clamp_layout(-1) == 0);
+    assert(!side_by_side(0, true, 2) && side_by_side(1, true, 2));
+    assert(!side_by_side(1, true, 1) && !side_by_side(1, false, 2) && !side_by_side(1, true, 3));
+    // The seam: 770/510 at mid height, slant 0.16 right per unit up.
+    assert(near(picker_seam_mid(0), 770) && near(picker_seam_mid(1), 510) && near(picker_seam_mid(.5), 640));
+    assert(near(picker_seam_x(0, 360), 770) && near(picker_seam_x(0, 0), 770 + 57.6));
+    assert(near(picker_seam_x(0, 720), 770 - 57.6) && near(picker_seam_x(1, 0), 510 + 57.6));
+    assert(picker_hit(0, 769, 360) == 0 && picker_hit(0, 771, 360) == 1);
+    assert(picker_hit(0, 800, 0) == 0 && picker_hit(0, 800, 720) == 1);  // the slant decides
+    // 0.28 s travel, retargeting from the actual seam; reduced lands at once.
+    assert(near(picker_raw(0, 1, 0, false), 0) && near(picker_raw(0, 1, .14, false), .5));
+    assert(near(picker_raw(0, 1, .28, false), 1) && near(picker_raw(0, 1, 9, false), 1));
+    assert(near(picker_raw(.5, 0, .14, false), .25));  // reversed mid-travel, from .5
+    assert(near(picker_raw(0, 1, 0, true), 1) && near(picker_raw(1, 0, .01, true), 0));
+    assert(near(picker_on(0, 0), 1) && near(picker_on(0, 1), 0) && near(picker_on(1, 1), 1));
+    assert(near(picker_light(1, false), 1.00) && near(picker_light(0, false), .42));
+    assert(near(picker_light(1, true), .52) && near(picker_light(0, true), .30));
+    // One action set: no disabled resume on Home, no resume without a ROM.
+    assert(home_actions(true, true).resume && !home_actions(true, false).resume);
+    assert(!home_actions(false, true).resume && home_actions(false, false).play);
+    assert(home_actions(false, false).details && home_actions(true, true).details);
+    // Chrome: the seam crosses nothing. The rail is one group above the
+    // scenes, and the actions sit in the chosen panel at their own y, in
+    // both selections, mid-travel, and on a wider canvas.
+    for (double W : {1280.0, 1600.0, 1920.0}) {
+        for (bool music : {false, true}) {
+            const PickerRail rail = picker_rail(W, music);
+            assert(rail.options.y >= 0 && rail.options.y + rail.options.h <= kPickerRailH);
+            assert(rail.options.x + rail.options.w <= rail.settings.x && rail.settings.x + rail.settings.w <= rail.about.x);
+            assert(rail.about.x + rail.about.w <= (music ? rail.music.x : rail.quit.x));
+            if (music) assert(rail.music.x + rail.music.w <= rail.quit.x);
+            assert(near(rail.quit.x + rail.quit.w, W - 20) && rail.options.x > W / 2 - 200);
+        }
+        for (int game : {0, 1})
+            for (double raw : {0.0, .25, .5, .75, 1.0})
+                for (bool resume : {false, true}) {
+                    const PickerActions a = picker_actions(game, raw, resume, W);
+                    const SpanD safe = picker_safe(game, raw, 636, 688, W);
+                    assert(a.play.x >= safe.x0 - 1e-9 && a.details.x + a.details.w <= safe.x1 + 1e-9);
+                    assert(a.play.y == 636 && a.details.y == 636);
+                    if (resume) assert(a.play.x + a.play.w <= a.resume.x && a.resume.x + a.resume.w <= a.details.x);
+                    // Clear of the actual seam at the top and foot of the buttons.
+                    for (double y : {636.0, 688.0}) {
+                        const double seam = picker_seam_x(raw, y) + picker_offset(W);
+                        assert(game == 0 ? a.details.x + a.details.w < seam : a.play.x > seam);
+                    }
+                    const SpanD line = picker_safe(game, raw, 604, 628, W);
+                    assert(line.w() > 300 && line.x0 >= 24 && line.x1 <= W - 24);
+                }
+    }
+    // Settled, the group is under its own game, not the window centre.
+    assert(picker_actions(0, 0, true, 1280).details.x + picker_actions(0, 0, true, 1280).details.w < 700);
+    assert(picker_actions(1, 1, true, 1280).play.x > 580);
+    // Wider windows fill the sides; 16:9 and taller keep the design.
+    assert(near(picker_canvas_w(1920, 1080), 1280) && near(picker_canvas_w(1280, 800), 1280));
+    assert(near(picker_canvas_w(1920, 1000), 1382.4) && near(picker_canvas_w(3440, 1000), 1920));
+    assert(near(picker_canvas_w(0, 0), 1280) && near(picker_offset(1600), 160));
+    // Launcher options: both games, then this game, then updates.
+    assert(launcher_section_row(10, 0) == 0 && launcher_section_row(10, 1) == 6 && launcher_section_row(10, 2) == 8);
+    assert(launcher_section_row(9, 1) == 5 && launcher_section_row(9, 2) == 7);  // no layout row
     std::printf("launcher ux ok\n");
 }

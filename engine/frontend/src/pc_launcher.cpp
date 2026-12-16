@@ -9,6 +9,14 @@
 
 #include "stb_truetype.h"
 
+// The controller illustrations (cmake/ControllerArt.cmake): Kenney's Input Prompts, CC0.
+namespace ntr_controller_art {
+extern const unsigned char kSwitchProData[];
+extern const size_t kSwitchProDataSize;
+extern const unsigned char kXboxSeriesData[];
+extern const size_t kXboxSeriesDataSize;
+}  // namespace ntr_controller_art
+
 namespace ntr::launcher {
 namespace {
 
@@ -188,6 +196,81 @@ std::string key_label(int sc) {
     if (sc <= 0) return "None";
     const char* n = SDL_GetScancodeName(static_cast<SDL_Scancode>(sc));
     return (n && *n) ? std::string(n) : ("Key " + std::to_string(sc));
+}
+
+// The mapping page's controller: a full Kenney illustration (a Switch Pro pad for the Nintendo layout, an Xbox
+// Series pad for the Xbox one), not a shell drawn from rounded rectangles. The art is a white silhouette on a
+// 64 by 64 canvas with the sticks, the dpad and the face buttons cut out of it, and every centre below is read
+// from the pack's own vector file, so the chips and the clickable spots sit on the illustrated controls rather
+// than near them. The pack draws no shoulders and no Back or Start, so those four are pills where the real pad
+// has them: the shoulders above the shell, Back and Start either side of the middle. One table feeds both the
+// layout (the hit spots) and the drawing, so the two cannot drift apart.
+struct PadArt {
+    const unsigned char* png;
+    size_t png_size;
+    float lstick[2], rstick[2], dpad[2];
+    float dpad_reach;  // the dpad's centre to one direction's centre (a cross on the Pro, a disc on the Xbox)
+    float back[2], start[2];
+    float north[2], south[2], west[2], east[2];
+};
+const PadArt kSwitchProArt{ntr_controller_art::kSwitchProData, ntr_controller_art::kSwitchProDataSize,
+                           {19, 24}, {38, 32}, {25, 32}, 2.0f, {26.5f, 18.2f}, {37.5f, 18.2f},
+                           {45, 22}, {45, 28}, {41, 25}, {49, 25}};
+const PadArt kXboxSeriesArt{ntr_controller_art::kXboxSeriesData, ntr_controller_art::kXboxSeriesDataSize,
+                            {20.5f, 23.5f}, {36, 32}, {25.5f, 32.5f}, 2.2f, {26.8f, 20}, {37.2f, 20},
+                            {43, 21}, {43, 29}, {39, 25}, {47, 25}};
+
+// Which pad to show. An exact preset shows its own; a custom map shows the preset it matches in more buttons
+// (the Xbox one on a tie, as it is the default), and the chips on it always name the DS button really bound
+// there, so a custom map never claims a button it does not have.
+const PadArt& pad_art_for(const ntr::ButtonMap& m) {
+    const ntr::ButtonMap nin = ntr::nintendo_button_map(), xbox = ntr::xbox_button_map();
+    int nin_same = 0, xbox_same = 0;
+    for (int ds = 0; ds < ntr::kDsButtons; ds++) {
+        nin_same += m.pad[size_t(ds)] == nin.pad[size_t(ds)] ? 1 : 0;
+        xbox_same += m.pad[size_t(ds)] == xbox.pad[size_t(ds)] ? 1 : 0;
+    }
+    return nin_same > xbox_same ? kSwitchProArt : kXboxSeriesArt;
+}
+
+struct PadSpot {
+    SDL_FRect at;   // in the art's 64 by 64 canvas
+    float radius;   // likewise
+};
+PadSpot pad_spot(const PadArt& a, int pad_b) {
+    auto spot = [](float cx, float cy, float w, float h, float r) {
+        return PadSpot{{cx - w * 0.5f, cy - h * 0.5f, w, h}, r};
+    };
+    const float d = a.dpad_reach;
+    switch (pad_b) {
+        case ntr::kPadLeftShoulder: return spot(17.5f, 12.2f, 8.5f, 2.7f, 1.2f);
+        case ntr::kPadRightShoulder: return spot(46.5f, 12.2f, 8.5f, 2.7f, 1.2f);
+        case ntr::kPadBack: return spot(a.back[0], a.back[1], 3.6f, 2.2f, 1.1f);
+        case ntr::kPadStart: return spot(a.start[0], a.start[1], 3.6f, 2.2f, 1.1f);
+        case ntr::kPadUp: return spot(a.dpad[0], a.dpad[1] - d, 2.5f, 2.3f, 0.6f);
+        case ntr::kPadDown: return spot(a.dpad[0], a.dpad[1] + d, 2.5f, 2.3f, 0.6f);
+        case ntr::kPadLeft: return spot(a.dpad[0] - d, a.dpad[1], 2.3f, 2.5f, 0.6f);
+        case ntr::kPadRight: return spot(a.dpad[0] + d, a.dpad[1], 2.3f, 2.5f, 0.6f);
+        case ntr::kPadNorth: return spot(a.north[0], a.north[1], 3.9f, 3.9f, 1.95f);
+        case ntr::kPadSouth: return spot(a.south[0], a.south[1], 3.9f, 3.9f, 1.95f);
+        case ntr::kPadWest: return spot(a.west[0], a.west[1], 3.9f, 3.9f, 1.95f);
+        case ntr::kPadEast: return spot(a.east[0], a.east[1], 3.9f, 3.9f, 1.95f);
+        default: return spot(32, 32, 3, 3, 1.5f);
+    }
+}
+
+// The art's canvas placed in the diagram's box: the shoulders at the top and the grips at the bottom both fit,
+// with the pad as large as the box allows.
+struct Diagram {
+    float ox = 0, oy = 0, unit = 1;
+    SDL_FRect rect(const SDL_FRect& art) const {
+        return {ox + art.x * unit, oy + art.y * unit, art.w * unit, art.h * unit};
+    }
+    SDL_FRect canvas() const { return rect({0, 0, 64, 64}); }
+};
+Diagram controller_diagram(float x, float y, float w, float h) {
+    const float unit = std::min(w / 51.0f, h / 41.0f);
+    return {x + w * 0.5f - 32.0f * unit, y + h * 0.48f - 29.5f * unit, unit};
 }
 
 }  // namespace
@@ -442,6 +525,9 @@ std::string Window::fit(const std::string& s, int size, float max_w) const {
 // ---- Layout -----------------------------------------------------------------------------------------------------
 
 std::vector<Window::Stop> Window::layout(const View& view) const {
+    if (suite(view))  // a wider canvas for the slanted home only; 1280 elsewhere
+        SDL_SetRenderLogicalPresentation(renderer_, int(std::lround(sbs_width(view))), 720,
+                                         SDL_LOGICAL_PRESENTATION_LETTERBOX);
     if (suite(view) && (page_ == 0 || page_ == 4 || page_ == 5)) return layout_suite(view);
     std::vector<Stop> stops;
     const bool has_games = !view.games.empty();
@@ -711,14 +797,13 @@ std::vector<Window::Stop> Window::layout(const View& view) const {
         const float right_x = px + left_w + 18.0f;
         const float right_w = pw - left_w - 18.0f;
 
-        // Diagram clickable hotspots for each mapped physical pad button
+        // Diagram clickable hotspots for each mapped physical pad button, on the illustrated controls
         const float diag_x = px + 18.0f;
         const float diag_y = card_y + 46.0f;
         const float diag_w = left_w - 36.0f;
         const float diag_h = std::max(180.0f, card_h - 160.0f);
-        const float gcx = diag_x + diag_w * 0.5f;
-        const float gcy = diag_y + diag_h * 0.48f;
-        const float sc = std::min(diag_w / 340.0f, diag_h / 210.0f);
+        const Diagram diag = controller_diagram(diag_x, diag_y, diag_w, diag_h);
+        const PadArt& art = pad_art_for(view.buttons);
 
         if (view.vehicle_pages && controls_mode_ > 0) {  // a vehicle's page: its reset, its actions down the right
             const ntr::VehicleSet set = ntr::VehicleSet(controls_mode_ - 1);
@@ -739,28 +824,16 @@ std::vector<Window::Stop> Window::layout(const View& view) const {
             }
             return stops;
         }
-        auto add_pad_spot = [&](int pad_b, SDL_FRect r) {
+        for (const int pad_b : {ntr::kPadLeftShoulder, ntr::kPadRightShoulder, ntr::kPadBack, ntr::kPadStart,
+                                ntr::kPadUp, ntr::kPadDown, ntr::kPadLeft, ntr::kPadRight, ntr::kPadNorth,
+                                ntr::kPadSouth, ntr::kPadWest, ntr::kPadEast}) {
             const int ds = ntr::ds_of_pad(view.buttons, pad_b);
-            if (ds < 0) return;
+            if (ds < 0) continue;
             Stop s;
-            s.at = r;
+            s.at = diag.rect(pad_spot(art, pad_b).at);
             s.control_ds = ds;
             stops.push_back(s);
-        };
-        add_pad_spot(ntr::kPadLeftShoulder, {gcx - 118 * sc, gcy - 86 * sc, 56 * sc, 20 * sc});
-        add_pad_spot(ntr::kPadRightShoulder, {gcx + 62 * sc, gcy - 86 * sc, 56 * sc, 20 * sc});
-        add_pad_spot(ntr::kPadBack, {gcx - 36 * sc, gcy - 28 * sc, 26 * sc, 16 * sc});
-        add_pad_spot(ntr::kPadStart, {gcx + 10 * sc, gcy - 28 * sc, 26 * sc, 16 * sc});
-        const float dpx = gcx - 86 * sc, dpy = gcy - 18 * sc, dpr = 16 * sc;
-        add_pad_spot(ntr::kPadUp, {dpx - 10 * sc, dpy - dpr - 10 * sc, 20 * sc, 20 * sc});
-        add_pad_spot(ntr::kPadDown, {dpx - 10 * sc, dpy + dpr - 10 * sc, 20 * sc, 20 * sc});
-        add_pad_spot(ntr::kPadLeft, {dpx - dpr - 10 * sc, dpy - 10 * sc, 20 * sc, 20 * sc});
-        add_pad_spot(ntr::kPadRight, {dpx + dpr - 10 * sc, dpy - 10 * sc, 20 * sc, 20 * sc});
-        const float fcx = gcx + 86 * sc, fcy = gcy - 18 * sc, fcr = 22 * sc, fbr = 12 * sc;
-        add_pad_spot(ntr::kPadNorth, {fcx - fbr, fcy - fcr - fbr, fbr * 2, fbr * 2});
-        add_pad_spot(ntr::kPadSouth, {fcx - fbr, fcy + fcr - fbr, fbr * 2, fbr * 2});
-        add_pad_spot(ntr::kPadWest, {fcx - fcr - fbr, fcy - fbr, fbr * 2, fbr * 2});
-        add_pad_spot(ntr::kPadEast, {fcx + fcr - fbr, fcy - fbr, fbr * 2, fbr * 2});
+        }
 
         // 4 preset buttons at the bottom of left card
         const float pbw = (left_w - 36.0f - 18.0f) / 4.0f;
@@ -911,23 +984,25 @@ SDL_FRect home_rom() { return {1098, 414, 132, 44}; }
 SDL_FRect home_switch() { return {748, 622, 140, 42}; }
 SDL_FRect back_rect() { return {248, 22, 96, 40}; }
 SDL_FRect game_row_rect(int i) { return {248, 392.0f + 54 * i, 400, 46}; }  // Play, Continue, Install
-SDL_FRect game_rom_rect() { return {248, 554, 194, 44}; }
-SDL_FRect game_options_rect() { return {454, 554, 194, 44}; }
 SDL_FRect game_folder_rect() { return {700, 634, 170, 40}; }
 SDL_FRect game_bug_rect() { return {882, 634, 170, 40}; }
 SDL_FRect opt_tab(int i) { return {248.0f + 252 * i, 72, 240, 38}; }
-SDL_FRect opt_settings() { return {1076, 22, 176, 40}; }
 // Options rows: three sections in one PC settings card.
 struct OptGeom { std::vector<float> row_y, section_y; };
 OptGeom opt_geom(int rows) {
     OptGeom g; float y = 128;
     for (int i = 0; i < rows; i++) {
-        if (i == 0 || i == 2 || i == 7) { if (i) y += 8; g.section_y.push_back(y); y += 26; }
+        if (i == launcher_section_row(rows, 0) || i == launcher_section_row(rows, 1) ||
+            i == launcher_section_row(rows, 2)) { if (i) y += 8; g.section_y.push_back(y); y += 26; }
         g.row_y.push_back(y); y += 40;
     }
     return g;
 }
 SDL_FRect frect(const RectD& r) { return {float(r.x), float(r.y), float(r.w), float(r.h)}; }
+// Side by side chrome geometry is in launcher_ux_logic.hpp (one top rail,
+// actions inside the chosen panel), shared by drawing and the mouse. The
+// updater sits under the rail at the left, clear of the seam either way.
+SDL_FRect sbs_update() { return {20, 78, 264, 38}; }
 }  // namespace
 
 bool Window::suite(const View& view) const { return view.suite_settings && view.games.size() >= 2; }
@@ -1076,6 +1151,172 @@ std::string update_label(const View& view) {
 }
 }  // namespace
 
+bool Window::side_by_side_home(const View& view) const {
+    return launcher_ux::side_by_side(view.launcher_layout, suite(view), int(view.games.size()));
+}
+double Window::sbs_width(const View& view) const {
+    if (page_ != 0 || !side_by_side_home(view)) return 1280;
+    int pw = 0, ph = 0;
+    SDL_GetRenderOutputSize(renderer_, &pw, &ph);
+    return picker_canvas_w(pw, ph);
+}
+double Window::picker_travel(const View& view) const {
+    const double target = std::clamp(view.selected_game, 0, 1);
+    const uint64_t now = SDL_GetTicks();
+    if (picker_to_ < 0 || view.splash_fade) {  // first open, or reduced motion: already there
+        picker_from_ = picker_to_ = target;
+        picker_start_ = now;
+        return target;
+    }
+    if (target != picker_to_) {  // retarget from the actual seam, never from an end
+        picker_from_ = launcher_ux::picker_raw(picker_from_, picker_to_,
+                                               double(now - picker_start_) / 1000.0, false);
+        picker_to_ = target;
+        picker_start_ = now;
+    }
+    return launcher_ux::picker_raw(picker_from_, picker_to_, double(now - picker_start_) / 1000.0, false);
+}
+
+// Side by side: the slanted two-game picker as an opt-in home, on the current
+// seams only. The intro parts over it (draw_splash is last), music follows
+// the real selection route, the continue picture is the current per-game one
+// (stamp cache, stale and blank gates in ensure_file_texture), every pill
+// uses the shared rounded perimeter, and Settings, About, Launcher options,
+// music, Quit and the updater are the same stops the rail uses, so Esc, B and
+// the returns behave exactly as in Original. Clicking the other game selects
+// it and never launches; clicking the chosen scene does nothing.
+void Window::draw_side_by_side(const View& view, const std::vector<Stop>& stops) {
+    const int sel = std::clamp(view.selected_game, 0, 1);
+    const double raw = picker_travel(view);
+    const float W = float(sbs_width(view)), ox = float(picker_offset(W));
+    const float seam_mid = float(picker_seam_mid(raw)) + ox;
+    round_rect({0, 0, W, 720}, 0, kInkS, 255);
+    for (int i = 0; i < 2; i++) {
+        const auto& g = view.games[size_t(i)];
+        const double on = picker_on(raw, i);
+        const float centre = i == 0 ? seam_mid / 2 : (seam_mid + W) / 2;
+        // A current continue picture when opted in, else the scene.
+        SDL_Texture* tex = nullptr;
+        int iw = 0, ih = 0;
+        SDL_FRect src{};
+        bool picture = false;
+        if (g.continue_picture && !g.resume_picture.empty()) {
+            tex = ensure_file_texture(g.resume_picture, &iw, &ih);
+            if (tex && iw > 0 && ih > 0) {
+                const double sh = g.resume_bottom_half ? ih / 2.0 : ih;
+                src = {0, float(g.resume_bottom_half ? ih / 2.0 : 0), float(iw), float(sh)};
+                picture = true;
+            } else tex = nullptr;
+        }
+        if (!tex) {
+            tex = ensure_png_texture(g.scene_png, g.scene_png_size, &iw, &ih);
+            src = {0, 0, float(iw), float(ih)};
+        }
+        if (tex && iw > 0 && ih > 0 && src.w > 0 && src.h > 0) {
+            // Fixed scale for the whole travel, centred on the moving side:
+            // the seam reveals the scene, it never zooms it. Drawn in thin
+            // clipped bands along the seam, not as two huge textured
+            // triangles: the software renderer drops those (the first
+            // screenshots came back with whole triangles missing), and the
+            // gold seam covers the bands' 0.8-unit steps.
+            const float scale = std::max({720.0f / src.h, 1280 * .80f / src.w, W * .60f / src.w});
+            const SDL_FRect dst{centre - src.w * scale / 2, (720 - src.h * scale) / 2,
+                                src.w * scale, src.h * scale};
+            const Uint8 light = Uint8(a255(picker_light(on, picture)));
+            SDL_SetTextureColorMod(tex, light, light, light);
+            for (int band = 0; band < 144; band++) {
+                const float y = band * 5.0f, seam = float(picker_seam_x(raw, y + 2.5)) + ox;
+                const SDL_Rect clip = i == 0 ? SDL_Rect{0, int(y), int(seam + .5f), 5}
+                                             : SDL_Rect{int(seam + .5f), int(y), int(W) - int(seam + .5f), 5};
+                SDL_SetRenderClipRect(renderer_, &clip);
+                SDL_RenderTexture(renderer_, tex, &src, &dst);
+            }
+            SDL_SetRenderClipRect(renderer_, nullptr);
+            SDL_SetTextureColorMod(tex, 255, 255, 255);
+        }
+        if (picture && i == sel) {
+            const std::string tag = "Where you left off";
+            const float tw = text_width(tag, kBody) + 24;
+            round_rect({centre - tw / 2, 78, tw, 28}, 14, kInkS, 225);
+            text(centre - tw / 2 + 12, bl(97, kBody), tag, kBody, kWhite);
+        }
+    }
+    gradient({0, 470, W, 250}, kInkS, 0, kInkS, 205);  // ink shade under the titles
+    // The seam runs under the rail, never through it.
+    thick_line(renderer_, float(picker_seam_x(raw, kPickerRailH)) + ox, float(kPickerRailH),
+               float(picker_seam_x(raw, 720)) + ox, 720, 5, kGold, 255);
+    for (int i = 0; i < 2; i++) {
+        const auto& g = view.games[size_t(i)];
+        const double on = picker_on(raw, i);
+        const float centre = i == 0 ? seam_mid / 2 : (seam_mid + W) / 2;
+        const float side_w = i == 0 ? seam_mid : W - seam_mid;
+        const float tw = std::min(side_w - 88, float(300 + 90 * on));  // clear of the slant at the title's foot
+        title_fit(g, {centre - tw / 2, 486, tw, 72}, true);
+        const auto [status, colour] = picker_status(g);
+        const float pw = text_width(status, kBody) + 34;
+        round_rect({centre - pw / 2, 570, pw, 28}, 14, kInkS, a255(.55 + .45 * on));
+        round_rect({centre - pw / 2 + 12, 580, 8, 8}, 4, colour, 255);
+        text(centre - pw / 2 + 26, bl(589, kBody), status, kBody, colour);
+    }
+    const auto& g = view.games[size_t(sel)];
+    // The chosen game's line and actions, in its own panel at their own y.
+    const std::string line = !g.installed ? "Bring your own dump, or drop a .nds ROM here."
+                             : !g.resume_time.empty() ? "Resume point " + g.resume_time : "";
+    if (!line.empty()) {
+        const SpanD safe = picker_safe(sel, raw, 604, 628, W);
+        const std::string shown = fit(line, kNote, float(safe.w()));
+        text(float(safe.mid()) - text_width(shown, kNote) / 2, 608, shown, kNote, kSoft);
+    }
+    const auto acts = home_actions(g.installed, !g.resume_time.empty());
+    const PickerActions at = picker_actions(sel, raw, acts.resume, W);
+    pc_button(frect(at.play), g.installed ? "Play" : "Choose ROM", kGameLight[sel], true, ui_hot(stops, kUiPlay));
+    if (acts.resume)
+        pc_button(frect(at.resume), "Resume", kGameLight[sel], false, ui_hot(stops, kUiContinue));
+    pc_button(frect(at.details), "Details", kGameLight[sel], false, ui_hot(stops, kUiDetails));
+    // One opaque top rail, as a PC window has one: the name at the left, the
+    // destinations as a single right-aligned group. Nothing floats over a
+    // scene and the seam cannot reach a label.
+    round_rect({0, 0, W, float(kPickerRailH)}, 0, kRailBg, 255);
+    SDL_SetRenderDrawColor(renderer_, R(kBorder), G(kBorder), B(kBorder), 255);
+    SDL_RenderLine(renderer_, 0, float(kPickerRailH) - 1, W, float(kPickerRailH) - 1);
+    int miw = 0, mih = 0;
+    float bx = 20;
+    if (SDL_Texture* tex = ensure_png_texture(view.mark_png, view.mark_png_size, &miw, &mih); tex && mih > 0) {
+        const SDL_FRect dst{20, 12, 40.0f * miw / mih, 40};
+        SDL_RenderTexture(renderer_, tex, nullptr, &dst);
+        bx = 20 + dst.w + 12;
+    }
+    text(bx, 14, "Phantom Tracks", kButton, kText);
+    if (!view.version.empty()) text(bx, 40, fit(view.version, kSmall, 180), kSmall, kDim);
+    const int music = view.music_hint ? view.music_hint() : 0;
+    const PickerRail rail = picker_rail(W, music != 0);
+    auto nav = [&](const RectD& rd, const std::string& label, int ui) {
+        const SDL_FRect r = frect(rd);
+        if (ui_hot(stops, ui)) round_rect(r, 8, kCardHover, 255);
+        const std::string shown = fit(label, kButton, r.w - 16);
+        text(r.x + (r.w - text_width(shown, kButton)) / 2, bl(r.y + r.h / 2 + 7, kButton), shown, kButton,
+             ui_hot(stops, ui) ? kText : kMuted);
+    };
+    nav(rail.options, "Launcher options", kUiOptions);
+    nav(rail.settings, "Settings", kUiSettings);
+    nav(rail.about, "About", kUiAbout);
+    if (music)
+        nav(rail.music, music == 2 ? "Unmute music" : music == 3 ? "Making music..." : "Mute music", kUiMusic);
+    nav(rail.quit, "Quit", kUiQuit);
+    if (view.update_available || view.update_ready) {
+        pc_button(sbs_update(), update_label(view), kGold, false, ui_hot(stops, kUiUpdate), !view.update_downloading);
+        if (view.update_downloading)
+            round_rect({24, 120, 256 * std::clamp(view.update_progress, 0.0f, 1.0f), 3}, 2, kGold, 255);
+    }
+    if (!note_.empty()) {
+        const float w = std::min(980.0f, text_width(note_, kBody) + 36);
+        const float y = (view.update_available || view.update_ready) ? 130.0f : 78.0f;
+        round_rect({W / 2 - w / 2, y, w, 34}, 8, kCardBg, 250);
+        round_border({W / 2 - w / 2, y, w, 34}, 8, kGameLight[sel], 255);
+        text(W / 2 - w / 2 + 18, bl(y + 22, kBody), fit(note_, kBody, w - 36), kBody, kWhite);
+    }
+}
+
 void Window::draw_picker(const View& view, const std::vector<Stop>& stops) {
     const int sel = std::clamp(view.selected_game, 0, 1);
     const auto& g = view.games[size_t(sel)];
@@ -1149,10 +1390,8 @@ void Window::draw_game_page(const View& view, const std::vector<Stop>& stops) {
     for (int i = 0; i < 3; i++)
         pc_button(game_row_rect(i), rows[i], kGameLight[sel], i == 0,
                   ui_hot(stops, kUiRow, i) || game_row_ == i, i != 1 || (g.installed && !g.resume_time.empty()));
-    if (g.installed) {
-        pc_button(game_rom_rect(), "Change ROM", kGameLight[sel], false, ui_hot(stops, kUiChangeRom));
-        pc_button(game_options_rect(), "Launcher options", kGameLight[sel], false, ui_hot(stops, kUiOptions));
-    } else pc_button({248, 554, 400, 44}, "Launcher options", kGameLight[sel], false, ui_hot(stops, kUiOptions));
+    // Launcher options is not a per-game action: it lives once, in the rail.
+    if (g.installed) pc_button({248, 554, 400, 44}, "Change ROM", kGameLight[sel], false, ui_hot(stops, kUiChangeRom));
     text(248, 642, "Saves and settings are kept when a game is rebuilt.", kNote, kDim);
     title_fit(g, {676, 80, 420, 68}, false);
     text(676, 156, fit(picker_status(g).first + (g.resume_time.empty() ? "" : "  ·  Resume point " + g.resume_time), kBody, 576), kBody, kMuted);
@@ -1209,7 +1448,6 @@ void Window::draw_launcher_options(const View& view, const std::vector<Stop>& st
     const auto& g = view.games[size_t(sel)];
     pc_button(back_rect(), "<  Back", kGameLight[sel], false, ui_hot(stops, kUiBack));
     text(368, 26, "Launcher options", kHeading, kText);
-    pc_button(opt_settings(), "Game settings", kGameLight[sel], false, ui_hot(stops, kUiSettings));
     for (int i = 0; i < 2; i++) {  // per-game tabs, as a PC settings page has them
         const SDL_FRect r = opt_tab(i);
         round_rect(r, 9, i == sel ? kCardHover : kCardBg, 255);
@@ -1224,9 +1462,9 @@ void Window::draw_launcher_options(const View& view, const std::vector<Stop>& st
     round_border(card, 12, kBorder, 255);
     const auto rows = launcher_rows(view);
     const auto geom = opt_geom(int(rows.size()));
-    const std::string sections[3] = {"THIS GAME", "BOTH GAMES", "UPDATES"};
+    const std::string sections[3] = {"BOTH GAMES", "THIS GAME", "UPDATES"};
     for (size_t i = 0; i < geom.section_y.size() && i < 3; i++)
-        text(276, geom.section_y[i] + 4, i == 0 ? fit("THIS GAME: " + g.title, kSmall, 500) : sections[i], kSmall, kGameLight[sel]);
+        text(276, geom.section_y[i] + 4, i == 1 ? fit("THIS GAME: " + g.title, kSmall, 500) : sections[i], kSmall, kGameLight[sel]);
     opt_row_ = std::clamp(opt_row_, 0, std::max(0, int(rows.size()) - 1));
     for (size_t i = 0; i < rows.size(); i++) {
         const auto& o = view.options[size_t(rows[i])];
@@ -1256,7 +1494,36 @@ std::vector<Window::Stop> Window::layout_suite(const View& view) const {
     const auto& g = view.games[size_t(sel)];
     // The page first, then the rail: nothing overlaps, and the page's own
     // controls would win a hit test if it ever did.
-    if (page_ != 5 && (view.update_available || view.update_ready)) add(update_rect(), kUiUpdate);  // options has Game settings there; update rows are on that page
+    const bool sbs = page_ == 0 && side_by_side_home(view);
+    if (page_ != 5 && (view.update_available || view.update_ready))
+        add(sbs ? sbs_update() : update_rect(), kUiUpdate);  // options has Game settings there; update rows are on that page
+    if (sbs) {
+        const double W = sbs_width(view), raw = picker_travel(view);
+        const auto acts = home_actions(g.installed, !g.resume_time.empty());
+        const PickerActions at = picker_actions(sel, raw, acts.resume, W);
+        add(frect(at.play), kUiPlay);
+        if (acts.resume) add(frect(at.resume), kUiContinue);
+        add(frect(at.details), kUiDetails);
+        const bool music = view.music_hint && view.music_hint();
+        const PickerRail rail = picker_rail(W, music);
+        add(frect(rail.options), kUiOptions);
+        add(frect(rail.settings), kUiSettings);
+        add(frect(rail.about), kUiAbout);
+        if (music) add(frect(rail.music), kUiMusic);
+        add(frect(rail.quit), kUiQuit);
+        // The other game's side under the rail, in bands along the actual
+        // seam (the controls above win a hit test). Selecting is all a
+        // click there can do.
+        const float ox = float(picker_offset(W));
+        for (int band = 0; band < 22; band++) {
+            const float y = float(kPickerRailH) + band * 30.0f;
+            const float h = std::min(30.0f, 720 - y);
+            const float seam = float(picker_seam_x(raw, y + h / 2)) + ox;
+            add(sel == 0 ? SDL_FRect{seam, y, float(W) - seam, h} : SDL_FRect{0, y, seam, h},
+                kUiSelect, 1 - sel);
+        }
+        return stops;  // full-bleed: no second, inconsistent sidebar
+    }
     if (page_ == 0) {
         add(home_play(), kUiPlay);
         if (g.installed && !g.resume_time.empty()) add(home_continue(), kUiContinue);
@@ -1267,13 +1534,11 @@ std::vector<Window::Stop> Window::layout_suite(const View& view) const {
     } else if (page_ == 4) {
         add(back_rect(), kUiBack);
         for (int i = 0; i < 3; i++) add(game_row_rect(i), kUiRow, i);
-        if (g.installed) add(game_rom_rect(), kUiChangeRom);
-        add(g.installed ? game_options_rect() : SDL_FRect{248, 554, 400, 44}, kUiOptions);
+        if (g.installed) add(SDL_FRect{248, 554, 400, 44}, kUiChangeRom);
         add({700, 634, 352, 40}, kUiFolder);
         add({1082, 144, 170, 36}, kUiRemap);
     } else {
         add(back_rect(), kUiBack);
-        add(opt_settings(), kUiSettings);
         for (int i = 0; i < 2; i++) add(opt_tab(i), kUiTab, i);
         const auto rows = launcher_rows(view);
         const auto geom = opt_geom(int(rows.size()));
@@ -1374,53 +1639,54 @@ void Window::draw_splash(const View& view) {
     const double whole = splash_.alpha();
     const auto s = splash_state(t, splash_.fade_only);
     auto A = [&](double a) { return a255(a * whole); };
+    const float cx = w_ / 2;  // 640 in the design, centred on a wider slanted canvas
     // Midnight halves (stars and teal glow travel with them as they part).
-    const float off = float(640 * s.part_p);
+    const float off = float(cx * s.part_p);
     for (int half = 0; half < 2; half++) {
-        const float x = half == 0 ? -off : 640 + off;
+        const float x = half == 0 ? -off : cx + off;
         if (s.midnight_alpha <= 0) break;
-        round_rect({x, 0, 640, 720}, 0, kMidnight, A(s.midnight_alpha));
-        const SDL_Rect clip{int(x), 0, 640, 720};
+        round_rect({x, 0, cx, 720}, 0, kMidnight, A(s.midnight_alpha));
+        const SDL_Rect clip{int(x), 0, int(cx + .5f), 720};
         SDL_SetRenderClipRect(renderer_, &clip);
-        glow(640 + (half == 0 ? -off : off), 300, 380, 0x146E7D, int(90 * s.midnight_alpha * whole));
+        glow(cx + (half == 0 ? -off : off), 300, 380, 0x146E7D, int(90 * s.midnight_alpha * whole));
         for (int i = 0; i < 90; i++) {
-            const float sx = float((i * 613 + 97) % 1280) + (half == 0 ? -off : off);
+            const float sx = float((i * 613 + 97) % 1280) + (cx - 640) + (half == 0 ? -off : off);
             const float sy = float((i * 389 + 53) % 520);
             const float r = 1.0f + (i % 3 == 0 ? 1.0f : 0.0f);
             const int v = int((70 + (i * 37) % 150) * s.stars_alpha * s.midnight_alpha * whole);
             if (v > 0) round_rect({sx - r, sy - r, r * 2, r * 2}, r, 0xDCE8F5, std::min(255, v));
         }
         SDL_SetRenderClipRect(renderer_, nullptr);
-        if (off > 0 && off < 640)  // lit edges of the parting midnight
-            thick_line(renderer_, half == 0 ? 640 - off : 640 + off, 0, half == 0 ? 640 - off : 640 + off, 720, 3,
+        if (off > 0 && off < cx)  // lit edges of the parting midnight
+            thick_line(renderer_, half == 0 ? cx - off : cx + off, 0, half == 0 ? cx - off : cx + off, 720, 3,
                        0xF0BE5C, A(.8));
     }
     if (s.seam_p > 0 && s.part_p < .05) {  // gold seam drawing out from the mark
         const float e = float(360 * s.seam_p);
-        thick_line(renderer_, 640, 360 - e, 640, 360 + e, 4, 0xF0BE5C, A(1));
-        thick_line(renderer_, 640, 360 - e, 640, 360 + e, 1, 0xFFE8BE, A(1));
+        thick_line(renderer_, cx, 360 - e, cx, 360 + e, 4, 0xF0BE5C, A(1));
+        thick_line(renderer_, cx, 360 - e, cx, 360 + e, 1, 0xFFE8BE, A(1));
     }
     // Rails and sleepers under the mark.
     if (s.rails_p > 0 && s.rails_alpha > 0) {
         const double p = smooth(s.rails_p);
         const float y = 478, ex = float(235 * p), ey = float(y + 54 * p);
         for (int side = -1; side <= 1; side += 2)
-            thick_line(renderer_, 640 + side * 54.0f, y, 640 + side * (54 + ex * .62f), ey, 5, 0x96B2C4,
+            thick_line(renderer_, cx + side * 54.0f, y, cx + side * (54 + ex * .62f), ey, 5, 0x96B2C4,
                        A(s.rails_alpha));
         for (int i = 0; i < 5; i++) {
             const double u = (i + 1) / 5.0;
             if (u > p + .08) continue;
             const float yy = float(y + 54 * u * u), half = float(66 + 235 * .66 * u * u);
-            thick_line(renderer_, 640 - half, yy, 640 + half, yy, float(4 + 3 * u), 0x708A9E, A(s.rails_alpha));
+            thick_line(renderer_, cx - half, yy, cx + half, yy, float(4 + 3 * u), 0x708A9E, A(s.rails_alpha));
         }
     }
     // The mark: one real 180 degree rotation of the shape-drawn sprite, the
     // sand settling upright as it lands (caps and glass are symmetric).
-    if (s.bloom > 0) glow(640, 300, 260, 0xF0BE5C, int(130 * s.bloom * whole));
+    if (s.bloom > 0) glow(cx, 300, 260, 0xF0BE5C, int(130 * s.bloom * whole));
     int iw = 0, ih = 0;
     if (SDL_Texture* tex = ensure_png_texture(view.mark_png, view.mark_png_size, &iw, &ih)) {
         const float w = float(330 * s.mark_scale), h = float(393 * s.mark_scale);
-        const SDL_FRect dst{640 - w / 2, float(s.mark_cy) - h / 2, w, h};
+        const SDL_FRect dst{cx - w / 2, float(s.mark_cy) - h / 2, w, h};
         SDL_SetTextureAlphaMod(tex, Uint8(A(s.mark_alpha)));
         SDL_RenderTextureRotated(renderer_, tex, nullptr, &dst, s.angle_deg, nullptr, SDL_FLIP_NONE);
         if (s.settle > 0) {
@@ -1436,7 +1702,7 @@ void Window::draw_splash(const View& view) {
         float total = tracking * (title.size() - 1);
         for (char c : title) total += text_width(std::string(1, c), kF48);
         const float y = 578 + float(s.title_rise);
-        float x = 640 - total / 2;
+        float x = cx - total / 2;
         for (char c : title) {
             const std::string one(1, c);
             text(x + 2, y + 3, one, kF48, 0x000000, A(s.title_alpha * .75));
@@ -1444,23 +1710,25 @@ void Window::draw_splash(const View& view) {
             x += text_width(one, kF48) + tracking;
         }
         const float ry = y + 76;
-        thick_line(renderer_, 490, ry, 622, ry, 3, 0x40B8B7, A(s.title_alpha));
-        thick_line(renderer_, 658, ry, 790, ry, 3, 0xF0BE5C, A(s.title_alpha));
+        thick_line(renderer_, cx - 150, ry, cx - 18, ry, 3, 0x40B8B7, A(s.title_alpha));
+        thick_line(renderer_, cx + 18, ry, cx + 150, ry, 3, 0xF0BE5C, A(s.title_alpha));
         const SDL_FColor fc = fcolor(0xF0BE5C, A(s.title_alpha));
-        const SDL_Vertex v[] = {{{640, ry - 8}, fc, {0, 0}}, {{648, ry}, fc, {0, 0}},
-                                {{640, ry + 8}, fc, {0, 0}}, {{632, ry}, fc, {0, 0}}};
+        const SDL_Vertex v[] = {{{cx, ry - 8}, fc, {0, 0}}, {{cx + 8, ry}, fc, {0, 0}},
+                                {{cx, ry + 8}, fc, {0, 0}}, {{cx - 8, ry}, fc, {0, 0}}};
         const int idx[] = {0, 1, 2, 0, 2, 3};
         SDL_RenderGeometry(renderer_, nullptr, v, 4, idx, 6);
     }
 }
 
-bool Window::capture(View& view, int page, const std::string& path, double splash_t, bool fade_only, int category) {
+bool Window::capture(View& view, int page, const std::string& path, double splash_t, bool fade_only, int category, int window_w, int controls_mode) {
     if (!renderer_) return false;
     suite_canvas_ = suite(view);
-    SDL_SetWindowSize(window_, 1280, 720);
+    SDL_SetWindowSize(window_, window_w, 720);
     fit_window();
     page_ = page;
+    picker_from_ = picker_to_ = std::clamp(view.selected_game, 0, 1);  // a settled seam in a still
     if (category >= 0) { category_ = category; scroll_y_ = 0; }
+    if (controls_mode >= 0) controls_mode_ = controls_mode;  // the mapping page: On foot, Train or Boat
     hover_ = -1;
     splash_active_ = splash_t >= 0;
     if (splash_active_) {
@@ -1735,75 +2003,97 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
         active_pad = act >= 0 ? vbinds.pad[size_t(act)] : ntr::kPadNone;
     }
 
-    // Draw gamepad geometry
+    // The controller itself: Kenney's illustration for the layout in use, tinted down from its white so it
+    // sits in the card, with a chip on every bindable control naming what is bound there.
     const float diag_x = px + 18.0f;
     const float diag_y = card_y + 46.0f;
     const float diag_w = left_w - 36.0f;
     const float diag_h = std::max(180.0f, card_h - 160.0f);
-    const float gcx = diag_x + diag_w * 0.5f;
-    const float gcy = diag_y + diag_h * 0.48f;
-    const float sc = std::min(diag_w / 340.0f, diag_h / 210.0f);
-
-    // Grips + main shell
-    round_rect({gcx - 134 * sc, gcy - 18 * sc, 64 * sc, 108 * sc}, 26 * sc, kBg, 255);
-    round_border({gcx - 134 * sc, gcy - 18 * sc, 64 * sc, 108 * sc}, 26 * sc, kBorder, 255);
-    round_rect({gcx + 70 * sc, gcy - 18 * sc, 64 * sc, 108 * sc}, 26 * sc, kBg, 255);
-    round_border({gcx + 70 * sc, gcy - 18 * sc, 64 * sc, 108 * sc}, 26 * sc, kBorder, 255);
-    round_rect({gcx - 136 * sc, gcy - 66 * sc, 272 * sc, 118 * sc}, 46 * sc, kBg, 255);
-    round_border({gcx - 136 * sc, gcy - 66 * sc, 272 * sc, 118 * sc}, 46 * sc, kBorder, 255);
+    const Diagram diag = controller_diagram(diag_x, diag_y, diag_w, diag_h);
+    const PadArt& art = pad_art_for(view.buttons);
+    if (SDL_Texture* tex = ensure_png_texture(art.png, art.png_size)) {
+        SDL_SetTextureColorMod(tex, R(0xC9D4E3), G(0xC9D4E3), B(0xC9D4E3));
+        SDL_SetTextureAlphaMod(tex, 255);
+        const SDL_FRect dst = diag.canvas();
+        SDL_RenderTexture(renderer_, tex, nullptr, &dst);
+    } else {  // no picture: a plain shell under the same controls, so the page still works
+        const SDL_FRect shell = diag.rect({8, 15, 48, 24});
+        round_rect(shell, 8 * diag.unit, kBg, 255);
+        round_border(shell, 8 * diag.unit, kBorder, 255);
+    }
 
     auto ds_short = [](int ds) -> const char* {
         static const char* const kShort[ntr::kDsButtons] = {"A", "B", "X", "Y", "L", "R", "St", "Se", "^", "v", "<", ">"};
         return (ds >= 0 && ds < ntr::kDsButtons) ? kShort[ds] : "";
     };
-
-    auto draw_pad_rect = [&](int pad_b, const SDL_FRect& r, float rad, const char* fallback) {
-        const int ds = ntr::ds_of_pad(view.buttons, pad_b);
-        // (a vehicle's page: the action on the button, the rest dimmed)
-        const int act = vehicle ? ntr::vehicle_action_of_pad(vbinds, vset, pad_b) : -1;
-        const bool hi = vehicle ? (act >= 0 && pad_b == active_pad) : (ds >= 0 && ds == active_ds);
-        round_rect(r, rad, hi ? accent : kCardBg, hi ? 65 : 255);
-        round_border(r, rad, hi ? accent : ((vehicle ? act : ds) >= 0 ? kMuted : kBorder), 255);
-        const char* lbl = vehicle ? (act >= 0 ? ntr::vehicle_action(vset, act).short_label : fallback)
-                                  : ds >= 0 ? ds_short(ds) : fallback;
-        const bool lit = vehicle ? act >= 0 : ds >= 0;
-        const float tw = text_width(lbl, kSmall);
-        text(r.x + (r.w - tw) * 0.5f, r.y + (r.h - 12.0f) * 0.5f, lbl, kSmall, hi ? accent : (lit ? kText : kDim));
+    // One dark chip with its label centred in it. The highlight is an accent ring grown out of the chip plus
+    // the label in the accent, which reads at a glance on the pale pad and on the dark card alike.
+    auto chip = [&](const SDL_FRect& r, float rad, const char* lbl, bool hi, bool lit, int size) {
+        if (hi) round_rect({r.x - 3, r.y - 3, r.w + 6, r.h + 6}, rad + 3, accent, 255);
+        round_rect(r, rad, kBg, 255);
+        round_border(r, rad, hi ? accent : (lit ? kDim : kBorder), 255);
+        if (!*lbl) return;
+        text(r.x + (r.w - text_width(lbl, size)) * 0.5f, r.y + (r.h - kSizes[size]) * 0.5f, lbl, size,
+             hi ? accent : (lit ? kText : kDim));
     };
+    const int face_size = diag.unit >= 7.5f ? kBody : kSmall;
 
-    // Bumpers (LB / RB)
-    draw_pad_rect(ntr::kPadLeftShoulder, {gcx - 118 * sc, gcy - 86 * sc, 56 * sc, 20 * sc}, 8 * sc, "LB");
-    draw_pad_rect(ntr::kPadRightShoulder, {gcx + 62 * sc, gcy - 86 * sc, 56 * sc, 20 * sc}, 8 * sc, "RB");
+    // The sticks are cut out of the art already; they only need naming.
+    for (const auto& stick : {std::pair<const float*, const char*>{art.lstick, "L3"}, {art.rstick, "R3"}}) {
+        const SDL_FRect r = diag.rect({stick.first[0] - 2, stick.first[1] - 2, 4, 4});
+        text(r.x + (r.w - text_width(stick.second, kSmall)) * 0.5f, r.y + (r.h - kSizes[kSmall]) * 0.5f,
+             stick.second, kSmall, kMuted);
+    }
 
-    // Back / Start
-    draw_pad_rect(ntr::kPadBack, {gcx - 36 * sc, gcy - 28 * sc, 26 * sc, 16 * sc}, 6 * sc, "-");
-    draw_pad_rect(ntr::kPadStart, {gcx + 10 * sc, gcy - 28 * sc, 26 * sc, 16 * sc}, 6 * sc, "+");
-
-    // D-Pad cross
-    const float dpx = gcx - 86 * sc, dpy = gcy - 18 * sc, dpr = 16 * sc;
-    round_rect({dpx - 11 * sc, dpy - dpr - 11 * sc, 22 * sc, (dpr + 11 * sc) * 2.0f}, 5 * sc, kCardHover, 255);
-    round_rect({dpx - dpr - 11 * sc, dpy - 11 * sc, (dpr + 11 * sc) * 2.0f, 22 * sc}, 5 * sc, kCardHover, 255);
-    draw_pad_rect(ntr::kPadUp, {dpx - 10 * sc, dpy - dpr - 10 * sc, 20 * sc, 20 * sc}, 4 * sc, "^");
-    draw_pad_rect(ntr::kPadDown, {dpx - 10 * sc, dpy + dpr - 10 * sc, 20 * sc, 20 * sc}, 4 * sc, "v");
-    draw_pad_rect(ntr::kPadLeft, {dpx - dpr - 10 * sc, dpy - 10 * sc, 20 * sc, 20 * sc}, 4 * sc, "<");
-    draw_pad_rect(ntr::kPadRight, {dpx + dpr - 10 * sc, dpy - 10 * sc, 20 * sc, 20 * sc}, 4 * sc, ">");
-
-    // Left & Right Thumbsticks (L3 / R3)
-    const float lsx = gcx - 42 * sc, lsy = gcy + 24 * sc, sr = 20 * sc;
-    const float rsx = gcx + 42 * sc, rsy = gcy + 24 * sc;
-    round_rect({lsx - sr, lsy - sr, sr * 2, sr * 2}, sr, kCardBg, 255);
-    round_border({lsx - sr, lsy - sr, sr * 2, sr * 2}, sr, kBorder, 255);
-    round_rect({rsx - sr, rsy - sr, sr * 2, sr * 2}, sr, kCardBg, 255);
-    round_border({rsx - sr, rsy - sr, sr * 2, sr * 2}, sr, kBorder, 255);
-    text(lsx - text_width("L3", kSmall) * 0.5f, lsy - 6.0f, "L3", kSmall, kDim);
-    text(rsx - text_width("R3", kSmall) * 0.5f, rsy - 6.0f, "R3", kSmall, kDim);
-
-    // Face buttons (N, S, W, E)
-    const float fcx = gcx + 86 * sc, fcy = gcy - 18 * sc, fcr = 22 * sc, fbr = 12 * sc;
-    draw_pad_rect(ntr::kPadNorth, {fcx - fbr, fcy - fcr - fbr, fbr * 2, fbr * 2}, fbr, "N");
-    draw_pad_rect(ntr::kPadSouth, {fcx - fbr, fcy + fcr - fbr, fbr * 2, fbr * 2}, fbr, "S");
-    draw_pad_rect(ntr::kPadWest, {fcx - fcr - fbr, fcy - fbr, fbr * 2, fbr * 2}, fbr, "W");
-    draw_pad_rect(ntr::kPadEast, {fcx + fcr - fbr, fcy - fbr, fbr * 2, fbr * 2}, fbr, "E");
+    const struct {
+        int pad;
+        const char* fallback;
+    } kControls[] = {{ntr::kPadLeftShoulder, "LB"}, {ntr::kPadRightShoulder, "RB"}, {ntr::kPadBack, "-"},
+                     {ntr::kPadStart, "+"},          {ntr::kPadUp, "^"},             {ntr::kPadDown, "v"},
+                     {ntr::kPadLeft, "<"},           {ntr::kPadRight, ">"},          {ntr::kPadNorth, "N"},
+                     {ntr::kPadSouth, "S"},          {ntr::kPadWest, "W"},           {ntr::kPadEast, "E"}};
+    for (const auto& c : kControls) {
+        const PadSpot spot = pad_spot(art, c.pad);
+        const SDL_FRect r = diag.rect(spot.at);
+        const float rad = spot.radius * diag.unit;
+        const bool face = c.pad >= ntr::kPadSouth && c.pad <= ntr::kPadNorth;
+        if (!vehicle) {
+            const int ds = ntr::ds_of_pad(view.buttons, c.pad);
+            chip(r, rad, ds >= 0 ? ds_short(ds) : c.fallback, ds >= 0 && ds == active_ds, ds >= 0,
+                 face ? face_size : kSmall);
+            continue;
+        }
+        // A vehicle's page: only the buttons its actions are on, marked where they are. An action's name is
+        // a word, far wider than a dpad arm, so the word sits clear of the cluster on a short leader line
+        // instead of covering the buttons beside it. The rows on the right are the clickable part, as before.
+        const int act = ntr::vehicle_action_of_pad(vbinds, vset, c.pad);
+        if (act < 0) continue;
+        const bool hi = c.pad == active_pad;
+        chip(r, rad, "", hi, true, kSmall);
+        const float cx = r.x + r.w * 0.5f, cy = r.y + r.h * 0.5f;
+        round_rect({cx - 3, cy - 3, 6, 6}, 3, accent, 255);
+        float dx = 0, dy = 0;  // out of the cluster the button belongs to, in the art's units
+        switch (c.pad) {
+            case ntr::kPadUp: dy = -5.0f; break;
+            case ntr::kPadDown: dy = 5.0f; break;
+            case ntr::kPadLeft: dx = -6.5f; break;
+            case ntr::kPadRight: dx = 5.2f; break;  // (clear of the right stick's name)
+            case ntr::kPadNorth: dy = -4.8f; break;
+            case ntr::kPadSouth: dy = 4.8f; break;
+            case ntr::kPadWest: dx = -5.5f; break;
+            case ntr::kPadEast: dx = 5.5f; break;
+            default: break;  // a shoulder, Back or Start: the word goes on the pill itself
+        }
+        const char* lbl = ntr::vehicle_action(vset, act).short_label;
+        const float w = std::max(r.w, text_width(lbl, kSmall) + 14.0f), h = 20.0f;
+        SDL_FRect tag{cx + dx * diag.unit - w * 0.5f, cy + dy * diag.unit - h * 0.5f, w, h};
+        tag.x = std::clamp(tag.x, px + 8.0f, px + left_w - 8.0f - w);
+        if (dx != 0 || dy != 0) {
+            SDL_SetRenderDrawColor(renderer_, R(accent), G(accent), B(accent), hi ? 255 : 150);
+            SDL_RenderLine(renderer_, cx, cy, tag.x + tag.w * 0.5f, tag.y + tag.h * 0.5f);
+        }
+        chip(tag, 6, lbl, hi, true, kSmall);
+    }
 
     // Legend & Presets at bottom of left card
     const char* stick_note = !vehicle ? "L3: Swap screens  •  R3: Blow  •  L3 + R3: Shout"
@@ -2294,11 +2584,13 @@ void Window::draw_about(const View& view, const std::vector<Stop>& stops, uint32
 }
 
 void Window::draw(const View& view, const std::vector<Stop>& stops, bool present) {
+    if (suite(view)) { w_ = float(sbs_width(view)); h_ = 720; }
     const uint32_t accent = active_accent(view);
     if (suite(view) && (page_ == 0 || page_ == 4 || page_ == 5)) {
         SDL_SetRenderDrawColor(renderer_, R(kMidnight), G(kMidnight), B(kMidnight), 255);
         SDL_RenderClear(renderer_);
-        if (page_ == 0) draw_picker(view, stops);
+        if (page_ == 0 && side_by_side_home(view)) draw_side_by_side(view, stops);
+        else if (page_ == 0) draw_picker(view, stops);
         else if (page_ == 4) draw_game_page(view, stops);
         else draw_launcher_options(view, stops);
     } else {
@@ -2725,7 +3017,9 @@ Action Window::run(View& view) {
             }
         }
         SDL_Event e;
-        if (!SDL_WaitEventTimeout(&e, 50)) continue;
+        const bool seam_moving = page_ == 0 && side_by_side_home(view) && !view.splash_fade &&
+                                 SDL_GetTicks() - picker_start_ < 300;
+        if (!SDL_WaitEventTimeout(&e, seam_moving ? 16 : 50)) continue;
         do {
             if (e.type == SDL_EVENT_QUIT) return Action::Quit;
             if (e.type == SDL_EVENT_WINDOW_RESIZED || e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||

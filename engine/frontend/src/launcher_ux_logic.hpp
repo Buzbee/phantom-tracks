@@ -265,4 +265,110 @@ inline bool picture_cache_current(const PictureStamp& cached, const PictureStamp
            cached.size == now.size;
 }
 inline int clamp_sounds(int v) { return std::clamp(v, 0, 2); }
+
+// ---- Home layout: Original / Side by side -----------------------------------
+// The same row, key and default as Android: "Home layout", launcher_layout,
+// 0 Original (the PC library, the default), 1 Side by side. Side by side is
+// the two-game suite only; a one-game or standalone launcher stays Original
+// whatever a stale key says.
+inline int clamp_layout(int v) { return v == 1 ? 1 : 0; }
+inline bool side_by_side(int layout, bool suite, int games) {
+    return clamp_layout(layout) == 1 && suite && games == 2;
+}
+// The slanted picker, 1280x720 design units (the Switch/Android audit): the
+// chosen game is 770 at the seam's mid height, the other 510, the seam
+// slants 0.16 units right per unit up, and it travels in 0.28 s, linear in
+// time with smoothstep at draw, retargeting from where it actually was.
+// Reduced motion lands at once. Raw 0 is the first game chosen, 1 the second.
+inline constexpr double kPickerSeconds = 0.28;
+inline constexpr double kPickerChosen = 770, kPickerSlant = 0.16;
+inline double picker_raw(double from, double to, double elapsed_s, bool reduced) {
+    if (reduced || elapsed_s >= kPickerSeconds) return to;
+    if (elapsed_s <= 0) return from;
+    return lerp(from, to, elapsed_s / kPickerSeconds);
+}
+inline double picker_seam_mid(double raw) {
+    return lerp(kPickerChosen, kDesignW - kPickerChosen, smooth(raw));
+}
+inline double picker_seam_x(double raw, double y) {
+    return picker_seam_mid(raw) + (kDesignH / 2 - y) * kPickerSlant;
+}
+inline double picker_on(double raw, int index) { return clamp01(1 - std::abs(smooth(raw) - index)); }
+inline int picker_hit(double raw, double x, double y) { return x < picker_seam_x(raw, y) ? 0 : 1; }
+// Scene chosen 1.00, other 0.42; a continue picture sits darker under the
+// titles, 0.52 chosen and 0.30 other.
+inline double picker_light(double on, bool continue_picture) {
+    return continue_picture ? .30 + .22 * clamp01(on) : .42 + .58 * clamp01(on);
+}
+// The chosen game's home actions, one set in either layout: Play (or Choose
+// ROM), Resume only when there is a real resume point, Details. Never a
+// disabled resume on Home.
+struct HomeActions { bool play, resume, details; };
+inline HomeActions home_actions(bool installed, bool has_resume) {
+    return {true, installed && has_resume, true};
+}
+// Side by side chrome. The seam never crosses a control or a line of text:
+// navigation lives in one opaque rail above the scenes (the seam starts
+// under it), and the chosen game's actions and line are centred in that
+// game's own panel, inside the seam's slant at every y they occupy. The
+// geometry takes the seam where it actually is, so it holds mid-travel too:
+// the action group narrows rather than crossing while its panel is still
+// growing. Drawing and the mouse read the same rects.
+inline constexpr double kPickerRailH = 64, kPickerMargin = 24;
+// A window wider than 16:9 gets a wider slanted canvas (the scenes and the
+// rail run to its edges) instead of black side bars. Height stays 720, the
+// 1280 composition stays centred, and the cap keeps an extreme window from
+// stretching the picker beyond recognition. Taller windows, and every other
+// page, keep the letterboxed 1280x720 design.
+inline double picker_canvas_w(double pw, double ph) {
+    if (pw <= 0 || ph <= 0) return kDesignW;
+    return std::clamp(kDesignH * pw / ph, kDesignW, 1920.0);
+}
+inline double picker_offset(double canvas_w) { return (canvas_w - kDesignW) / 2; }
+// The x span of one game's panel between y0 and y1, clear of the seam (the
+// slant means the tight end differs by side) and of the window edge.
+struct SpanD { double x0, x1; double w() const { return x1 - x0; } double mid() const { return (x0 + x1) / 2; } };
+inline SpanD picker_safe(int game, double raw, double y0, double y1, double canvas_w) {
+    const double ox = picker_offset(canvas_w);
+    const double top = picker_seam_x(raw, y0) + ox, bot = picker_seam_x(raw, y1) + ox;
+    return game == 0 ? SpanD{kPickerMargin, std::min(top, bot) - kPickerMargin}
+                     : SpanD{std::max(top, bot) + kPickerMargin, canvas_w - kPickerMargin};
+}
+struct PickerActions { RectD play, resume, details; };
+inline PickerActions picker_actions(int game, double raw, bool resume, double canvas_w) {
+    const double y = 636, h = 52, gap = 10;
+    const SpanD safe = picker_safe(game, raw, y, y + h, canvas_w);
+    double widths[3] = {resume ? 160.0 : 184.0, resume ? 148.0 : 0.0, 128.0};
+    const double total = widths[0] + widths[1] + widths[2] + gap * (resume ? 2 : 1);
+    const double scale = total > safe.w() ? safe.w() / total : 1.0;  // mid-travel: narrow, never cross
+    double x = safe.mid() - total * scale / 2;
+    PickerActions a{};
+    a.play = {x, y, widths[0] * scale, h}; x += (widths[0] + gap) * scale;
+    if (resume) { a.resume = {x, y, widths[1] * scale, h}; x += (widths[1] + gap) * scale; }
+    a.details = {x, y, widths[2] * scale, h};
+    return a;
+}
+// The top rail, right-aligned as one group: Launcher options, Settings,
+// About, music when there is any, Quit. No button depends on the seam.
+struct PickerRail { RectD options, settings, about, music, quit; };
+inline PickerRail picker_rail(double canvas_w, bool music) {
+    const double y = 12, h = 40, gap = 6;
+    double widths[5] = {176, 104, 84, music ? 152.0 : 0.0, 80};
+    double total = gap * (music ? 4 : 3);
+    for (double w : widths) total += w;
+    double x = canvas_w - 20 - total;
+    RectD r[5]{};
+    for (int i = 0; i < 5; i++) {
+        if (widths[i] <= 0) continue;
+        r[i] = {x, y, widths[i], h};
+        x += widths[i] + gap;
+    }
+    return {r[0], r[1], r[2], r[3], r[4]};
+}
+// Launcher options sections, in row order: both games first (the launcher
+// itself), then this game's music and continue picture, then updates. The
+// last four rows are always those two pairs, with or without a layout row.
+inline int launcher_section_row(int rows, int section) {
+    return section == 0 ? 0 : section == 1 ? rows - 4 : rows - 2;
+}
 }  // namespace ntr::launcher_ux
