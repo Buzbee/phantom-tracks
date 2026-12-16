@@ -40,6 +40,11 @@ add_executable(test_game_id ${NTR_ENGINE_DIR}/tests/test_game_id.cpp)
 target_include_directories(test_game_id PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME game_id COMMAND test_game_id)
 
+# The launcher's command line (frontend/src/launcher_cli.hpp, header only, GitHub issue #134).
+add_executable(test_launcher_cli ${NTR_ENGINE_DIR}/tests/test_launcher_cli.cpp)
+target_include_directories(test_launcher_cli PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME launcher_cli COMMAND test_launcher_cli)
+
 # The game build's object cache (frontend/src/obj_cache.hpp), with TinyCC compiling for real.
 add_executable(test_obj_cache ${NTR_ENGINE_DIR}/tests/test_obj_cache.cpp ${NTR_ENGINE_DIR}/third_party/tinycc/libtcc.c)
 set_source_files_properties(${NTR_ENGINE_DIR}/third_party/tinycc/libtcc.c TARGET_DIRECTORY test_obj_cache
