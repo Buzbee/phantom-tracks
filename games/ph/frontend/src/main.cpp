@@ -1965,7 +1965,8 @@ private:
                         if (w.x1 > w.x0) r.box = {float(w.x0), float(w.y0), float(w.x1), float(w.y1)}, r.tap_x = cx, r.tap_y = cy;
                         r.focus = w.raised || (hl && w.x1 > w.x0 && hb.x0 == r.box.x0 && hb.y0 == r.box.y0);
                         st.picked |= w.raised;
-                        if (r.box.w() > 0) counter.push_back({w.actor, w.item, r.box});
+                        r.shown = ntr::ShopPictures::unsqueezed(r.box, frame.wide_extra);
+                        if (r.box.w() > 0) counter.push_back({w.actor, w.item, r.shown});
                         r.id = w.actor;
                         st.wares.push_back(r);
                     }

@@ -342,7 +342,8 @@ struct ShopRow {
     uint32_t id = 0;       // whose it is (the game's actor)
     int item = -1;
     int price = -1;        // rupees (-1 not known: none shown)
-    ChoiceBox box;         // on the touch screen (DS pixels): its picture is cut from there
+    ChoiceBox box;         // where the game takes a touch on it (DS pixels)
+    ChoiceBox shown;       // ... and where that is on the picture (ShopPictures::unsqueezed)
     int tap_x = 0, tap_y = 0;
     bool focus = false;    // the controller's selector is on it
     bool kept = false;     // `picture`: its place in the kept picture of the counter (ShopPictures, shop_select.hpp)
@@ -418,7 +419,7 @@ inline void draw_shop(GlPresenter& gl, const Frame& f, const SingleViews& s, con
             const float bw = b.w(), bh = b.h(), sc = std::min(icw / bw, ich / bh) * 0.9f;
             return G.at(rx + 8 + (icw - bw * sc) / 2, y + 6 + (ich - bh * sc) / 2, bw * sc, bh * sc);
         };
-        const ChoiceBox &p = w.picture, &b = w.box;
+        const ChoiceBox &p = w.picture, &b = w.shown;
         const bool drawn = w.kept && p.w() > 0 && p.h() > 0 &&
                            gl.kept_screen(tile_at(p), smooth, p.x0 / 256.0f, p.y0 / 192.0f, p.x1 / 256.0f, p.y1 / 192.0f);
         if (!drawn && st.resting && b.w() > 0 && b.h() > 0)
@@ -444,7 +445,8 @@ inline void draw_shop(GlPresenter& gl, const Frame& f, const SingleViews& s, con
         int x, y;
     };
     std::vector<Btn> btns;
-    if (st.talking) {
+    // (a message stays up under the game's own buttons: once they are there, they are what goes on, not a page turned)
+    if (st.talking && st.back_x < 0) {
         btns.push_back({keys.act, "Continue", 128, 96});
     } else if (st.picked) {
         if (st.buy_x >= 0) btns.push_back({keys.act, "Buy", st.buy_x, st.buy_y});
