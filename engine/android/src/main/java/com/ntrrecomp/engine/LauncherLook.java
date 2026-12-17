@@ -1132,17 +1132,22 @@ final class LauncherLook {
                     ux.edit().putInt(LauncherUx.KEY_VOLUME, Math.min(10, volume + 1)).apply();
                     host.onRefresh();
                 });
-                final int sounds = LauncherUx.clampSounds(ux.getInt(LauncherUx.KEY_LAUNCHER_SOUNDS, 0));
-                final String[] soundNames = {"Off", "On", "Try the fairy"};
-                stepperRow(rows, "Launcher sounds", soundNames[sounds], accent, () -> {
-                    ux.edit().putInt(LauncherUx.KEY_LAUNCHER_SOUNDS, (sounds + 2) % 3).apply();
+                final int launchSound = LauncherUx.launchRowChoice(
+                        ux.getInt(LauncherUx.KEY_LAUNCHER_SOUNDS, 0),
+                        ux.getInt(LauncherUx.KEY_LAUNCH_SOUND, LauncherUx.LAUNCH_PUZZLE));
+                final String[] launchNames = {"Puzzle solved", "Item get", "Small item",
+                        "Heart container", "Gem", "Off"};
+                final java.util.function.IntConsumer writeLaunchSound = choice -> {
+                    ux.edit().putInt(LauncherUx.KEY_LAUNCHER_SOUNDS,
+                                    choice == LauncherUx.LAUNCH_OFF ? 0 : 1)
+                            .putInt(LauncherUx.KEY_LAUNCH_SOUND, choice).apply();
                     host.onRefresh();
-                }, () -> {
-                    ux.edit().putInt(LauncherUx.KEY_LAUNCHER_SOUNDS, (sounds + 1) % 3).apply();
-                    host.onRefresh();
-                });
-                final TextView sh2 = text("Provisional sounds from your own ROM, in memory only. Puzzle jingle on Play/Resume; "
-                        + "the fairy is a candidate to hear on game select.", 11, MUTED, false);
+                };
+                stepperRow(rows, "Launch sound", launchNames[launchSound], accent,
+                        () -> writeLaunchSound.accept((launchSound + 5) % 6),
+                        () -> writeLaunchSound.accept((launchSound + 1) % 6));
+                final TextView sh2 = text("On Play, Start and Resume only, from that game's own ROM, "
+                        + "in memory only. The game starts when it ends.", 11, MUTED, false);
                 sh2.setPadding(0, 0, 0, dp(6));
                 rows.addView(sh2);
             }

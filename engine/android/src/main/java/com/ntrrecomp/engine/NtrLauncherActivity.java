@@ -113,16 +113,20 @@ public class NtrLauncherActivity extends Activity {
         launching = true;
         musicSuspended = true;
         intent.putExtra(NtrGameActivity.EXTRA_GAME_ID, cfg.gameId);
-        final int sounds = getSharedPreferences(SUITE_PREFS, MODE_PRIVATE)
-                .getInt(LauncherUx.KEY_LAUNCHER_SOUNDS, 0);
+        final SharedPreferences ux = getSharedPreferences(SUITE_PREFS, MODE_PRIVATE);
+        final int sounds = ux.getInt(LauncherUx.KEY_LAUNCHER_SOUNDS, 0);
+        final int launchSound = ux.getInt(LauncherUx.KEY_LAUNCH_SOUND, LauncherUx.LAUNCH_PUZZLE);
         if (userPlayOrContinue && music != null
-                && LauncherUx.launchJingleWanted(sounds, rom().isFile(), straightToGame())) {
-            // Music stops inside; the puzzle jingle (player ROM, in memory, preloaded) plays
-            // while the launcher is still in front, then the game starts. Capped, and any
-            // failure launches at once. Sounds off never delays anything.
-            music.playLaunchJingle(rom(), () -> look.root.post(() -> {
-                if (!isFinishing()) startActivity(intent);
-            }));
+                && LauncherUx.launchJingleWanted(sounds, launchSound, rom().isFile(), straightToGame())) {
+            // Music stops inside; the chosen jingle (that game's ROM, in memory, preloaded)
+            // gets a short head start with the launcher in front, then the game starts and
+            // the rest rings out over it. Any failure launches at once, and Off never
+            // delays anything.
+            music.playLaunchJingle(cfg.gameId, launchSound, rom(),
+                    ux.getInt(LauncherUx.KEY_VOLUME, LauncherUx.DEFAULT_VOLUME),
+                    () -> look.root.post(() -> {
+                        if (!isFinishing()) startActivity(intent);
+                    }));
             return;
         }
         if (music != null) music.stop();
@@ -144,7 +148,10 @@ public class NtrLauncherActivity extends Activity {
         music.ensure(cfg.gameId, ux.getString(LauncherUx.musicKey(cfg.gameId), ""), rom(),
                 ux.getInt(LauncherUx.KEY_VOLUME, LauncherUx.DEFAULT_VOLUME));
         if (LauncherUx.launchJingleWanted(ux.getInt(LauncherUx.KEY_LAUNCHER_SOUNDS, 0),
-                rom().isFile(), false)) music.preloadPuzzle(rom());
+                ux.getInt(LauncherUx.KEY_LAUNCH_SOUND, LauncherUx.LAUNCH_PUZZLE),
+                rom().isFile(), false))
+            music.preloadLaunch(cfg.gameId,
+                    ux.getInt(LauncherUx.KEY_LAUNCH_SOUND, LauncherUx.LAUNCH_PUZZLE), rom());
     }
 
     /** The PC launcher's --game / --continue / --start (GitHub issue #134), as intent extras, from adb or a shortcut app:
@@ -204,20 +211,8 @@ public class NtrLauncherActivity extends Activity {
         getSharedPreferences(SUITE_PREFS, MODE_PRIVATE).edit().putString(PREF_SELECTED_GAME, cfg.gameId).apply();
         look.setGameConfig(cfg);
         refresh();
-        // Provisional launcher sounds, default off, on game select (launch jingle: see launchGame). On is the puzzle candidate from this game's ROM; try-the-fairy is the
-        // fairy candidate from Phantom Hourglass's, as on PC. In memory only, silence without
-        // a ROM.
-        final int sounds = LauncherUx.clampSounds(getSharedPreferences(SUITE_PREFS, MODE_PRIVATE)
-                .getInt(LauncherUx.KEY_LAUNCHER_SOUNDS, 0));
-        if (music != null && sounds != 0 && !straightToGame()) {
-            if (sounds == 2) {
-                final GameConfig ph = registry.byId("ph");
-                music.triggerShot(LauncherMusic.SHOT_FAIRY,
-                        new File(GameRegistry.filesDir(this, ph), ph.romRelPath));
-            } else {
-                music.triggerShot(LauncherMusic.SHOT_PUZZLE, rom());
-            }
-        }
+        // Selection only changes the game, its music and the preload (in refresh): no
+        // sound here. The launch sound is on Play, Start and Resume only (launchGame).
     }
 
     @Override
@@ -271,7 +266,10 @@ public class NtrLauncherActivity extends Activity {
     protected void onPause() {
         musicSuspended = true;
         super.onPause();
-        if (music != null) music.stop();  // background or a game: silence; onResume restarts it
+        // Background or a game: silence, and onResume restarts it. The one exception is
+        // a launch jingle ringing out over the game just started: this pause is that
+        // game arriving, and the jingle thread stops it itself when it ends.
+        if (music != null && !music.launchHandoff()) music.stop();
     }
 
     @Override
