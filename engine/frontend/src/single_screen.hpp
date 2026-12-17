@@ -534,5 +534,12 @@ inline ShopGeo shop_geo(float win_w, float win_h) {
 }
 // The wares' rows: from 132 to 592 units, at most 92 each.
 inline float shop_row_height(int wares) { return wares > 0 ? std::min(92.0f, (592.0f - 132.0f) / float(wares)) : 80.0f; }
+// A picture `w` x `h` (its own pixels) in `box`: as large as the box allows, kept to its shape, in the middle. None
+// when either has no size. The shop's rupee goes in the place its green mark had, so the numbers do not move.
+inline Rect fit_picture(const Rect& box, float w, float h) {
+    if (box.w <= 0 || box.h <= 0 || w <= 0 || h <= 0) return {};
+    const float sc = std::min(box.w / w, box.h / h);
+    return {box.x + (box.w - w * sc) * 0.5f, box.y + (box.h - h * sc) * 0.5f, w * sc, h * sc};
+}
 
 }  // namespace ntr

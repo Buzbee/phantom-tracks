@@ -2140,7 +2140,7 @@ private:
             const bool box = shop_box_seen_.on(6) && shop_box_w_ > 0;
             ntr::draw_shop(*gl_, frame, single_, shop_state_, hint_keys, box ? shop_box_.data() : nullptr, shop_box_w_,
                            shop_box_h_, shop_box_new_ || !shop_box_drawn_, view.smooth, layer_held(0), layer_held(1),
-                           board_moved);
+                           s_.menu_pictures.rupee, board_moved);
             shop_box_drawn_ = box;
         } else {
             shop_box_drawn_ = false;
