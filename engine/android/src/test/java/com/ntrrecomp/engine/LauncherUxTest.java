@@ -262,6 +262,23 @@ public class LauncherUxTest {
         near(.52, LauncherUx.pickerLight(1, true)); near(.30, LauncherUx.pickerLight(0, true));
     }
 
+    @Test public void gameStatus() {
+        // No ROM wins over everything, whatever is lying around.
+        assertEquals(LauncherUx.STATUS_ROM_REQUIRED, LauncherUx.gameStatus(false, false, false));
+        assertEquals(LauncherUx.STATUS_ROM_REQUIRED, LauncherUx.gameStatus(false, true, true));
+        // A ROM with no built game needs a build; stale cannot apply to a module that is not there.
+        assertEquals(LauncherUx.STATUS_NEEDS_BUILD, LauncherUx.gameStatus(true, false, false));
+        assertEquals(LauncherUx.STATUS_NEEDS_BUILD, LauncherUx.gameStatus(true, false, true));
+        // The bug: a game built by an older app install showed Ready, then selecting it
+        // started the update. It needs an update, and only a current build is Ready.
+        assertEquals(LauncherUx.STATUS_NEEDS_UPDATE, LauncherUx.gameStatus(true, true, true));
+        assertEquals(LauncherUx.STATUS_READY, LauncherUx.gameStatus(true, true, false));
+        assertEquals("Ready", LauncherUx.gameStatusLabel(LauncherUx.STATUS_READY));
+        assertEquals("Needs update", LauncherUx.gameStatusLabel(LauncherUx.STATUS_NEEDS_UPDATE));
+        assertEquals("Needs build", LauncherUx.gameStatusLabel(LauncherUx.STATUS_NEEDS_BUILD));
+        assertEquals("ROM required", LauncherUx.gameStatusLabel(LauncherUx.STATUS_ROM_REQUIRED));
+    }
+
     @Test public void canonicalKeys() {
         assertEquals("splash_fade", LauncherUx.KEY_SPLASH_FADE);
         assertEquals("continue_picture", LauncherUx.KEY_CONTINUE_PICTURE);
