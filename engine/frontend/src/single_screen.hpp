@@ -376,6 +376,44 @@ struct HintHits {
     }
 };
 
+// The Single minimap itself is a Map press: tapping the corner map swaps to it (the map peek), as the other layouts'
+// minimap does. Only while it is on and shown this frame (its place is kept in dialogue and cutscenes, but nothing is
+// drawn there to tap). Added before the Map / Hide pills, and HintHits::at takes the last added first, so a pill that
+// overlaps the minimap still wins.
+inline void add_single_map_hit(const SingleViews& s, bool mini_on, HintHits& hits) {
+    if (mini_on && s.mini_shown) hits.add(s.mini, HintAction::Map);
+}
+
+// One finger's tap on a Map hit (the minimap, the Map pill, the peek's Back pill). The polled press in the frontends
+// never sees a vehicle's fingers (the touch zones take them all), so a finger is offered here first, before the zones
+// and the stylus. Only Map is claimed: Hide and everywhere else go on as they did. A drag past a fiftieth of the
+// window's height is no tap, but the finger stays this one's until it lifts, so the game does not get its second half.
+struct HintTap {
+    // True: the finger is this tap's (it went down on a Map hit, and no other finger is already held).
+    bool down(uint64_t id, float x, float y, const HintHits& hits) {
+        if (active_ || hits.at(x, y) != HintAction::Map) return false;
+        active_ = true, dragged_ = false, id_ = id, x0_ = x, y0_ = y;
+        return true;
+    }
+    bool holds(uint64_t id) const { return active_ && id == id_; }
+    void move(uint64_t id, float x, float y, float win_h) {
+        if (holds(id) && std::hypot(x - x0_, y - y0_) > 0.02f * win_h) dragged_ = true;
+    }
+    // True: it was a tap (the lift counts too: a finger can lift far away with no move in between).
+    bool up(uint64_t id, float x, float y, float win_h) {
+        if (!holds(id)) return false;
+        move(id, x, y, win_h);
+        active_ = false;
+        return !dragged_;
+    }
+    void cancel() { active_ = false; }
+
+private:
+    uint64_t id_ = 0;
+    float x0_ = 0, y0_ = 0;
+    bool active_ = false, dragged_ = false;
+};
+
 // Pieces of the touch screen drawn somewhere else (the menu board's corner buttons): a press on one is a press on its
 // place on the touch screen (his g_moved, single_click).
 struct MovedPieces {
