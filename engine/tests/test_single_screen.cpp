@@ -285,6 +285,15 @@ static void test_shop() {
     CHECK(close_to(g.u, 1.5f) && close_to(g.ox, 320) && close_to(g.at(100, 10, 20, 30).x, 470));
     CHECK(close_to(shop_row_height(5), 92) && close_to(shop_row_height(8), 460.0f / 8) && close_to(shop_row_height(0), 80));
     CHECK(std::string_view(single_scene_name(SingleScene::Shop)) == "shop");
+    // The rupee in its mark's place: kept to its shape, in the middle, the numbers where they were.
+    Rect r = fit_picture({100, 50, 18, 28}, 10, 16);  // (taller than it is wide: the height decides)
+    CHECK(close_to(r.h, 28) && close_to(r.w, 17.5f) && close_to(r.x, 100.25f) && close_to(r.y, 50));
+    r = fit_picture({100, 50, 18, 28}, 32, 8);  // (wide: the width decides)
+    CHECK(close_to(r.w, 18) && close_to(r.h, 4.5f) && close_to(r.x, 100) && close_to(r.y, 61.75f));
+    r = fit_picture({100, 50, 18, 28}, 9, 14);  // (the box's own shape: the box)
+    CHECK(close_to(r.x, 100) && close_to(r.y, 50) && close_to(r.w, 18) && close_to(r.h, 28));
+    CHECK(fit_picture({100, 50, 18, 28}, 0, 16).w == 0 && fit_picture({100, 50, 18, 28}, 10, 0).h == 0);
+    CHECK(fit_picture({100, 50, 0, 28}, 10, 16).w == 0 && fit_picture({100, 50, 18, -1}, 10, 16).h == 0);
 }
 
 int main() {
