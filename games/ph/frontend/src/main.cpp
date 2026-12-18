@@ -5221,6 +5221,10 @@ int main(int argc, char** argv) {
             settings.tex_filter = want, changed = video = true;
         if (const int want = ntr::pad::fixes.exchange(-1); want >= 0 && want <= 3 && want != settings.fixes)
             settings.fixes = want, changed = video = true;
+        if (const int want = ntr::pad::cinema_bars.exchange(-1); want >= 0 && want <= 2 && want != settings.cinema_bars)
+            settings.cinema_bars = want, changed = true;
+        if (const int want = ntr::pad::cinema_dof.exchange(-1); want >= 0 && want <= 2 && want != settings.cinema_dof)
+            settings.cinema_dof = want, changed = true;
         if (const int want = ntr::pad::frame_rate.exchange(-1); want >= 0 && want <= 5) {
             ntr::pad::interpolate.exchange(-1);
             if (want != settings.frame_rate || (want > 0) != settings.interp) {
