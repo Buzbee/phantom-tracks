@@ -54,6 +54,14 @@ int main() {
         ntr::hd_layout::tighten(gl, xs, adv, 3.0f, out);
         CHECK(near(out[1], 22) && near(out[2], 28));
     }
+    {  // The game's letter spacing (a pixel after every letter) is no space; a wider gap is.
+        std::vector<HdGlyph> gl; std::vector<float> xs;
+        line(gl, xs, 16, 150, 5, 8, 2);  // "abc de", each letter 7 wide and 1 apart, 5 more at the space
+        for (HdGlyph& g : gl) g.char_w = 7;
+        const std::vector<float> adv(5, 6.0f);
+        ntr::hd_layout::tighten(gl, xs, adv, 3.0f, out);
+        CHECK(near(out[1], 22) && near(out[2], 28) && near(out[3], 37) && near(out[4], 43));
+    }
     {  // Two rows: each starts where the game starts it.
         std::vector<HdGlyph> gl; std::vector<float> xs;
         line(gl, xs, 16, 150, 3, 8);

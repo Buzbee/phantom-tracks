@@ -13,17 +13,27 @@
 
 namespace ntr::hd_layout {
 
-// A gap this wide (DS pixels) between one letter's pen step and the next letter's pen is a space. (Pens, not slots: a
-// DS letter like i, ! or ? starts well into its slot, which is no space.)
-constexpr float kSpaceGap = 1.0f;
+// The gap between one letter's pen step and the next letter's pen (pens, not slots: a DS letter like i, ! or ? starts
+// well into its slot). The game puts its letter spacing there too, a pixel or so after every letter: so the smallest
+// gap in a text box is its letter spacing, and a gap this much wider (DS pixels) is a space.
+constexpr float kSpaceGap = 1.5f;
+// The most a game's letter spacing is taken to be (DS pixels).
+constexpr float kMaxSpacing = 2.0f;
+
+inline float pen_gap(const std::vector<HdGlyph>& gl, const std::vector<float>& xs, size_t i) {
+    return (xs[i + 1] - gl[i + 1].ds_left) - (xs[i] - gl[i].ds_left + gl[i].char_w);
+}
+
+inline bool same_box(const HdGlyph& a, const HdGlyph& b) {
+    return a.box_x0 == b.box_x0 && a.box_y0 == b.box_y0 && a.box_x1 == b.box_x1 && a.box_y1 == b.box_y1;
+}
 // A line this far (DS pixels) from its box's left edge, with about as much room on its right, is centred; this far
 // from the left with its end at the box's right edge is right-aligned.
 constexpr float kAlignedAway = 12.0f;
 constexpr float kAlignSlack = 4.0f;
 
 inline bool same_line(const HdGlyph& a, float ax, const HdGlyph& b, float bx) {
-    return std::fabs(a.ds_y - b.ds_y) < 0.5f && a.cell_h == b.cell_h && a.box_x0 == b.box_x0 &&
-           a.box_y0 == b.box_y0 && a.box_x1 == b.box_x1 && a.box_y1 == b.box_y1 && bx > ax;
+    return std::fabs(a.ds_y - b.ds_y) < 0.5f && a.cell_h == b.cell_h && same_box(a, b) && bx > ax;
 }
 
 // `xs`: each letter's DS x (its slot's left, after any HUD move). `adv`: its HD advance in DS pixels (kerning with
@@ -34,6 +44,19 @@ inline void tighten(const std::vector<HdGlyph>& gl, const std::vector<float>& xs
     const size_t n = gl.size();
     out.assign(n, 0.0f);
     std::vector<float> pos;
+    // Each text box's letter spacing: its smallest gap between two letters of a line.
+    std::vector<float> spacing(n, 0.0f);
+    for (size_t a = 0; a < n;) {
+        size_t z = a + 1;
+        float least = 1e9f;
+        while (z < n && same_box(gl[a], gl[z])) {
+            if (same_line(gl[z - 1], xs[z - 1], gl[z], xs[z])) least = std::fmin(least, pen_gap(gl, xs, z - 1));
+            ++z;
+        }
+        // (at most kMaxSpacing: a box whose only gap is a space, "a b", has no letter spacing to see)
+        for (size_t i = a; i < z; ++i) spacing[i] = least < 1e8f ? std::fmin(least, kMaxSpacing) : 0.0f;
+        a = z;
+    }
     for (size_t a = 0; a < n;) {
         size_t b = a + 1;
         while (b < n && same_line(gl[b - 1], xs[b - 1], gl[b], xs[b])) ++b;
@@ -44,8 +67,7 @@ inline void tighten(const std::vector<HdGlyph>& gl, const std::vector<float>& xs
         for (size_t i = a; i < b; ++i) {
             pos[i - a] = pen;
             pen += adv[i];
-            if (i + 1 < b && (xs[i + 1] - gl[i + 1].ds_left) - (xs[i] - gl[i].ds_left + gl[i].char_w) >= kSpaceGap)
-                pen += sp;
+            if (i + 1 < b && pen_gap(gl, xs, i) >= spacing[i] + kSpaceGap) pen += sp;
         }
         const float ds_start = xs[a];
         const float ds_end = xs[b - 1] + std::fmax(gl[b - 1].slot_w, 1.0f);
