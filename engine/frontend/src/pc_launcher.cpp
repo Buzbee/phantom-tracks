@@ -2219,7 +2219,9 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
             const bool hot = int(i) == hover_ || (keys_ && int(i) == focus_);
             round_rect(s.at, 6, listening ? accent : (hot ? kCardHover : kBg), listening ? 40 : 255);
             round_border(s.at, 6, listening ? accent : kBorder, 255);
-            const std::string lbl = listening ? "Press key..." : key_label(extra_vals[ex]);
+            // (keyboard only: a controller's blow is R3; a controller press here only cancels or says so)
+            const std::string lbl = listening ? (listen_note_.empty() ? std::string("Press a key (keyboard)") : listen_note_)
+                                              : key_label(extra_vals[ex]);
             const float tw = text_width(lbl, kNote);
             text(s.at.x + (s.at.w - tw) * 0.5f, s.at.y + (s.at.h - 14.0f) * 0.5f, lbl, kNote,
                  listening ? accent : kText);
@@ -2925,6 +2927,7 @@ Action Window::activate(View& view, const std::vector<Stop>& stops, int index) {
     }
     if (s.control_extra >= 0) {
         listening_extra_ = s.control_extra;
+        listen_note_.clear();
         listening_ds_ = -1;
         return Action::None;
     }
@@ -3174,6 +3177,13 @@ Action Window::run(View& view) {
                         return Action::ControlsChanged;
                     }
                     listening_ds_ = -1;
+                    continue;
+                }
+                // A keyboard-only row waiting (Mic blow, Lid close, Phantom Zelda): a controller press never navigates
+                // (B used to leave the page). B cancels, as in the in-game menu's key rows; anything else says so.
+                if (listening_extra_ >= 0) {
+                    if (pad_b == ntr::kPadEast) listening_extra_ = -1, listen_note_.clear();
+                    else listen_note_ = "Keyboard key only - B cancels";
                     continue;
                 }
                 if (suite(view) && (page_ == 0 || page_ == 4 || page_ == 5)) {
