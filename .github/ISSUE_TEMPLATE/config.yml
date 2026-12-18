@@ -1,5 +1,5 @@
-# Blank issues stay on: the app's "Report a bug" opens a blank issue with its summary filled in.
-blank_issues_enabled: true
+# Only the forms: a blank issue misses the game, version and ROM region. (Maintainers can still open one.)
+blank_issues_enabled: false
 contact_links:
   - name: Moving over from the standalone apps
     url: https://github.com/dguillot-gh/phantom-tracks/releases/tag/suite-v0.1.0
