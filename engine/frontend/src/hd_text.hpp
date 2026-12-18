@@ -18,6 +18,7 @@ struct HdGlyph {
     float baseline = 14.0f;  // NFTR baseline offset from cell top (DS pixels)
     float slot_w = 8.0f;     // DS glyph visual width (DS pixels)
     float char_w = 8.0f;     // DS character advance width (DS pixels)
+    float ds_left = 0.0f;    // the DS font's left bearing in ds_x (ds_x - ds_left: the pen), for hd_layout.hpp
     uint32_t argb = 0xFFFFFFFFu;
     // The whole text box on the DS screen (its canvas: x0, y0, x1, y1): its letters follow a widescreen HUD move only
     // when all of it is inside the moved piece (a choice bubble beside the train lever stays whole).

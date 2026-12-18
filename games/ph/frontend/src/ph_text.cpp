@@ -39,6 +39,7 @@ struct RecordedGlyph {
     uint8_t baseline = 14;
     uint8_t glyph_w = 8;
     int8_t char_w = 8;
+    int8_t left = 0;        // the NFTR left bearing in x (x - left: the pen), for the HD layout
     uint8_t color_idx = 1;  // `cl` argument passed to NNS_G2dCharCanvasDrawChar (low 4 bits), kDsDrawn
     uint8_t bpp = 2;
 };
@@ -386,7 +387,9 @@ extern "C" int ph_text_draw_char(NtrCpu* c) {
         ph::RecordedGlyph g;
         g.codepoint = ccode;
         // (in the middle of its step and the space put after it: icons::spaced)
-        g.x = static_cast<int16_t>(x + std::max(0, (int(step.char_w) + int(space.char_w) - wide) / 2));
+        const int icon_left = std::max(0, (int(step.char_w) + int(space.char_w) - wide) / 2);
+        g.x = static_cast<int16_t>(x + icon_left);
+        g.left = static_cast<int8_t>(std::min(icon_left, 127));
         g.y = static_cast<int16_t>(y);
         g.cell_h = m.cell_h > 0 ? m.cell_h : 16;
         g.baseline = m.baseline > 0 ? m.baseline : 14;
@@ -423,6 +426,7 @@ extern "C" int ph_text_draw_char(NtrCpu* c) {
             ph::RecordedGlyph g;
             g.codepoint = render_code;
             g.x = static_cast<int16_t>(x + int32_t(m.left));
+            g.left = m.left;
             g.y = static_cast<int16_t>(y);
             g.cell_h = m.cell_h > 0 ? m.cell_h : 16;
             g.baseline = m.baseline > 0 ? m.baseline : 14;
@@ -498,6 +502,7 @@ extern "C" void ph_text_obj_draw(NtrCpu* c) {
         e.glyph.baseline = float(g.baseline);
         e.glyph.slot_w = float(g.glyph_w);
         e.glyph.char_w = float(g.char_w);
+        e.glyph.ds_left = float(g.left);
         e.glyph.box_x0 = float(screen_x);
         e.glyph.box_y0 = float(screen_y);
         e.glyph.box_x1 = float(screen_x + std::clamp(box_w, 0, 512));

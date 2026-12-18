@@ -13,8 +13,9 @@
 
 namespace ntr::hd_layout {
 
-// A gap this wide (DS pixels) between one letter's advance and the next letter is a space.
-constexpr float kSpaceGap = 2.0f;
+// A gap this wide (DS pixels) between one letter's pen step and the next letter's pen is a space. (Pens, not slots: a
+// DS letter like i, ! or ? starts well into its slot, which is no space.)
+constexpr float kSpaceGap = 1.0f;
 // A line this far (DS pixels) from its box's left edge, with about as much room on its right, is centred; this far
 // from the left with its end at the box's right edge is right-aligned.
 constexpr float kAlignedAway = 12.0f;
@@ -43,7 +44,8 @@ inline void tighten(const std::vector<HdGlyph>& gl, const std::vector<float>& xs
         for (size_t i = a; i < b; ++i) {
             pos[i - a] = pen;
             pen += adv[i];
-            if (i + 1 < b && xs[i + 1] - (xs[i] + gl[i].char_w) >= kSpaceGap) pen += sp;
+            if (i + 1 < b && (xs[i + 1] - gl[i + 1].ds_left) - (xs[i] - gl[i].ds_left + gl[i].char_w) >= kSpaceGap)
+                pen += sp;
         }
         const float ds_start = xs[a];
         const float ds_end = xs[b - 1] + std::fmax(gl[b - 1].slot_w, 1.0f);

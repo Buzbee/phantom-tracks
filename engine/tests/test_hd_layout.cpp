@@ -45,6 +45,15 @@ int main() {
         ntr::hd_layout::tighten(gl, xs, adv, 3.0f, out);
         CHECK(near(out[1], 22) && near(out[2], 31) && near(out[3], 37));
     }
+    {  // A letter that starts well into its slot (an i, a !) is no space: the pens tell.
+        std::vector<HdGlyph> gl; std::vector<float> xs;
+        line(gl, xs, 16, 150, 3, 8);
+        gl[1].ds_left = 3, xs[1] += 3, gl[1].ds_x += 3;  // "lit": the i 3 px into its slot
+        gl[2].ds_left = 0;
+        const std::vector<float> adv(3, 6.0f);
+        ntr::hd_layout::tighten(gl, xs, adv, 3.0f, out);
+        CHECK(near(out[1], 22) && near(out[2], 28));
+    }
     {  // Two rows: each starts where the game starts it.
         std::vector<HdGlyph> gl; std::vector<float> xs;
         line(gl, xs, 16, 150, 3, 8);
