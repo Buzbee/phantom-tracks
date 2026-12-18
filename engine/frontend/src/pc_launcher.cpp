@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <initializer_list>
 
 #include "stb_truetype.h"
@@ -305,10 +306,22 @@ Window::Window(const char* title, const unsigned char* font, size_t font_size) :
 
     int count = 0;
     if (SDL_JoystickID* ids = SDL_GetGamepads(&count)) {
-        for (int i = 0; i < count; i++)
-            if (SDL_Gamepad* pad = SDL_OpenGamepad(ids[i])) pads_.push_back(pad);
+        for (int i = 0; i < count; i++) open_pad(ids[i]);
         SDL_free(ids);
     }
+}
+
+// Opens a gamepad once (SDL also sends "added" for the ones open at the start) and names it in the log, so a bug
+// report shows every controller the launcher saw: one PlayStation controller listed twice is a virtual copy.
+void Window::open_pad(SDL_JoystickID id) {
+    for (SDL_Gamepad* p : pads_)
+        if (SDL_GetGamepadID(p) == id) return;
+    SDL_Gamepad* pad = SDL_OpenGamepad(id);
+    if (!pad) return;
+    pads_.push_back(pad);
+    const char* name = SDL_GetGamepadName(pad);
+    std::fprintf(stderr, "launcher: controller %u: %s (vendor %04x, product %04x)\n", unsigned(id), name ? name : "?",
+                 unsigned(SDL_GetGamepadVendor(pad)), unsigned(SDL_GetGamepadProduct(pad)));
 }
 
 Window::~Window() {
@@ -3034,7 +3047,7 @@ Action Window::run(View& view) {
                 return Action::Install;
             }
             if (e.type == SDL_EVENT_GAMEPAD_ADDED) {
-                if (SDL_Gamepad* p = SDL_OpenGamepad(e.gdevice.which)) pads_.push_back(p);
+                open_pad(e.gdevice.which);
                 continue;
             }
             if (e.type == SDL_EVENT_MOUSE_WHEEL && (page_ == 1 || page_ == 2)) {
@@ -3144,6 +3157,8 @@ Action Window::run(View& view) {
                     if (a != Action::None) return a;
                 }
             } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+                // (the same button from a second gamepad at once: the same press, from a controller shown twice)
+                if (!pad_echo_.accept(e.gbutton.button, uint32_t(e.gbutton.which), SDL_GetTicks())) continue;
                 keys_ = true;
                 const int pad_b = map_sdl_pad(static_cast<SDL_GamepadButton>(e.gbutton.button));
                 if (listening_action_ >= 0 && pad_b != ntr::kPadNone) {
