@@ -198,6 +198,8 @@ public:
     int active_category() const { return category_; }
     void hide();
     void show();
+    // Back from a game: the controllers again from scratch (see the .cpp).
+    void reopen_pads();
     // Headless screenshots (dummy video + software renderer): one composed
     // frame of a synthetic view to a PNG, splash time injected, no GUI.
     bool capture(View& view, int page, const std::string& path, double splash_t = -1, bool fade_only = false, int category = -1, int window_w = 1280, int controls_mode = -1);
