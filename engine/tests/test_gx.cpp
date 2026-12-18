@@ -579,8 +579,8 @@ int main() {
     {
         using namespace ntr::gx;
         // Pairs cache produces identical blended output across sub-frames and consecutive scenes.
-        const std::vector<Entry> a = {{0x10, 1}, {0x16, 0x1000}, {0x20, 1}, {0x40, 0}, {0x41, 0}};
-        const std::vector<Entry> b = {{0x10, 1}, {0x16, 0x2000}, {0x20, 1}, {0x40, 0}, {0x41, 0}};
+        const auto a = scene(0, {{1, 0x1000}});
+        const auto b = scene(0x2000, {{1, 0x3000}});
         std::vector<Entry> out1 = b, out2 = b;
         Pairs cache;
         const Blend r1 = blend(a, b, out1, 1, 3);
@@ -589,7 +589,7 @@ int main() {
         for (size_t i = 0; i < out1.size(); i++) CHECK(out1[i].param == out2[i].param);
         std::vector<Entry> out3 = b;
         const Blend r3 = blend(a, b, out3, 2, 3, &cache);
-        CHECK(r3.blended == r2.blended && out3[1].param != out2[1].param);
+        CHECK(r3.blended == r2.blended && param(out3, 0x1C, 0) != param(out2, 0x1C, 0));
     }
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
