@@ -301,6 +301,8 @@ private:
     size_t font_size_ = 0;
     float w_ = 960, h_ = 600;
     std::vector<SDL_Gamepad*> pads_;
+    launcher_ux::PadEcho pad_echo_;  // one press, one action: a controller Windows shows twice (launcher_ux_logic.hpp)
+    void open_pad(SDL_JoystickID id);
     int page_ = 0;       // 0 = Hero, 1 = Settings, 2 = About, 3 = Controller Mapping
     int category_ = 0;   // Category 0..6
     float scroll_y_ = 0; // the Settings or About card scroll offset

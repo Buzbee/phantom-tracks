@@ -127,6 +127,20 @@ fs::path write_bug_report(const BugReportInfo& info, std::string& error) {
         out << ", " << m->w << "x" << m->h << " @ " << m->refresh_rate << " Hz";
     out << "\n";
     out << "GPU:      " << first_line(read_text(d / "gpu.txt", 400)) << "  (OpenGL version, renderer)\n";
+    {  // every controller SDL sees (one PlayStation controller listed twice: a virtual copy from Steam or DS4Windows)
+        int n = 0;
+        SDL_JoystickID* ids = SDL_GetGamepads(&n);
+        out << "Pads:     ";
+        for (int i = 0; i < n; i++) {
+            const char* name = SDL_GetGamepadNameForID(ids[i]);
+            char vp[32];
+            std::snprintf(vp, sizeof vp, " (%04x:%04x)", unsigned(SDL_GetGamepadVendorForID(ids[i])),
+                          unsigned(SDL_GetGamepadProductForID(ids[i])));
+            out << (i ? "; " : "") << (name ? name : "?") << vp;
+        }
+        out << (n ? "" : "none") << "\n";
+        SDL_free(ids);
+    }
     out << "Renderer: " << info.renderer << "\n";
     // (portable.txt beside the program: a game's own data\ is d; the launcher's data\games\<id> is three up)
     const bool portable = fs::exists(d.parent_path() / "portable.txt", ec) ||
