@@ -2,7 +2,8 @@
 // are wide-set; drawn in a narrower TrueType font at those places, the letters stood apart. So each line is laid out
 // again: its letters one after another at the HD font's advances (with kerning), a word gap the HD font's space, and
 // the line kept where the game put it: its start, or its middle (a centred line), or its end (a right-aligned one).
-// A line never comes out wider than the game's: one that would is squeezed to fit. No OpenGL and no font here
+// A line never comes out wider than the game's: one that would is squeezed to fit. A symbol the DS draws itself (one
+// the HD font lacks) splits its line: the piece after it starts where the game put it, so no word runs under it. No OpenGL and no font here
 // (tests/test_hd_layout.cpp): the presenter gives each letter's advance in DS pixels.
 #pragma once
 
@@ -33,7 +34,7 @@ constexpr float kAlignedAway = 12.0f;
 constexpr float kAlignSlack = 4.0f;
 
 inline bool same_line(const HdGlyph& a, float ax, const HdGlyph& b, float bx) {
-    return std::fabs(a.ds_y - b.ds_y) < 0.5f && a.cell_h == b.cell_h && same_box(a, b) && bx > ax;
+    return std::fabs(a.ds_y - b.ds_y) < 0.5f && a.cell_h == b.cell_h && same_box(a, b) && bx > ax && !b.after_kept;
 }
 
 // `xs`: each letter's DS x (its slot's left, after any HUD move). `adv`: its HD advance in DS pixels (kerning with
@@ -79,8 +80,11 @@ inline void tighten(const std::vector<HdGlyph>& gl, const std::vector<float>& xs
             w = ds_w;
         }
         const float lgap = ds_start - gl[a].box_x0, rgap = gl[a].box_x1 - ds_end;
+        // (a piece of a line beside a symbol the DS draws: from its own DS start, whatever the line's alignment)
+        const bool by_symbol = gl[a].after_kept || (b < n && gl[b].after_kept && std::fabs(gl[b].ds_y - gl[a].ds_y) < 0.5f);
         float start = ds_start;
-        if (lgap > kAlignedAway && std::fabs(lgap - rgap) <= kAlignSlack) start = ds_start + (ds_w - w) * 0.5f;
+        if (by_symbol) start = ds_start;
+        else if (lgap > kAlignedAway && std::fabs(lgap - rgap) <= kAlignSlack) start = ds_start + (ds_w - w) * 0.5f;
         else if (lgap > kAlignedAway && rgap <= kAlignSlack) start = ds_end - w;
         for (size_t i = a; i < b; ++i) out[i] = start + pos[i - a];
         a = b;

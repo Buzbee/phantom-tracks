@@ -34,6 +34,8 @@ constexpr uint32_t kObjPalB = 0x05000600u;
 // RecordedGlyph::color_idx bit: written with HD text off, so the DS drew it - never drawn in HD too (text_lines
 // only). (A bit of a field, not a field of its own: the struct is kept in save states as it is.)
 constexpr uint8_t kDsDrawn = 0x80;
+// The first letter after a symbol the DS draws itself (on its row): the HD layout goes on from its DS place.
+constexpr uint8_t kAfterKept = 0x40;
 
 struct RecordedGlyph {
     uint16_t codepoint = 0;
@@ -50,6 +52,7 @@ struct RecordedGlyph {
 
 struct ObjCanvas {
     std::vector<RecordedGlyph> glyphs;
+    int16_t kept_y = -1;  // the row of the last symbol left to the DS (the next letter there is kAfterKept), or -1
 };
 
 struct PendingEntry {
@@ -469,19 +472,24 @@ extern "C" int st_text_draw_char(NtrCpu* c) {
         return 1;
     }
 
-    // Never intercept Private Use Area symbols (custom Nintendo/Zelda button & icon glyphs).
-    if (ccode >= 0xE000u && ccode <= 0xF8FFu) return 0;
-
     const stbtt_fontinfo* font = hd ? st::ensure_font() : nullptr;
     if (hd && !font) return 0;
 
     const uint16_t render_code = st::remap_codepoint(ccode);
     const bool space = st::is_whitespace(render_code);
-    if (hd && !space && stbtt_FindGlyphIndex(font, int(render_code)) == 0) return 0;
-
     st::NftrMetrics m;
     if (!st::lookup_nftr_metrics(c, pFont, ccode, m)) return 0;
-    if (m.flags != 0) return 0;  // keep rotated/vertical glyphs on the DS rasterizer
+    // Left to the DS: a Private Use Area symbol (the game's own button and icon glyphs), a letter the HD font lacks, a
+    // rotated or vertical one. With HD text on, its row is noted: the next letter there goes on from its DS place, so
+    // the HD layout's narrower words never run under the symbol (hd_layout.hpp).
+    if ((ccode >= 0xE000u && ccode <= 0xF8FFu) || (hd && !space && stbtt_FindGlyphIndex(font, int(render_code)) == 0) ||
+        m.flags != 0) {
+        if (hd) {
+            std::lock_guard<std::mutex> lock(st::g_mutex);
+            if (auto it = st::g_canvases.find(this_obj); it != st::g_canvases.end()) it->second.kept_y = static_cast<int16_t>(y);
+        }
+        return 0;
+    }
 
     {
         std::lock_guard<std::mutex> lock(st::g_mutex);
@@ -500,6 +508,8 @@ extern "C" int st_text_draw_char(NtrCpu* c) {
             g.color_idx = static_cast<uint8_t>(cl & 0xFu);
             g.bpp = m.bpp > 0 ? m.bpp : 2;
             if (!hd) g.color_idx |= st::kDsDrawn;
+            if (it->second.kept_y == g.y) g.color_idx |= st::kAfterKept;
+            it->second.kept_y = -1;
             it->second.glyphs.push_back(g);
         }
     }
@@ -579,6 +589,7 @@ extern "C" void st_text_obj_draw(NtrCpu* c) {
         e.glyph.slot_w = float(g.glyph_w);
         e.glyph.char_w = float(g.char_w);
         e.glyph.ds_left = float(g.left);
+        e.glyph.after_kept = (g.color_idx & st::kAfterKept) != 0;
         e.glyph.box_x0 = float(screen_x);
         e.glyph.box_y0 = float(screen_y);
         e.glyph.box_x1 = float(screen_x + std::clamp(box_w, 0, 512));
