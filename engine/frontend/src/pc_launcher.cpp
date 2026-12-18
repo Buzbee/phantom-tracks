@@ -3162,8 +3162,18 @@ Action Window::run(View& view) {
             } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
                 // (the same button from a second gamepad at once: the same press, from a controller shown twice)
                 if (!pad_echo_.accept(e.gbutton.button, uint32_t(e.gbutton.which), SDL_GetTicks())) continue;
+                const bool from_mouse = !keys_;
                 keys_ = true;
                 const int pad_b = map_sdl_pad(static_cast<SDL_GamepadButton>(e.gbutton.button));
+                // From the mouse to the controller: the controller's selection picks up where the mouse is, so A
+                // presses what looks selected (it used to press the page's first control: Back on Controller
+                // Mapping). With the mouse over nothing, the first press only shows the selection. (Home, a game's
+                // page and Launcher options keep their own selection: suite_key.)
+                if (from_mouse && listening_ds_ < 0 && listening_extra_ < 0 && listening_action_ < 0 &&
+                    !(suite(view) && (page_ == 0 || page_ == 4 || page_ == 5))) {
+                    if (hover_ >= 0 && size_t(hover_) < stops.size()) focus_ = hover_;
+                    else continue;
+                }
                 if (listening_action_ >= 0 && pad_b != ntr::kPadNone) {
                     if (bind_action_pad(view, pad_b)) {
                         listening_action_ = -1;
