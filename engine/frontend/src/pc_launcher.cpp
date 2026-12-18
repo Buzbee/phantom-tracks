@@ -335,6 +335,27 @@ Window::~Window() {
     if (window_) SDL_DestroyWindow(window_);
 }
 
+// Back from a game. The launcher waited without reading its controllers the whole time the game ran, and on Windows
+// it heard nothing from them after (remapping did nothing until it was restarted). So close them, restart SDL's
+// controller support, drop what piled up meanwhile (the game's presses, its hidden window's keys), and open every
+// controller again, as at the start.
+void Window::reopen_pads() {
+    for (SDL_Gamepad* pad : pads_) SDL_CloseGamepad(pad);
+    pads_.clear();
+    SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+    SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+    SDL_PumpEvents();
+    SDL_FlushEvents(SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP);
+    SDL_FlushEvents(SDL_EVENT_JOYSTICK_AXIS_MOTION, SDL_EVENT_GAMEPAD_STEAM_HANDLE_UPDATED);
+    listening_ds_ = listening_extra_ = listening_action_ = -1;
+    pad_echo_ = {};
+    int count = 0;
+    if (SDL_JoystickID* ids = SDL_GetGamepads(&count)) {
+        for (int i = 0; i < count; i++) open_pad(ids[i]);
+        SDL_free(ids);
+    }
+}
+
 void Window::hide() {
     if (window_) SDL_HideWindow(window_);
 }
