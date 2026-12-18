@@ -577,6 +577,7 @@ int main() {
     test_pacer_even_pace();
     test_pacer_restarts();
     {
+        using namespace ntr::gx;
         // Pairs cache produces identical blended output across sub-frames and consecutive scenes.
         const std::vector<Entry> a = {{0x10, 1}, {0x16, 0x1000}, {0x20, 1}, {0x40, 0}, {0x41, 0}};
         const std::vector<Entry> b = {{0x10, 1}, {0x16, 0x2000}, {0x20, 1}, {0x40, 0}, {0x41, 0}};
