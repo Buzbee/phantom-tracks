@@ -92,6 +92,7 @@ std::vector<ntr::ObjRect> g_obj_visible[2];  // the sprites shown, by screen lay
 uint32_t g_obj_seq[2] = {0, 0};              // ... and their snapshot's number
 std::atomic<bool> g_dual_3d{false};      // two-screen 3D: engine B's text is not shown (set_dual_screen_3d)
 
+// The HD dialogue's font (RocknRoll One, #271).
 stbtt_fontinfo g_font{};
 std::atomic<int> g_font_state{0};  // 0 uninit, 1 ready, -1 failed
 std::mutex g_font_init_mutex;
@@ -104,12 +105,34 @@ const stbtt_fontinfo* ensure_font() {
     st = g_font_state.load(std::memory_order_relaxed);
     if (st == 1) return &g_font;
     if (st == -1) return nullptr;
-    const int offset = stbtt_GetFontOffsetForIndex(kHdFontData, 0);
-    if (offset >= 0 && stbtt_InitFont(&g_font, kHdFontData, offset)) {
+    const int offset = stbtt_GetFontOffsetForIndex(kHdTextFontData, 0);
+    if (offset >= 0 && stbtt_InitFont(&g_font, kHdTextFontData, offset)) {
         g_font_state.store(1, std::memory_order_release);
         return &g_font;
     }
     g_font_state.store(-1, std::memory_order_release);
+    return nullptr;
+}
+
+// The menu's font (Inter Bold): the in-game menu and the screens' labels keep it.
+stbtt_fontinfo g_ui_font{};
+std::atomic<int> g_ui_font_state{0};  // 0 uninit, 1 ready, -1 failed
+std::mutex g_ui_font_init_mutex;
+
+const stbtt_fontinfo* ensure_ui_font() {
+    int st = g_ui_font_state.load(std::memory_order_acquire);
+    if (st == 1) return &g_ui_font;
+    if (st == -1) return nullptr;
+    std::lock_guard<std::mutex> lock(g_ui_font_init_mutex);
+    st = g_ui_font_state.load(std::memory_order_relaxed);
+    if (st == 1) return &g_ui_font;
+    if (st == -1) return nullptr;
+    const int offset = stbtt_GetFontOffsetForIndex(kHdFontData, 0);
+    if (offset >= 0 && stbtt_InitFont(&g_ui_font, kHdFontData, offset)) {
+        g_ui_font_state.store(1, std::memory_order_release);
+        return &g_ui_font;
+    }
+    g_ui_font_state.store(-1, std::memory_order_release);
     return nullptr;
 }
 
@@ -345,6 +368,7 @@ void hd_text_draw_list(int layer, std::vector<HdGlyph>& out) {
 namespace ntr::game {
 void hd_text_draw_list(int layer, std::vector<HdGlyph>& out) { st::hd_text_draw_list(layer, out); }
 const stbtt_fontinfo* hd_font_info() { return st::hd_font_info(); }
+const stbtt_fontinfo* ui_font_info() { return st::ensure_ui_font(); }
 }  // namespace ntr::game
 
 // Main 0x02008B58 (before): NNS_G2dCharCanvasInitForOBJ1D(pCC, ...). In Spirit Tracks only the OBJ text objects

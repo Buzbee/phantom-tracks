@@ -505,7 +505,7 @@ const GlPresenter::HdAtlasGlyph* GlPresenter::get_hd_glyph(uint16_t codepoint) {
     const stbtt_fontinfo* font = game::hd_font_info();
     if (!font || !hd_font_tex_ || hd_atlas_px_ <= 0.0f) return nullptr;
 
-    // Calibrate scale on capital 'H' height so Inter Bold matches the DS dialogue box proportions cleanly.
+    // Calibrate scale on capital 'H' height so the HD font matches the DS dialogue box proportions cleanly.
     int hx0 = 0, hy0 = 0, hx1 = 0, hy1 = 0;
     stbtt_GetCodepointBox(font, 'H', &hx0, &hy0, &hx1, &hy1);
     const float cap_units = float(hy1 - hy0);
@@ -758,7 +758,7 @@ void GlPresenter::fill(const Rect& where, uint32_t argb) {
 
 const GlPresenter::LabelGlyph* GlPresenter::get_label_glyph(uint32_t codepoint) {
     if (auto it = label_glyphs_.find(codepoint); it != label_glyphs_.end()) return &it->second;
-    const stbtt_fontinfo* font = game::hd_font_info();
+    const stbtt_fontinfo* font = game::ui_font_info();
     if (!font) return nullptr;
     if (!label_tex_) {
         glGenTextures(1, &label_tex_);
@@ -939,7 +939,7 @@ void GlPresenter::clip(const Rect* where) {
 const GlPresenter::HdAtlasGlyph* GlPresenter::ui_glyph(uint32_t codepoint, int px) {
     const uint64_t key = uint64_t(px) << 32 | codepoint;
     if (auto it = ui_glyphs_.find(key); it != ui_glyphs_.end()) return &it->second;
-    const stbtt_fontinfo* font = game::hd_font_info();
+    const stbtt_fontinfo* font = game::ui_font_info();
     if (!font) return nullptr;
     if (!ui_font_tex_) {
         glGenTextures(1, &ui_font_tex_);
@@ -988,7 +988,7 @@ const GlPresenter::HdAtlasGlyph* GlPresenter::ui_glyph(uint32_t codepoint, int p
 
 float GlPresenter::sharp_label(float x, float cy, float cap, const std::string& s, uint32_t fill, uint32_t outline,
                                float outline_px, bool draw) {
-    const stbtt_fontinfo* font = game::hd_font_info();
+    const stbtt_fontinfo* font = game::ui_font_info();
     if (!font) return 0;
     const std::vector<uint32_t> cps = utf8_codepoints(s);
     // (an icon alone is as high as asked; letters, the height that fits their stems)
@@ -1024,7 +1024,7 @@ float GlPresenter::ui_text(float x, float cy, float px, const std::string& s, ui
     const float width = ui_text_width(px, s);
     if (align == 1) x -= width / 2;
     else if (align == 2) x -= width;
-    const stbtt_fontinfo* font = game::hd_font_info();
+    const stbtt_fontinfo* font = game::ui_font_info();
     if (!font) {  // (the 8x8 font: its letters as wide as tall)
         const float size = px * kUiFallbackScale;
         std::string ascii;

@@ -29,8 +29,10 @@ namespace game {
 // Implemented by the game, at the end of <game>_text.cpp.
 // The glyphs shown on `layer` this frame (0 top screen, 1 bottom screen).
 void hd_text_draw_list(int layer, std::vector<HdGlyph>& out);
-// The embedded HD font, set up (nullptr if that failed).
+// The embedded HD dialogue font (RocknRoll One), set up (nullptr if that failed).
 const stbtt_fontinfo* hd_font_info();
+// The menu's font (Inter Bold): the in-game menu and the screens' labels.
+const stbtt_fontinfo* ui_font_info();
 
 }  // namespace game
 
