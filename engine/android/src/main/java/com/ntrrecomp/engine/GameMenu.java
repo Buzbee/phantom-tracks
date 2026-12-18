@@ -1761,7 +1761,7 @@ final class GameMenu {
         infoRow(list, "info.rom", null, game + (eur ? " (Europe)" : ""));
         infoRow(list, "info.fps", null, fps());
         infoRow(list, "info.buttons", null, "Select + Start, or ≡ on the touch controls: this menu. L3: the other "
-                + "screen. Back: asks before the game closes.");
+                + "screen (hold: the minimap). Back: asks before the game closes.");
         infoRow(list, "info.menu", null, "L and R: tabs. Up and Down: rows. Left and Right: a row's value. A: choose. "
                 + "B: back. Start: close.");
         toggleRow(list, "info.unpaced", null, NativeInput.unpacedOn, on -> {

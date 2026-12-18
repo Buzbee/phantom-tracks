@@ -4483,15 +4483,19 @@ int main(int argc, char** argv) {
         return true;
     };
     uint64_t start_closed_menu_at = 0;  // when a gamepad's Start (alone) last closed this menu
-    Layout l3_before = Layout::Bottom;  // the screen shown before L3 last swapped it...
-    bool l3_swapped = false;            // ...while that swap can still turn out to be half of L3 + R3 (a shout)
+    // L3, let go within kL3Hold: swaps the screen shown (Single: the map peek); held that long: the minimap on / off.
+    // When it went down (0: none waiting) and on which gamepad. R3 while it waits makes it a shout, neither.
+#ifndef __ANDROID__
+    uint64_t l3_down_at = 0;
+    SDL_JoystickID l3_pad = 0;
+    constexpr uint64_t kL3Hold = 500;
+#endif
     // DS buttons this menu took (its Select + Start chord, or Start closing it): the game doesn't get them until they
     // are let go.
     uint32_t menu_hold_back = 0;
     // When this menu last opened or closed from a gamepad (the chord or Guide). Some pads and drivers also report
     // Guide for Select + Start (or the chord for Guide), so a second toggle this soon is the same press, not a new one.
     uint64_t menu_toggled_at = 0;
-    bool l3_peeked = false;             // (Single: L3 opened or closed the map peek instead)
     int menu_tap = 0;  // a gamepad's Start: main-loop turns left of a tap on the game's Menu button
 #ifndef __ANDROID__
     ntr::MenuRepeat menu_repeat;  // the menu: a direction held on a gamepad repeats
@@ -4716,27 +4720,12 @@ int main(int argc, char** argv) {
                         }
                         break;
                     }
-                    // R3 with L3 held: L3 came first and swapped the screen, but the two together are a shout, so the
-                    // screen is put back.
-                    if (b == SDL_GAMEPAD_BUTTON_RIGHT_STICK && !testing && l3_swapped && event_pad &&
-                        SDL_GetGamepadButton(event_pad, SDL_GAMEPAD_BUTTON_LEFT_STICK)) {
-                        const bool to_both = l3_before == Layout::Both;
-                        settings.layout = l3_before, l3_swapped = false;
-                        if (l3_peeked) shared.single_peek = !shared.single_peek.load(), l3_peeked = false;
-                        publish(settings.wide && to_both);
-                    }
-                    if (b == SDL_GAMEPAD_BUTTON_LEFT_STICK && !testing) {  // L3: swap the screen shown (issue #28)
+                    // R3 with L3 held: the two together are a shout, so the L3 press waiting is neither a tap nor a hold.
+                    if (b == SDL_GAMEPAD_BUTTON_RIGHT_STICK && l3_down_at) l3_down_at = 0;
+                    if (b == SDL_GAMEPAD_BUTTON_LEFT_STICK && !testing) {  // L3: a tap or a hold (below, after the events)
                         // (not with R3 held: L3 + R3 is a shout)
                         if (event_pad && SDL_GetGamepadButton(event_pad, SDL_GAMEPAD_BUTTON_RIGHT_STICK)) break;
-                        l3_before = settings.layout, l3_swapped = true;
-                        if (settings.layout == Layout::Single) {  // (Single: the map peek, as Tab)
-                            shared.single_peek = !shared.single_peek.load(), l3_peeked = true;
-                            break;
-                        }
-                        l3_peeked = false;
-                        const bool was_both = settings.layout == Layout::Both;
-                        settings.layout = settings.layout == Layout::Top ? Layout::Bottom : Layout::Top;
-                        publish(settings.wide && was_both);
+                        l3_down_at = SDL_GetTicks(), l3_pad = e.gbutton.which;
                         break;
                     }
                     // Start: also a tap on the game's Menu button, which is on the touch screen (issue #24).
@@ -4908,6 +4897,31 @@ int main(int argc, char** argv) {
             }
         }
 
+#ifndef __ANDROID__
+        if (l3_down_at) {  // L3 (issue #28): a tap swaps the screen shown, a hold turns the minimap on or off
+            SDL_Gamepad* p = SDL_GetGamepadFromID(l3_pad);
+            const bool held = p && SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_LEFT_STICK);
+            if (menu_open || testing) {
+                l3_down_at = 0;
+            } else if (held && SDL_GetTicks() - l3_down_at >= kL3Hold) {
+                l3_down_at = 0;
+                settings.minimap = !settings.minimap;
+                shared.say(settings.minimap ? "Minimap on" : "Minimap off");
+                save_settings(settings_path, settings);
+                publish(false);
+            } else if (!held) {
+                l3_down_at = 0;
+                if (settings.layout == Layout::Single) {  // (Single: the map peek, as Tab)
+                    shared.single_peek = !shared.single_peek.load();
+                } else {
+                    const bool was_both = settings.layout == Layout::Both;
+                    settings.layout = settings.layout == Layout::Top ? Layout::Bottom : Layout::Top;
+                    publish(settings.wide && was_both);
+                }
+            }
+        }
+#endif
+
         // Buttons held (the keyboard's only while the menu is closed), fast-forward on the ` key.
         const bool* keys = SDL_GetKeyboardState(nullptr);
         shared.pad_connected = !pads.empty();
@@ -4989,7 +5003,8 @@ int main(int argc, char** argv) {
                 const bool pad_used = pad && settings.pad_mode != 2;
                 const bool icons = settings.button_icons;
                 hk.map = pad_used ? pad_text_name(pad, ntr::kPadLeftStick, icons) : key_text_name(SDL_SCANCODE_TAB, icons);
-                hk.hide = pad_used ? "" : key_text_name(SDL_SCANCODE_F6, icons);
+                hk.hide = pad_used ? hk.map : key_text_name(SDL_SCANCODE_F6, icons);
+                hk.hide_hold = pad_used;  // (with a controller: "Hold: Show", L3 held)
                 ntr::icons::PlaceIcons pi;
                 if (pad_used && icons) {
                     const auto of = [&](int ds) { return ntr::icons::button_icon(pad, settings.buttons.pad[size_t(ds)]); };
