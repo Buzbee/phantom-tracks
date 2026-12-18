@@ -431,6 +431,14 @@ public class NtrGameActivity extends SDLActivity {
     private boolean startDown, selectDown;
     private int menuStickDirection;  // the stick's or hat's last direction in the menu (dx * 3 + dy)
     private boolean startAlone;      // Start went down in the menu without Select: its release closes the menu
+    // L3 (as on PC): let go within L3_HOLD_MS, the other screen; held that long, the minimap on / off.
+    private static final long L3_HOLD_MS = 500;
+    private boolean l3Waiting;
+    private final Runnable l3Hold = () -> {
+        if (!l3Waiting || pad == null) return;
+        l3Waiting = false;
+        if (menu == null || !menu.isOpen()) pad.toggleMinimap();
+    };
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
@@ -450,8 +458,20 @@ public class NtrGameActivity extends SDLActivity {
                 // changes nothing there.)
                 return true;
             }
-            if (key == KeyEvent.KEYCODE_BUTTON_THUMBL && down && event.getRepeatCount() == 0 && !menu.isOpen() && pad != null)
-                pad.swapScreens();  // L3: the other screen, as on PC
+            if (key == KeyEvent.KEYCODE_BUTTON_THUMBL && pad != null) {  // L3, as on PC: a tap the other screen, a hold the minimap
+                if (down && event.getRepeatCount() == 0 && !menu.isOpen()) {
+                    l3Waiting = true;
+                    pad.postDelayed(l3Hold, L3_HOLD_MS);
+                } else if (!down && l3Waiting) {
+                    l3Waiting = false;
+                    pad.removeCallbacks(l3Hold);
+                    if (!menu.isOpen()) pad.swapScreens();
+                }
+            }
+            if (key == KeyEvent.KEYCODE_BUTTON_THUMBR && down && l3Waiting) {  // (L3 + R3 is a shout: neither)
+                l3Waiting = false;
+                pad.removeCallbacks(l3Hold);
+            }
             if (menu.isOpen()) {
                 // (key ups still reach the game too, so a button held when the menu opened is let go there)
                 if (!down) super.dispatchKeyEvent(event);

@@ -209,7 +209,7 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
     MenuRow r = choice(kRowScreen, "display.screen", "Screen", {"Touch", "Top", "Both", "Single"}, int(s.layout),
                        "Which DS screen fills the window: the touch screen, the top screen, both, one over the other, or "
                        "Single: both made into one picture, scene by scene. With one screen the other shows as the "
-                       "minimap. L3 swaps them while you play.");
+                       "minimap. L3 swaps them while you play; holding L3 shows or hides the minimap.");
     r.section = "SCREENS";
     out.push_back(std::move(r));
     // (A boss fight the DS splits over both screens, as the Screen setting shows it or as one picture from one camera
@@ -580,9 +580,9 @@ void info_rows(const MenuState& s, std::vector<MenuRow>& out) {
     }
     r = info(kRowInfoButtons, "info.buttons", "Buttons outside this menu",
              s.game == MenuGame::PhantomHourglass
-                 ? "Start: the game's Menu button. Select + Start or Guide: this menu. L3: swap screens. R3 or M: blow. "
+                 ? "Start: the game's Menu button. Select + Start or Guide: this menu. L3: swap screens (hold: the minimap). R3 or M: blow. "
                    "L3 + R3 or N: shout. F1 or Esc: this menu. F5 saves a state, F8 loads it, F9 continues."
-                 : "Start: the game's Menu button. Select + Start or Guide: this menu. L3: swap screens. R3 or M: blow. "
+                 : "Start: the game's Menu button. Select + Start or Guide: this menu. L3: swap screens (hold: the minimap). R3 or M: blow. "
                    "L3 + R3 or N: shout. F1 or Esc: this menu. F5 saves a state, F8 loads it, F9 continues.");
     r.section = "CONTROLS";
     out.push_back(std::move(r));
