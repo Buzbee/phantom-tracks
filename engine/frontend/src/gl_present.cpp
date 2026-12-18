@@ -10,6 +10,7 @@
 #include "frontend/glad/glad.h"  // (melonDS's GL loader, which the runtime's GPU renderer uses too)
 #include "stb_truetype.h"
 #include "ui_text.hpp"
+#include "hd_layout.hpp"
 #if defined(__ANDROID__) || defined(NTR_GLES_TEST)
 #include "gles_compat.hpp"
 #endif
@@ -578,12 +579,20 @@ void GlPresenter::draw_hd_text(int layer, const Rect& where, int wide_extra, con
     glBindTexture(GL_TEXTURE_2D, hd_font_tex_);
     glActiveTexture(GL_TEXTURE0);
 
-    for (const HdGlyph& g : hd_scratch_) {
-        const HdAtlasGlyph* ag = get_hd_glyph(g.codepoint);
-        if (!ag || ag->empty) continue;
-
+    // Each letter's DS x after any HUD move, and its advance in the HD font (DS pixels): each line laid out again at
+    // the HD font's widths (hd_layout.hpp, #271). A button's icon keeps the game's step.
+    const stbtt_fontinfo* font = game::hd_font_info();
+    int hx0 = 0, hy0 = 0, hx1 = 0, hy1 = 0;
+    stbtt_GetCodepointBox(font, 'H', &hx0, &hy0, &hx1, &hy1);
+    const float cap_units = std::max(1.0f, float(hy1 - hy0));
+    int space_units = 0, space_lsb = 0;
+    stbtt_GetCodepointHMetrics(font, ' ', &space_units, &space_lsb);
+    const size_t count = hd_scratch_.size();
+    hd_xs_.resize(count);
+    hd_adv_.resize(count);
+    for (size_t k = 0; k < count; ++k) {
+        const HdGlyph& g = hd_scratch_[k];
         float ds_x = g.ds_x;
-        const float ds_y = g.ds_y;
         for (int i = 0; i < hud_count; ++i) {
             const HudMove& m = hud[i];
             // (The whole box inside the moved piece, not just this letter: hd_text.hpp.)
@@ -593,18 +602,34 @@ void GlPresenter::draw_hd_text(int layer, const Rect& where, int wide_extra, con
                 break;
             }
         }
+        hd_xs_[k] = ds_x;
+        const float units_to_ds = kCapDsPx * (g.cell_h / 16.0f) / cap_units;
+        if (icons::is_icon(g.codepoint)) {
+            hd_adv_[k] = std::max(1.0f, g.char_w);
+        } else {
+            int adv = 0, lsb = 0;
+            stbtt_GetCodepointHMetrics(font, int(g.codepoint), &adv, &lsb);
+            if (k + 1 < count) adv += stbtt_GetCodepointKernAdvance(font, int(g.codepoint), int(hd_scratch_[k + 1].codepoint));
+            hd_adv_[k] = float(adv) * units_to_ds;
+        }
+    }
+    hd_layout::tighten(hd_scratch_, hd_xs_, hd_adv_, float(space_units) * kCapDsPx / cap_units, hd_left_);
+
+    for (size_t k = 0; k < count; ++k) {
+        const HdGlyph& g = hd_scratch_[k];
+        const HdAtlasGlyph* ag = get_hd_glyph(g.codepoint);
+        if (!ag || ag->empty) continue;
+        const float ds_y = g.ds_y;
 
         const float cell_ratio = g.cell_h / 16.0f;
         const float scale_y = (kCapDsPx * cell_ratio * sy) / hd_atlas_px_;
         const float scale_x = (kCapDsPx * cell_ratio * sx) / hd_atlas_px_;
-        const float slot_left = where.x + (ds_x + float(wide_extra)) * sx;
-        const float slot_w = std::max(1.0f, g.slot_w) * sx;
-        const float max_w = std::max(slot_w, std::max(1.0f, g.char_w) * sx) * 1.08f;
-
-        float draw_w = float(ag->w) * scale_x;
-        if (draw_w > max_w) draw_w = max_w;
+        const float left = where.x + (hd_left_[k] + float(wide_extra)) * sx;
+        const float draw_w = float(ag->w) * scale_x;
         const float draw_h = float(ag->h) * scale_y;
-        const float draw_x = slot_left + (slot_w - draw_w) * 0.5f;
+        // (a letter where its pen puts it; an icon in the middle of its step)
+        const float draw_x = icons::is_icon(g.codepoint) ? left + (hd_adv_[k] * sx - draw_w) * 0.5f
+                                                        : left + float(ag->xoff) * scale_x;
         const float base_y = where.y + (ds_y + g.baseline - 1.5f) * sy;
         const float draw_y = base_y + float(ag->yoff) * scale_y;
 
