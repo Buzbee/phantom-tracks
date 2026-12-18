@@ -20,6 +20,9 @@ namespace ntr::hd_layout {
 constexpr float kSpaceGap = 1.5f;
 // The most a game's letter spacing is taken to be (DS pixels).
 constexpr float kMaxSpacing = 2.0f;
+// A gap this wide (DS pixels) is room the game keeps for a picture drawn apart from the text (Spirit Tracks' train
+// lever in its lessons): the words after it start at their DS place, as after a symbol the DS draws.
+constexpr float kKeptRoom = 8.0f;
 
 inline float pen_gap(const std::vector<HdGlyph>& gl, const std::vector<float>& xs, size_t i) {
     return (xs[i + 1] - gl[i + 1].ds_left) - (xs[i] - gl[i].ds_left + gl[i].char_w);
@@ -33,8 +36,14 @@ inline bool same_box(const HdGlyph& a, const HdGlyph& b) {
 constexpr float kAlignedAway = 12.0f;
 constexpr float kAlignSlack = 4.0f;
 
+inline bool same_row(const HdGlyph& a, const HdGlyph& b) {
+    return std::fabs(a.ds_y - b.ds_y) < 0.5f && a.cell_h == b.cell_h && same_box(a, b);
+}
+
+// One piece of a line: on its row, after it, and no symbol or kept room between.
 inline bool same_line(const HdGlyph& a, float ax, const HdGlyph& b, float bx) {
-    return std::fabs(a.ds_y - b.ds_y) < 0.5f && a.cell_h == b.cell_h && same_box(a, b) && bx > ax && !b.after_kept;
+    return same_row(a, b) && bx > ax && !b.after_kept &&
+           (bx - b.ds_left) - (ax - a.ds_left + a.char_w) < kKeptRoom;
 }
 
 // `xs`: each letter's DS x (its slot's left, after any HUD move). `adv`: its HD advance in DS pixels (kerning with
@@ -80,8 +89,9 @@ inline void tighten(const std::vector<HdGlyph>& gl, const std::vector<float>& xs
             w = ds_w;
         }
         const float lgap = ds_start - gl[a].box_x0, rgap = gl[a].box_x1 - ds_end;
-        // (a piece of a line beside a symbol the DS draws: from its own DS start, whatever the line's alignment)
-        const bool by_symbol = gl[a].after_kept || (b < n && gl[b].after_kept && std::fabs(gl[b].ds_y - gl[a].ds_y) < 0.5f);
+        // (a piece of a line beside a symbol or a kept room: from its own DS start, whatever the line's alignment)
+        const bool by_symbol = (a > 0 && same_row(gl[a - 1], gl[a]) && xs[a] > xs[a - 1]) ||
+                               (b < n && same_row(gl[a], gl[b]) && xs[b] > xs[b - 1]);
         float start = ds_start;
         if (by_symbol) start = ds_start;
         else if (lgap > kAlignedAway && std::fabs(lgap - rgap) <= kAlignSlack) start = ds_start + (ds_w - w) * 0.5f;

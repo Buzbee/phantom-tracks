@@ -71,6 +71,14 @@ int main() {
         ntr::hd_layout::tighten(gl, xs, adv, 3.0f, out);
         CHECK(near(out[1], 22) && near(out[2], 48) && near(out[3], 54));
     }
+    {  // Room the game keeps for a picture (a gap wider than a space) splits the line too.
+        std::vector<HdGlyph> gl; std::vector<float> xs;
+        line(gl, xs, 16, 150, 2, 8);  // "to", then 16 px of room
+        line(gl, xs, 48, 150, 2, 8);  // "go"
+        const std::vector<float> adv(4, 6.0f);
+        ntr::hd_layout::tighten(gl, xs, adv, 3.0f, out);
+        CHECK(near(out[1], 22) && near(out[2], 48) && near(out[3], 54));
+    }
     {  // Two rows: each starts where the game starts it.
         std::vector<HdGlyph> gl; std::vector<float> xs;
         line(gl, xs, 16, 150, 3, 8);
