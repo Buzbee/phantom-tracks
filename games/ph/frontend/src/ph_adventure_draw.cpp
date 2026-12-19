@@ -407,13 +407,17 @@ void draw_map(const Painter& P, const Inventory& inv, const Scene& sc) {
 
 void draw_sea(const Painter& P, const Menu& m, const Inventory& inv, const Scene& sc) {
     P.sand_frame(16, 36, 624, 320);
-    // the four charts: the water where Link has the chart
-    const float mx = 28, my = 46, qw = 145, qh = 133;
+    // the four charts: the game's own chart where Link has it (4:3, as on the DS)
+    const float mx = 28, qw = 145, qh = 109, my = 46 + (266 - 2 * qh) / 2;
     const int charts[4] = {kChartNW, kChartNE, kChartSW, kChartSE};
     static const char* const kNames[4] = {"NW", "NE", "SW", "SE"};
     for (int q = 0; q < 4; q++) {
         const float x = mx + float(q % 2) * qw, y = my + float(q / 2) * qh;
-        if (inv.has(charts[q])) P.tile(kPicSea, x, y, qw, qh);
+        if (inv.has(charts[q])) {
+            const Art::Piece& c = P.art.piece(kPicChart0 + q);
+            if (c.empty()) P.tile(kPicSea, x, y, qw, qh);
+            else P.part(c, 0, 0, float(c.w), float(c.h), x, y, qw, qh);
+        }
         else P.fill(x, y, qw, qh, 0xFFC8B07A);
         P.text(x + 14, y + 12, kNames[q], inv.has(charts[q]) ? kCream : kDim, 1);
         if (!inv.has(charts[q])) P.text(x + qw / 2, y + qh / 2, "No chart yet", kDim, 1);

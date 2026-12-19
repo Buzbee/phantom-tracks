@@ -441,8 +441,21 @@ public class NtrGameActivity extends SDLActivity {
         if (menu == null || !menu.isOpen()) pad.toggleMinimap();
     };
 
+    private boolean overlayBackDown;  // (the Back press that closed the adventure menu: its release is kept too)
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        // Back while a menu the game draws is open (the adventure menu) closes it. Here, before SDL takes the key
+        // (SDLSurface keeps a keyboard's Back for itself: onBackPressed() is not reached).
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && (menu == null || !menu.isOpen())) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                overlayBackDown = NativeInput.nativeOverlayBack();
+                if (overlayBackDown) return true;
+            } else if (overlayBackDown) {
+                if (event.getAction() == KeyEvent.ACTION_UP) overlayBackDown = false;
+                return true;
+            }
+        }
         final boolean controller = fromController(event);
         if (pad != null && event.getKeyCode() != KeyEvent.KEYCODE_BACK && controller) pad.hideForController();
         if (controller && menu != null) {

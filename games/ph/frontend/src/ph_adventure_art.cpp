@@ -65,6 +65,38 @@ constexpr uint32_t kSchemeColors[kSchemes][3] = {
     {0xFF6E5638, 0xFFB89662, 0xFF644C2E},  // faded
 };
 
+// A Map2D screen (the sea chart's quarters): a NARC of raw parts, 8-bit tiles (.nbfc), 256 colours (.nbfp) and a
+// 32 x 24 map of tiles (.nbfs).
+ntr::RomPicture raw_screen(const std::vector<ra::NarcFile>& files) {
+    const std::vector<uint8_t>*chr = nullptr, *pal = nullptr, *scr = nullptr;
+    for (const ra::NarcFile& f : files) {
+        const std::string& n = f.name;
+        if (n.size() >= 5 && n.compare(n.size() - 5, 5, ".nbfc") == 0) chr = &f.data;
+        if (n.size() >= 5 && n.compare(n.size() - 5, 5, ".nbfp") == 0) pal = &f.data;
+        if (n.size() >= 5 && n.compare(n.size() - 5, 5, ".nbfs") == 0) scr = &f.data;
+    }
+    ntr::RomPicture p;
+    if (!chr || !pal || !scr || pal->size() < 512 || scr->size() < 32 * 24 * 2) return p;
+    p.w = 256, p.h = 192;
+    p.argb.assign(size_t(p.w) * size_t(p.h), 0);
+    for (int ty = 0; ty < 24; ty++)
+        for (int tx = 0; tx < 32; tx++) {
+            const size_t e = size_t(ty * 32 + tx) * 2;
+            const int v = (*scr)[e] | ((*scr)[e + 1] << 8), tile = v & 0x3FF;
+            const bool hf = (v >> 10) & 1, vf = (v >> 11) & 1;
+            for (int y = 0; y < 8; y++)
+                for (int x = 0; x < 8; x++) {
+                    const size_t i = size_t(tile) * 64 + size_t((vf ? 7 - y : y) * 8 + (hf ? 7 - x : x));
+                    const int c = i < chr->size() ? (*chr)[i] : 0;
+                    const int col = (*pal)[size_t(c) * 2] | ((*pal)[size_t(c) * 2 + 1] << 8);
+                    const auto up = [](int f) { return uint32_t((f << 3) | (f >> 2)); };
+                    p.argb[size_t(ty * 8 + y) * 256 + size_t(tx * 8 + x)] =
+                        0xFF000000u | (up(col & 31) << 16) | (up((col >> 5) & 31) << 8) | up((col >> 10) & 31);
+                }
+        }
+    return p;
+}
+
 uint32_t silhouette_of(uint32_t p) { return (p >> 24) > 40 ? 0x96604A28u : 0u; }
 
 }  // namespace
@@ -88,6 +120,9 @@ void Art::build(std::span<const uint8_t> rom) {
         pics[kPicPanel] = ra::crop(col, 262, 0, 244, 180);
         pics[kPicWood] = ra::crop(ra::screen(ra::narc(ra::nds_file(rom, "Menu/Bg/woodBg.bin"))), 0, 40, 256, 40);
         pics[kPicSea] = ra::crop(ra::screen(ra::narc(ra::nds_file(rom, "Menu/Bg/seamapSBg0.bin"))), 0, 0, 128, 96);
+        static const char* const kCharts[4] = {"Map2D/sea/map00.bin", "Map2D/sea/map01.bin", "Map2D/sea/map02.bin",
+                                               "Map2D/sea/map03.bin"};
+        for (int q = 0; q < 4; q++) pics[size_t(kPicChart0 + q)] = raw_screen(ra::narc(ra::nds_file(rom, kCharts[q])));
     }
     for (const ntr::RomPicture& p : pics) missing_ += p.empty();
     const ra::RomFont font = ra::font(ra::nds_file(rom, "Font/zeldaDS_15.nftr"));
@@ -159,7 +194,7 @@ void Art::build(std::span<const uint8_t> rom) {
                 }
         }
     ok_ = true;
-    enlarge(4);
+    enlarge(3);  // (3x: the phone's and a 1080p window's own size; mipmaps for smaller, smooth for larger)
     std::fprintf(stderr, "adventure menu: %d of %d pictures from the ROM, atlas %dx%d (xBR %dx)\n", kPics - missing_,
                  kPics, w_, h_, hd_k_);
 }
