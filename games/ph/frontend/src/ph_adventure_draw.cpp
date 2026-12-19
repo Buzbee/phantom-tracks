@@ -7,16 +7,27 @@
 #include <vector>
 
 #include "gl_present.hpp"
+#include "ph_text.hpp"
 
 namespace ph::adventure {
 
 // ---- drawing -----------------------------------------------------------------------------------------------------------
 namespace {
 
+// The HD letters' colours (filled, outlined) for each scheme: the ROM font's own (ph_adventure_art.cpp).
+constexpr uint32_t kHdText[kSchemes][2] = {
+    {0xFF2E1E0E, 0xFFC8A46A},  // ink on sand
+    {0xFF3A240C, 0xFFD2AA66},  // ink on gold
+    {0xFFFCF6E4, 0xFF281C10},  // cream, dark edge
+    {0xFF121E6E, 0xFFBEE6EC},  // the selected tab's navy
+    {0xFF644C2E, 0xFFB89662},  // faded
+};
+
 struct Painter {
     ntr::GlPresenter& gl;
     const Art& art;
     Fit f;
+    bool hd = ph::hd_font_info() != nullptr;  // (the game's HD text font: letters made at the window's own size)
 
     ntr::Rect win(float x, float y, float w, float h) const {
         return {float(f.x) + x * f.scale, float(f.y) + y * f.scale, w * f.scale, h * f.scale};
@@ -24,8 +35,10 @@ struct Painter {
     void part(const Art::Piece& p, float sx, float sy, float sw, float sh, float x, float y, float w, float h) const {
         if (p.empty() || sw <= 0 || sh <= 0) return;
         const float aw = float(art.width()), ah = float(art.height());
-        gl.ui_image_part(kAtlasSlot, win(x, y, w, h), (float(p.x) + sx) / aw, (float(p.y) + sy) / ah,
-                         (float(p.x) + sx + sw) / aw, (float(p.y) + sy + sh) / ah);
+        // (smooth sampling stays half an enlarged pixel inside the part: no seams between tiles)
+        const float in = 0.5f / float(std::max(1, art.hd_scale()));
+        gl.ui_image_part(kAtlasSlot, win(x, y, w, h), (float(p.x) + sx + in) / aw, (float(p.y) + sy + in) / ah,
+                         (float(p.x) + sx + sw - in) / aw, (float(p.y) + sy + sh - in) / ah);
     }
     // A piece at (x, y) top left, `k` times its size.
     void put(int id, float x, float y, int k = 1) const {
@@ -81,8 +94,38 @@ struct Painter {
         part(p, pw - m, 0, m, ph, x + w - m, y, m, ph);
     }
     void fill(float x, float y, float w, float h, uint32_t argb) const { gl.fill(win(x, y, w, h), argb); }
+    // The HD letters' capital height (window pixels) for `s`: the ROM font's size, smaller when that would be wider
+    // than the ROM font's line (the layout is made for its widths).
+    float hd_cap(const std::string& s, float* width) const {
+        float cap = 9.0f * f.scale;
+        const float room = float(art.text_width(s)) * 1.06f * f.scale;
+        float w = gl.sharp_label(0, 0, cap, s, 0, 0, 0, false);
+        if (w > room && room > 0) {
+            cap = std::max(5.0f, cap * room / w);
+            w = gl.sharp_label(0, 0, cap, s, 0, 0, 0, false);
+        }
+        if (width) *width = w / f.scale;
+        return cap;
+    }
+    // Its width on the canvas.
+    float width(const std::string& s) const {
+        if (!hd) return float(art.text_width(s));
+        float w = 0;
+        hd_cap(s, &w);
+        return w;
+    }
     // Text: align 0 left, 1 centre, 2 right; y is the middle of the line.
     float text(float x, float y, const std::string& s, int scheme, int align = 0) const {
+        if (hd) {
+            float w = 0;
+            const float cap = hd_cap(s, &w);
+            if (align == 1) x -= w / 2;
+            else if (align == 2) x -= w;
+            const float edge = std::max(1.0f, std::round(f.scale * 0.75f));
+            gl.sharp_label(float(f.x) + x * f.scale, float(f.y) + y * f.scale, cap, s, kHdText[scheme][0],
+                           kHdText[scheme][1], edge);
+            return w;
+        }
         const float w = float(art.text_width(s));
         if (align == 1) x -= std::floor(w / 2);
         else if (align == 2) x -= w;
@@ -143,7 +186,7 @@ struct Painter {
     }
     // A DS button's name on a small teal bubble, centred at (cx, cy); its width.
     float key(float cx, float cy, const std::string& k) const {
-        const float w = float(std::max(18, art.text_width(k) + 12));
+        const float w = std::max(18.0f, width(k) + 12);
         const Art::Piece& p = art.piece(kPicTabTeal);
         if (!p.empty()) {
             const float m = 8, pw = float(p.w), ph = float(p.h), h = 18;
@@ -158,15 +201,15 @@ struct Painter {
         center(kPicBack, 30, 338);
         float total = 8;
         for (const auto& [keys, t] : items) {
-            for (const std::string& k : keys) total += float(std::max(18, art.text_width(k) + 12)) + 3;
-            total += float(art.text_width(t)) + 14;
+            for (const std::string& k : keys) total += std::max(18.0f, width(k) + 12) + 3;
+            total += width(t) + 14;
         }
         const float x0 = float(kCanvasW) - 16 - total;
         plank(x0, 326, float(kCanvasW) - 16, 350);
         float x = x0 + 8;
         for (const auto& [keys, t] : items) {
             for (const std::string& k : keys) {
-                const float w = float(std::max(18, art.text_width(k) + 12));
+                const float w = std::max(18.0f, width(k) + 12);
                 key(x + w / 2, 338, k);
                 x += w + 3;
             }
@@ -421,7 +464,12 @@ void draw(ntr::GlPresenter& gl, const Art& art, bool& uploaded, const Menu& menu
           const Scene& scene, int w, int h) {
     if (!art.ok() || !menu.is_open()) return;
     if (!uploaded || !gl.has_ui_image(kAtlasSlot)) {
-        gl.set_ui_image(kAtlasSlot, art.width(), art.height(), art.pixels().data());
+        // (the xBR-enlarged atlas, smooth at any size, when the GPU takes a picture that large)
+        const int k = art.hd_scale(), mt = gl.max_texture();
+        if (k > 1 && !art.hd_pixels().empty() && mt >= art.width() * k && mt >= art.height() * k)
+            gl.set_ui_image(kAtlasSlot, art.width() * k, art.height() * k, art.hd_pixels().data(), true);
+        else
+            gl.set_ui_image(kAtlasSlot, art.width(), art.height(), art.pixels().data());
         uploaded = true;
     }
     gl.fill({0, 0, float(w), float(h)}, 0xB8140C04);  // (the game behind, darkened)

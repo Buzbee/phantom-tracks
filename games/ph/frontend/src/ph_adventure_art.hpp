@@ -53,6 +53,11 @@ public:
     int width() const { return w_; }
     int height() const { return h_; }
     const std::vector<uint32_t>& pixels() const { return px_; }
+    // The same atlas hd_scale() times larger, each piece enlarged on its own with xBR (the 3D texture filter,
+    // texfilter.h): smooth at any window size. Same layout, so a piece's 0-1 place is the same in both. Empty when
+    // it could not be made (the 1x atlas is drawn instead).
+    int hd_scale() const { return hd_k_; }
+    const std::vector<uint32_t>& hd_pixels() const { return hd_px_; }
 
     struct Piece {
         int x = 0, y = 0, w = 0, h = 0;
@@ -72,6 +77,9 @@ private:
     int missing_ = 0;
     int w_ = 0, h_ = 0;
     std::vector<uint32_t> px_;
+    int hd_k_ = 0;
+    std::vector<uint32_t> hd_px_;
+    void enlarge(int k);
     std::vector<Piece> pieces_;
     std::vector<Glyph> glyphs_;  // scheme * 96 + (c - 32)
     int font_h_ = 16;

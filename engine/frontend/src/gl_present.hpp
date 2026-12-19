@@ -96,7 +96,10 @@ public:
     void clip(const Rect* where);
     // The menu's pictures (the ROM's art, rom_art.hpp): `slot` 0-8, 0xAARRGGBB rows (w = 0: none). Drawn with sharp
     // pixels, `alpha` over the picture's own.
-    void set_ui_image(int slot, int w, int h, const uint32_t* argb);
+    // `smooth`: an already enlarged picture (the adventure menu's xBR atlas), drawn smooth at any size (with smaller
+    // copies for drawing it smaller). max_texture(): the largest picture the GPU takes (0 before begin()).
+    void set_ui_image(int slot, int w, int h, const uint32_t* argb, bool smooth = false);
+    int max_texture() const { return max_texture_; }
     void ui_image(int slot, const Rect& where, float alpha = 1.0f);
     bool has_ui_image(int slot) const { return slot >= 0 && slot < kUiImages && ui_image_tex_[slot]; }
     // A part of one (u0, v0)-(u1, v1), 0-1 across it: a cell of a picture of many (the trophy icons).
@@ -167,6 +170,8 @@ private:
     std::unordered_map<uint64_t, HdAtlasGlyph> ui_glyphs_;
     unsigned ui_image_tex_[kUiImages] = {};
     int ui_image_w_[kUiImages] = {};
+    bool ui_image_smooth_[kUiImages] = {};
+    int max_texture_ = 0;
     int u_rect_ = -1, u_radius_ = -1, u_border_ = -1, u_image_ = -1;
     // label(): its own atlas, capitals kLabelPx high, drawn scaled
     static constexpr int kLabelAtlas = 1024;

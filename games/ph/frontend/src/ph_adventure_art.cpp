@@ -6,6 +6,7 @@
 #include <map>
 
 #include "rom_art.hpp"
+#include "texfilter.h"
 
 namespace ph::adventure {
 
@@ -99,13 +100,14 @@ void Art::build(std::span<const uint8_t> rom) {
     font_h_ = font.cell_h;
 
     // Pack: pieces, their silhouettes (the icons only), then the font in each scheme. Shelves 1024 wide.
-    constexpr int kW = 1024;
+    constexpr int kW = 1024, kGap = 3;
     std::vector<std::pair<int, int>> places(kPieces, {-1, -1});
     int x = 0, y = 0, shelf = 0;
     const auto place = [&](int w, int h) {
-        if (x + w + 1 > kW) x = 0, y += shelf + 1, shelf = 0;
+        // (3 pixels apart: the smooth enlarged atlas's smaller copies (mipmaps) keep neighbours apart)
+        if (x + w + kGap > kW) x = 0, y += shelf + kGap, shelf = 0;
         const std::pair<int, int> at{x, y};
-        x += w + 1, shelf = std::max(shelf, h);
+        x += w + kGap, shelf = std::max(shelf, h);
         return at;
     };
     pieces_.assign(kPieces, Piece{});
@@ -132,7 +134,7 @@ void Art::build(std::span<const uint8_t> rom) {
             out.at = {at.first, at.second, font.cell_w, font.cell_h};
             out.left = g->left, out.advance = g->advance;
         }
-    w_ = kW, h_ = y + shelf + 1;
+    w_ = kW, h_ = y + shelf + kGap;
     px_.assign(size_t(w_) * size_t(h_), 0);
     const auto blit = [&](const ntr::RomPicture& p, const Piece& at, bool sil) {
         for (int r = 0; r < p.h; r++)
@@ -157,7 +159,54 @@ void Art::build(std::span<const uint8_t> rom) {
                 }
         }
     ok_ = true;
-    std::fprintf(stderr, "adventure menu: %d of %d pictures from the ROM, atlas %dx%d\n", kPics - missing_, kPics, w_, h_);
+    enlarge(4);
+    std::fprintf(stderr, "adventure menu: %d of %d pictures from the ROM, atlas %dx%d (xBR %dx)\n", kPics - missing_,
+                 kPics, w_, h_, hd_k_);
+}
+
+void Art::enlarge(int k) {
+    const int mode = k == 2 ? TF_XBR2 : k == 3 ? TF_XBR3 : TF_XBR4;
+    k = texfilter_scale(mode);
+    hd_px_.assign(size_t(w_) * size_t(k) * size_t(h_) * size_t(k), 0);
+    const size_t hw = size_t(w_) * size_t(k);
+    constexpr int kPad = 2;
+    std::vector<uint8_t> in;
+    const auto one = [&](const Piece& p, bool wrap) {
+        if (p.empty()) return;
+        // The piece with a border: its edge pixels repeated, or a tile's other side (sand, wood, sea: no seams)
+        const int pw = p.w + 2 * kPad, ph = p.h + 2 * kPad;
+        in.assign(size_t(pw) * size_t(ph) * 4, 0);
+        for (int r = 0; r < ph; r++)
+            for (int c = 0; c < pw; c++) {
+                int sr = r - kPad, sc = c - kPad;
+                if (wrap) sr = (sr + p.h) % p.h, sc = (sc + p.w) % p.w;
+                else sr = std::clamp(sr, 0, p.h - 1), sc = std::clamp(sc, 0, p.w - 1);
+                const uint32_t v = px_[size_t(p.y + sr) * size_t(w_) + size_t(p.x + sc)];
+                uint8_t* q = &in[(size_t(r) * size_t(pw) + size_t(c)) * 4];
+                q[0] = uint8_t((v >> 18) & 63), q[1] = uint8_t((v >> 10) & 63), q[2] = uint8_t((v >> 2) & 63);
+                q[3] = uint8_t(v >> 27);
+            }
+        uint8_t* out = nullptr;
+        int ow = 0, oh = 0;
+        const bool done = texfilter_run(mode, in.data(), pw, ph, 1, &out, &ow, &oh) && ow == pw * k && oh == ph * k;
+        for (int r = 0; r < p.h * k; r++)
+            for (int c = 0; c < p.w * k; c++) {
+                uint32_t v;
+                if (done) {
+                    const uint8_t* q = &out[(size_t(r + kPad * k) * size_t(ow) + size_t(c + kPad * k)) * 4];
+                    const auto up = [](uint32_t x) { return (x << 2) | (x >> 4); };
+                    const uint32_t a = (uint32_t(q[3]) << 3) | (uint32_t(q[3]) >> 2);
+                    v = (a << 24) | (up(q[0]) << 16) | (up(q[1]) << 8) | up(q[2]);
+                } else {
+                    v = px_[size_t(p.y + r / k) * size_t(w_) + size_t(p.x + c / k)];  // (as it is, larger)
+                }
+                hd_px_[size_t(p.y * k + r) * hw + size_t(p.x * k + c)] = v;
+            }
+    };
+    for (int i = 0; i < int(pieces_.size()); i++)
+        one(pieces_[size_t(i)], i == kPicSand || i == kPicWood || i == kPicSea);
+    for (const Glyph& g : glyphs_) one(g.at, false);
+    hd_k_ = k;
 }
 
 const Art::Piece& Art::piece(int id) const {

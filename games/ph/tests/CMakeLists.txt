@@ -197,6 +197,7 @@ add_executable(test_adventure test_adventure.cpp ${NTR_GAME_DIR}/frontend/src/ph
                               ${NTR_ENGINE_DIR}/frontend/src/rom_art.cpp)
 target_include_directories(test_adventure PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src
                                                   ${NTR_ENGINE_DIR}/runtime/include)
+target_link_libraries(test_adventure PRIVATE ntr_texfilter)
 add_test(NAME adventure COMMAND test_adventure)
 
 # The 3D texture filters (third_party/texfilter): sizes, the RGB6A5 range, on / off transparency, the soft
