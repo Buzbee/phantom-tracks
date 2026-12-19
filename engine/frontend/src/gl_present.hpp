@@ -105,6 +105,9 @@ public:
     // begin() sets that). The menu fading in.
     void ui_layer(float alpha, float dy);
     void end();
+    // What is drawn so far this picture, the whole window (before end(): a scripted run's picture of a menu drawn
+    // over the game). 0xAARRGGBB rows, top to bottom.
+    bool read_window(std::vector<uint32_t>& out, int& width, int& height);
     // How long the last end()'s swap took (ms): long when the GPU is behind (the frame timing log, perf_log.hpp).
     double last_swap_ms() const { return swap_ms_; }
 
@@ -158,7 +161,7 @@ private:
     std::unordered_map<uint16_t, HdAtlasGlyph> hd_glyphs_;
     // The menu's text atlas (ui_text): glyphs by (size, codepoint), packed as they are first drawn; full, it starts
     // again. Its pictures: a texture each.
-    static constexpr int kUiAtlasSize = 1024, kUiImages = 9;  // (the menu's, the prompt's bubble, the trophy icons, the shop's rupee)
+    static constexpr int kUiAtlasSize = 1024, kUiImages = 10;  // (the menu's, the prompt's bubble, the trophy icons, the shop's rupee, PH's adventure menu)
     unsigned ui_font_tex_ = 0;
     int ui_pen_x_ = 1, ui_pen_y_ = 1, ui_row_h_ = 0;
     std::unordered_map<uint64_t, HdAtlasGlyph> ui_glyphs_;

@@ -252,6 +252,7 @@ public class NtrGameActivity extends SDLActivity {
             NativeInput.nativeSetSailSpeed(prefs.getInt("sail_speed", 0));
             NativeInput.nativeSetSeaCamInvert(prefs.getBoolean("sea_cam_invert", false));
             NativeInput.nativeSetFreeCam(prefs.getBoolean("free_cam", false));
+            NativeInput.nativeSetAdventureMenu(prefs.getBoolean("adventure_menu", false));
             NativeInput.nativeSetRumble(prefs.getBoolean("rumble", false));
         }
         NativeInput.nativeSetActionPrompt(prefs.getBoolean("action_prompt", false));  // (both games)
@@ -570,6 +571,7 @@ public class NtrGameActivity extends SDLActivity {
             menu.back();
             return;
         }
+        if (NativeInput.nativeOverlayBack()) return;  // (and a menu the game draws: the adventure menu)
         if (pad != null && pad.isEditing()) {  // and the layout editor (keeping what was moved)
             pad.stopEditing();
             return;

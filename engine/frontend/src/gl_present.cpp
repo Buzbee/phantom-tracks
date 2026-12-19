@@ -1129,6 +1129,23 @@ void GlPresenter::thumbnail(int slot, int layer, const Rect& where) {
     glUniform1i(u_swap_, 0);
 }
 
+bool GlPresenter::read_window(std::vector<uint32_t>& out, int& width, int& height) {
+    const int w = width_, h = height_;
+    if (w <= 0 || h <= 0) return false;
+    out.resize(size_t(w) * size_t(h));
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glReadPixels(0, 0, w, h, kEs ? GL_RGBA : GL_BGRA, GL_UNSIGNED_BYTE, out.data());
+    for (int y = 0; y < h / 2; y++)
+        for (int x = 0; x < w; x++) std::swap(out[size_t(y) * size_t(w) + size_t(x)], out[size_t(h - 1 - y) * size_t(w) + size_t(x)]);
+    for (uint32_t& p : out) {
+        if (kEs) p = (p & 0xFF00FF00u) | (p & 0xFFu) << 16 | (p >> 16 & 0xFFu);
+        p |= 0xFF000000u;
+    }
+    width = w, height = h;
+    return true;
+}
+
 void GlPresenter::end() {
 #if defined(NTR_GL_DIAGNOSTICS)
     // OpenGL error polling can force driver work on some phones; enable only for diagnosis.
