@@ -174,7 +174,9 @@ the mouse are the flute controls.
 
 Auto Blow is a setting, on by default: while a finger or the mouse holds the pipes, Link blows
 by himself once the pipe under his mouth has stayed put a moment, so the pipes only need sliding.
-Lift to stop the note. In a duet, lift between your notes (or turn on Auto Duet).
+Lift to stop the note. In a Lokomo duet each pipe you land on plays one short note, so slide
+or tap from note to note; for the same note twice, lift between. Auto Blow stays out of Auto
+Duet's way.
 
 ### Phantom Zelda
 

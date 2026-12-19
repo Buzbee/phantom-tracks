@@ -147,9 +147,12 @@ std::atomic<bool> g_flute_auto_duet{false};
 std::atomic<bool> g_flute_auto_blow{true};
 // Auto Blow's pipe watch (the game thread's alone: st_flute_update): the pipe under Link's mouth last update and how
 // many updates it has stayed there. A pipe the slide only passes is not blown (the songs would hear it).
+// In a Lokomo duet each landing on a pipe gives one short note (kBlowDuetNote updates): the duet's judge fails a
+// phrase blown for 64 frames or more (ov063 0x0215E968), and a held stylus would get there in a second.
 int g_blow_pipe = -2;
 int g_blow_steady = 0;
 constexpr int kBlowSettle = 4;
+constexpr int kBlowDuetNote = 12;
 std::atomic<int> g_duet_pipe{-1};
 std::atomic<bool> g_duet_blow{false};
 std::atomic<bool> g_duet_turn{false};
@@ -212,11 +215,17 @@ extern "C" void st_flute_update(NtrCpu* c) {
     // Auto Blow: the update reads the microphone only while the stylus holds the flute (self + 10) on a pipe
     // (self + 16 >= 0), and hears 120 when self + 13 is set (it clears it after). Set here once the pipe has stayed
     // put for kBlowSettle updates, so the player only slides the pipes; lifting the stylus stops the note.
-    if (g_flute_auto_blow.load(std::memory_order_relaxed) && ntr_rd8(c, self + 10u) != 0) {
+    // Only for the player's own stylus: never while Auto Duet holds the flute up for Link's turn (st_flute_touch_active),
+    // where the pipe resting between its notes would sound.
+    if (g_flute_auto_blow.load(std::memory_order_relaxed) && !g_duet_turn.load(std::memory_order_relaxed) &&
+        ntr_rd8(c, self + 10u) != 0) {
         const int pipe = int(int32_t(ntr_rd32(c, self + 16u)));
+        const bool duet = g_duet_live.load(std::memory_order_relaxed) > 0;
+        const int limit = duet ? kBlowSettle + kBlowDuetNote : kBlowSettle;
         if (pipe != g_blow_pipe) g_blow_pipe = pipe, g_blow_steady = 0;
-        else if (g_blow_steady < kBlowSettle) g_blow_steady++;
-        if (pipe >= 0 && pipe < 6 && g_blow_steady >= kBlowSettle) ntr_wr8(c, self + 13u, 1u);
+        else if (g_blow_steady < limit) g_blow_steady++;
+        const bool sound = g_blow_steady >= kBlowSettle && (!duet || g_blow_steady < limit);
+        if (pipe >= 0 && pipe < 6 && sound) ntr_wr8(c, self + 13u, 1u);
     } else {
         g_blow_pipe = -2, g_blow_steady = 0;
     }
