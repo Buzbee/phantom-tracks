@@ -4293,6 +4293,9 @@ int main(int argc, char** argv) {
     // The finger on the touch screen (phones, touch PCs): the first one down is the stylus.
     SDL_FingerID finger = 0;
     bool finger_down = false;
+    // A press made in the menu (a click or a finger on a row): the menu acts on the press and may close at once,
+    // so that press stays out of the game until it is let go, not a tap on the touch screen under the row.
+    bool press_from_menu = false;
     bool touch_latched = false;  // a press on the touch screen: kept, clamped to its edges, until let go (as PH)
     // In a vehicle (ntr::pad::vehicle_mode) the touch zones take every finger instead (touch_zones.hpp): drawn
     // controls and the game's view. On a PC once a finger has touched the window (a mouse alone needs none).
@@ -5286,7 +5289,14 @@ int main(int argc, char** argv) {
         bool down = mouse_here && (mouse_buttons & SDL_BUTTON_LMASK) && !shared.aim_active.load();
         mx *= density, my *= density;  // (window coordinates to pixels)
         const float hover_x = mx, hover_y = my;
-        if (finger_down && !menu_open && !map_capture && !zones_on) down = true, mx = finger_x, my = finger_y;
+        {
+            const bool pressed_now = (mouse_buttons & SDL_BUTTON_LMASK) || finger_down;
+            if (menu_open) press_from_menu = pressed_now;
+            else if (!pressed_now) press_from_menu = false;
+        }
+        if (press_from_menu) down = false;
+        if (finger_down && !menu_open && !press_from_menu && !map_capture && !zones_on)
+            down = true, mx = finger_x, my = finger_y;
         const int wide_extra = settings.wide ? shared.wide_extra.load() : 0, wide_layer = shared.wide_layer.load();
         ntr::Views views;
         ntr::Rect touch_rect;  // the touch screen where the stylus is on it
@@ -5362,7 +5372,7 @@ int main(int argc, char** argv) {
             if (over) ntr::to_ds_aim(views.bottom, wide_layer != 0 ? wide_extra : 0, hover_x, hover_y, ax, ay);
             shared.aim_mouse_x = int(std::lround(ax * 16.0f)), shared.aim_mouse_y = int(std::lround(ay * 16.0f));
             shared.aim_mouse_valid = over;
-            shared.aim_mouse_l = mouse_here && (mouse_buttons & SDL_BUTTON_LMASK);
+            shared.aim_mouse_l = mouse_here && !press_from_menu && (mouse_buttons & SDL_BUTTON_LMASK);
             shared.aim_mouse_r = mouse_here && (mouse_buttons & SDL_BUTTON_RMASK);
         }
         // The Single layout's key hints (single_draw.hpp): a press that begins on one is the hint's (the mouse or a
