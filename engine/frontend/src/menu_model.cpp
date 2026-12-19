@@ -262,10 +262,10 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
                        int(s.layout),
                        tr("Which DS screen fills the window: the touch screen, the top screen, both, one over the other, or "
                           "Single: both made into one picture, scene by scene. With one screen the other shows as the "
-                          "minimap. L3 swaps them while you play.",
+                          "minimap. L3 swaps them while you play; holding L3 shows or hides the minimap.",
                           "Qué pantalla de la DS llena la ventana: la táctil, la superior, ambas (una sobre otra) o "
                           "Única: ambas en una sola imagen, escena por escena. Con una pantalla, la otra se ve como "
-                          "minimapa. L3 las intercambia al jugar."));
+                          "minimapa. L3 las intercambia al jugar; mantener L3 muestra u oculta el minimapa."));
     r.section = tr("SCREENS", "PANTALLAS");
     out.push_back(std::move(r));
     // (A boss fight the DS splits over both screens, as the Screen setting shows it or as one picture from one camera
@@ -321,10 +321,10 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
         out.push_back(std::move(r));
     }
     r = toggle(kRowMinimap, "display.minimap", tr("Minimap", "Minimapa"), s.minimap,
-               tr("The screen not shown, small in a corner: drag it to move it, click it to swap the screens. Not with both "
-                  "screens or Single shown. F6 turns it on and off.",
-                  "La pantalla oculta, pequeña en una esquina: arrástrala para moverla, haz clic para intercambiarlas. "
-                  "No aplica con Ambas o Única. F6 lo activa y desactiva."));
+               tr("The screen not shown, small in a corner: drag it to move it, click it to swap the screens (in Single, to "
+                  "look at the map). Not with both screens shown. F6 turns it on and off.",
+                  "La pantalla oculta, pequeña en una esquina: arrástrala para moverla, haz clic para intercambiarlas (en "
+                  "Única, para mirar el mapa). No aplica con Ambas pantallas. F6 lo activa y desactiva."));
     r.section = tr("MINIMAP", "MINIMAPA");
     out.push_back(std::move(r));
     r = action(kRowMinimapEdit, "display.minimap_edit", tr("Move and resize minimap", "Mover y ajustar minimapa"),
@@ -337,7 +337,7 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
     else if (s.layout == ntr::Layout::Both)
         r.reason = tr("No minimap while both screens are shown.", "Sin minimapa mientras se muestran ambas pantallas.");
     else if (s.layout == ntr::Layout::Single)
-        r.reason = tr("No minimap with Single.", "Sin minimapa en modo Única.");
+        r.reason = tr("In Single, drag the minimap itself.", "En Única, arrastra el propio minimapa.");
     out.push_back(std::move(r));
     r = choice(kRowFps, "display.fps", tr("FPS counter", "Contador FPS"),
                {tr("Off", "No"), tr("Top left", "Arriba izq."), tr("Top right", "Arriba der."),
@@ -462,6 +462,22 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
         out.push_back(std::move(r));
     }
 #endif
+    {
+        r = choice(kRowCinemaBars, "graphics.cinema_bars", "Cinema bars", {"Off", "Cutscenes", "Always"},
+                   s.gpu ? std::clamp(s.cinema_bars, 0, 2) : 0,
+                   "Black bars above and below the 3D picture (down to 2.39:1), behind dialogue text and the HUD.",
+                   {true, s.gpu, s.gpu});
+        r.section = "CINEMA";
+        if (!s.gpu) r.reason = "Needs a GPU renderer.";
+        out.push_back(std::move(r));
+        const bool dof_ok = s.gpu && !s.compute;
+        r = choice(kRowCinemaDof, "graphics.cinema_dof", "Depth of field", {"Off", "Cutscenes", "Always"},
+                   dof_ok ? std::clamp(s.cinema_dof, 0, 2) : 0,
+                   "Blurs the 3D scene away from the middle of the picture, leaving dialogue text and the HUD sharp.",
+                   {true, dof_ok, dof_ok});
+        if (!dof_ok) r.reason = "Needs the OpenGL renderer.";
+        out.push_back(std::move(r));
+    }
 }
 
 void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
@@ -754,9 +770,9 @@ void info_rows(const MenuState& s, std::vector<MenuRow>& out) {
         out.push_back(info(kRowInfoFps, "info.fps", tr("Frames a second", "Cuadros por segundo"), fps));
     }
     r = info(kRowInfoButtons, "info.buttons", tr("Buttons outside this menu", "Botones fuera de este menú"),
-             tr("Start: the game's Menu button. Select + Start or Guide: this menu. L3: swap screens. R3 or M: blow. "
+             tr("Start: the game's Menu button. Select + Start or Guide: this menu. L3: swap screens (hold: the minimap). R3 or M: blow. "
                 "L3 + R3 or N: shout. F1 or Esc: this menu. F5 saves a state, F8 loads it, F9 continues.",
-                "Start: botón Menú del juego. Select + Start o Guía: este menú. L3: cambiar pantallas. R3 o M: soplar. "
+                "Start: botón Menú del juego. Select + Start o Guía: este menú. L3: cambiar pantallas (mantener: minimapa). R3 o M: soplar. "
                 "L3 + R3 o N: gritar. F1 o Esc: este menú. F5 guarda estado, F8 lo carga, F9 sigue."));
     r.section = tr("CONTROLS", "CONTROLES");
     out.push_back(std::move(r));
@@ -967,6 +983,14 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             if (s.wide) s.wide_mode = kWideModes[c];
             break;
 #endif
+        case kRowCinemaBars:
+            if (c != 0 && !s.gpu) return MenuResult::None;
+            s.cinema_bars = std::clamp(c, 0, 2);
+            break;
+        case kRowCinemaDof:
+            if (c != 0 && (!s.gpu || s.compute)) return MenuResult::None;
+            s.cinema_dof = std::clamp(c, 0, 2);
+            break;
         case kRowPadMode: s.pad_mode = std::clamp(c, 0, 2); break;
         case kRowPadPlay:
             if (c == 1 && s.rom_patched) return MenuResult::None;
