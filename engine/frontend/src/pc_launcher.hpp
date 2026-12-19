@@ -293,6 +293,7 @@ private:
     // an index names. These keep the focus on the row the player is on.
     bool body_stop(const Stop& s) const;
     void scroll_settings(View& view, float new_scroll, int dy);
+    void show_focus(View& view);
     void fit_window();
     void pack_font(float scale);
     uint32_t active_accent(const View& view) const;

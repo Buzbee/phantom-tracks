@@ -2999,34 +2999,44 @@ Action Window::move(View& view, const std::vector<Stop>& stops, int dy, int dx) 
             const float want = std::clamp(scroll_y_ + float(dy) * 40.0f, 0.0f, max_scroll_);
             if (want != scroll_y_) {
                 scroll_settings(view, want, dy);
+                show_focus(view);  // (the row that came in may still be cut by the card's edge)
                 return Action::None;
             }
         }
     }
     const int delta = (dy != 0) ? dy : dx;
     focus_ = (focus_ + delta + int(stops.size())) % int(stops.size());
-    if (page_ == 1 && dy != 0 && body_stop(stops[size_t(focus_)])) {
-        const float card_y = 104.0f, card_h = h_ - card_y - 24.0f;
-        const float body_top = card_y + 62.0f, body_bot = card_y + card_h - kFooterH;
-        const SDL_FRect& r = stops[size_t(focus_)].at;
-        float want = scroll_y_;
-        if (r.y + r.h > body_bot - 4.0f) want += (r.y + r.h) - (body_bot - 4.0f);
-        else if (r.y < body_top + 4.0f) want -= (body_top + 4.0f) - r.y;
-        want = std::clamp(want, 0.0f, max_scroll_);
-        if (want != scroll_y_) {
-            // (the stop's place after the scroll: found again in the new layout, as its index may change)
-            const float x = r.x, y = r.y - (want - scroll_y_);
-            scroll_y_ = want;
-            const auto again = layout(view);
-            for (size_t i = 0; i < again.size(); i++) {
-                if (body_stop(again[i]) && std::fabs(again[i].at.x - x) < 1.0f && std::fabs(again[i].at.y - y) < 1.0f) {
-                    focus_ = int(i);
-                    break;
-                }
-            }
+    if (page_ == 1 && dy != 0) show_focus(view);
+    return Action::None;
+}
+
+// Settings: the focused row, if it is one of the card's rows, scrolled fully into view (found again in the new layout
+// by its place, as its index may change with the scroll).
+void Window::show_focus(View& view) {
+    const auto now = layout(view);
+    if (focus_ < 0 || size_t(focus_) >= now.size() || !body_stop(now[size_t(focus_)])) return;
+    const float card_y = 104.0f, card_h = h_ - card_y - 24.0f;
+    const float body_top = card_y + 62.0f, body_bot = card_y + card_h - kFooterH;
+    const SDL_FRect r = now[size_t(focus_)].at;
+    float want = scroll_y_;
+    if (r.y + r.h > body_bot - 4.0f) {
+        want += (r.y + r.h) - (body_bot - 4.0f);
+        if (max_scroll_ - want < 24.0f) want = max_scroll_;  // (near the end: all the way, the card's padding too)
+    } else if (r.y < body_top + 4.0f) {
+        want -= (body_top + 4.0f) - r.y;
+        if (want < 24.0f) want = 0.0f;  // (near the top: all the way)
+    }
+    want = std::clamp(want, 0.0f, max_scroll_);
+    if (want == scroll_y_) return;
+    const float x = r.x, y = r.y - (want - scroll_y_);
+    scroll_y_ = want;
+    const auto again = layout(view);
+    for (size_t i = 0; i < again.size(); i++) {
+        if (body_stop(again[i]) && std::fabs(again[i].at.x - x) < 1.0f && std::fabs(again[i].at.y - y) < 1.0f) {
+            focus_ = int(i);
+            break;
         }
     }
-    return Action::None;
 }
 
 bool Window::body_stop(const Stop& s) const {
@@ -3057,7 +3067,12 @@ void Window::scroll_settings(View& view, float new_scroll, int dy) {
         for (size_t i = again.size(); i-- > 0 && pick < 0;)
             if (body_stop(again[i]) && again[i].at.y < cur_y - 1.0f) pick = int(i);
     }
-    if (pick < 0 && dy == 0) {  // (a page: the first row in view)
+    if (pick < 0 && dy == 0) {  // (a page: the first row wholly in view, else the first one showing at all)
+        const float card_y = 104.0f, card_h = h_ - card_y - 24.0f;
+        const float body_top = card_y + 62.0f, body_bot = card_y + card_h - kFooterH;
+        for (size_t i = 0; i < again.size() && pick < 0; i++)
+            if (body_stop(again[i]) && again[i].at.y >= body_top && again[i].at.y + again[i].at.h <= body_bot)
+                pick = int(i);
         for (size_t i = 0; i < again.size() && pick < 0; i++)
             if (body_stop(again[i])) pick = int(i);
     }
