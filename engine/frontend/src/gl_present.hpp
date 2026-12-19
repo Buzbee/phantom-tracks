@@ -128,6 +128,7 @@ private:
     struct HdAtlasGlyph {
         float u0 = 0, v0 = 0, u1 = 0, v1 = 0;
         int w = 0, h = 0, xoff = 0, yoff = 0;
+        float advance = 0.0f;
         bool empty = true;
     };
     void quad(const Rect& r, float u0, float v0, float u1, float v1);

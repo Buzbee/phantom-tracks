@@ -8,9 +8,9 @@
 #include "continue_capture.hpp"
 #include "font8x8_basic.h"
 #include "frontend/glad/glad.h"  // (melonDS's GL loader, which the runtime's GPU renderer uses too)
+#include "hd_layout.hpp"
 #include "stb_truetype.h"
 #include "ui_text.hpp"
-#include "hd_layout.hpp"
 #if defined(__ANDROID__) || defined(NTR_GLES_TEST)
 #include "gles_compat.hpp"
 #endif
@@ -521,6 +521,13 @@ const GlPresenter::HdAtlasGlyph* GlPresenter::get_hd_glyph(uint16_t codepoint) {
     g.h = h;
     g.xoff = xoff;
     g.yoff = yoff;
+    if (icons::is_icon(codepoint)) {
+        g.advance = float(w + std::max(0, xoff));
+    } else {
+        int advance = 0, bearing = 0;
+        stbtt_GetCodepointHMetrics(font, int(codepoint), &advance, &bearing);
+        g.advance = float(advance) * scale;
+    }
     if (bmp && w > 0 && h > 0) {
         if (hd_pen_x_ + w + 1 > kHdAtlasSize) {
             hd_pen_x_ = 1;
