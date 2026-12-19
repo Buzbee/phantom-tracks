@@ -2201,6 +2201,7 @@ int main(int argc, char* argv[]) {
             const int rc = spawn_and_wait(exe, args);
             music.stop();
             win.show();
+            win.reopen_pads();
             if (rc != 0 || SDL_GetTicks() - launched < 1500)
                 toast_msg = std::string(active_desc.title) + " exited at once. See its data folder logs.";
         }
