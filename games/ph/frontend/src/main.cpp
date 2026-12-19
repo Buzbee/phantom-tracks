@@ -4782,6 +4782,8 @@ int main(int argc, char** argv) {
                 case SDL_EVENT_MOUSE_BUTTON_DOWN:
                     if (testing) break;  // (a test run's input is its script's alone)
                     if (menu.open && e.button.button == SDL_BUTTON_LEFT) {
+                        // (marked here: a row that closes the menu publishes it closed before the stylus is read)
+                        press_from_menu = true;
                         menu.pad_hints = false;
                         ntr::MenuState ms = menu_state();
                         menu_done(ms, menu.click(e.button.x * density, e.button.y * density, float(win_pw), float(win_ph),
@@ -5457,8 +5459,8 @@ int main(int argc, char** argv) {
         const float hover_x = mx, hover_y = my;
         {
             const bool pressed_now = (mouse_buttons & SDL_BUTTON_LMASK) || finger_down;
-            if (menu_open) press_from_menu = pressed_now;
-            else if (!pressed_now) press_from_menu = false;
+            if (menu_open) press_from_menu = press_from_menu || pressed_now;
+            if (!pressed_now) press_from_menu = false;
         }
         if (press_from_menu) down = false;
         if (finger_down && !menu_open && !press_from_menu && !map_capture && !zones_on)
