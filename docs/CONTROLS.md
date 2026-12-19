@@ -172,6 +172,10 @@ Both behaviours have settings. Other releases keep their own gear count and swit
 Auto Duet is a setting, off by default. With no gamepad and Controls on Auto, 1 to 6, M and
 the mouse are the flute controls.
 
+Auto Blow is a setting, on by default: while a finger or the mouse holds the pipes, Link blows
+by himself once the pipe under his mouth has stayed put a moment, so the pipes only need sliding.
+Lift to stop the note. In a duet, lift between your notes (or turn on Auto Duet).
+
 ### Phantom Zelda
 
 USA release only; other releases keep the DS stylus controls, so draw with the mouse. The

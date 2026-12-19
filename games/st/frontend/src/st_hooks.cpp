@@ -144,6 +144,12 @@ namespace {
 std::atomic<int> g_flute_pipe{-1};
 std::atomic<bool> g_flute_blow{false};
 std::atomic<bool> g_flute_auto_duet{false};
+std::atomic<bool> g_flute_auto_blow{true};
+// Auto Blow's pipe watch (the game thread's alone: st_flute_update): the pipe under Link's mouth last update and how
+// many updates it has stayed there. A pipe the slide only passes is not blown (the songs would hear it).
+int g_blow_pipe = -2;
+int g_blow_steady = 0;
+constexpr int kBlowSettle = 4;
 std::atomic<int> g_duet_pipe{-1};
 std::atomic<bool> g_duet_blow{false};
 std::atomic<bool> g_duet_turn{false};
@@ -195,11 +201,24 @@ extern "C" void st_flute_screen(NtrCpu* c) {
 
 extern "C" void st_flute_update(NtrCpu* c) {
     g_flute_age.store(0, std::memory_order_relaxed);
+    const uint32_t self = c->r[0];
     if (const int pipe = forced_pipe(); pipe >= 0) {
-        const uint32_t self = c->r[0];
         ntr_wr8(c, self + 10u, 1u);
         ntr_wr32(c, self + 16u, uint32_t(pipe));
         ntr_wr8(c, self + 13u, 1u);
+        g_blow_pipe = -2, g_blow_steady = 0;
+        return;
+    }
+    // Auto Blow: the update reads the microphone only while the stylus holds the flute (self + 10) on a pipe
+    // (self + 16 >= 0), and hears 120 when self + 13 is set (it clears it after). Set here once the pipe has stayed
+    // put for kBlowSettle updates, so the player only slides the pipes; lifting the stylus stops the note.
+    if (g_flute_auto_blow.load(std::memory_order_relaxed) && ntr_rd8(c, self + 10u) != 0) {
+        const int pipe = int(int32_t(ntr_rd32(c, self + 16u)));
+        if (pipe != g_blow_pipe) g_blow_pipe = pipe, g_blow_steady = 0;
+        else if (g_blow_steady < kBlowSettle) g_blow_steady++;
+        if (pipe >= 0 && pipe < 6 && g_blow_steady >= kBlowSettle) ntr_wr8(c, self + 13u, 1u);
+    } else {
+        g_blow_pipe = -2, g_blow_steady = 0;
     }
 }
 
@@ -384,6 +403,8 @@ void set_flute_override(int pipe, bool blow) {
     g_flute_pipe.store(pipe, std::memory_order_relaxed);
     g_flute_blow.store(blow, std::memory_order_relaxed);
 }
+
+void set_flute_auto_blow(bool on) { g_flute_auto_blow.store(on, std::memory_order_relaxed); }
 
 void set_flute_auto_duet(bool on) {
     g_flute_auto_duet.store(on, std::memory_order_relaxed);
