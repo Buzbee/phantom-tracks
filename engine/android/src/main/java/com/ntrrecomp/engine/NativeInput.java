@@ -207,6 +207,12 @@ public final class NativeInput {
     /** 3D fixes bitmask (0..3: bit 1 = fewer seams, bit 2 = stable textures). */
     public static native void nativeSetFixes(int fixes);
 
+    /** Hold Start for 1.5 s to open this menu; tap passes Start to the game. */
+    public static native void nativeSetStartHold(boolean on);
+
+    /** Returns true once when StartHold requests opening the in-game menu. */
+    public static native boolean nativeTakeStartMenuRequest();
+
     /** DS clock: -1 for real local time, or 0..23 for that hour today. */
     public static native void nativeSetClockHour(int hour);
 
