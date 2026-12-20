@@ -38,6 +38,7 @@ ph CONTROLS main controls.pointer_speed choice Pointer speed
 ph CONTROLS main controls.choice_select toggle Choices with D-pad
 ph CONTROLS main controls.start_hold toggle Hold Start for menu
 ph CONTROLS main controls.free_camera toggle Free camera
+ph CONTROLS main controls.adventure_menu toggle Adventure menu
 ph CONTROLS main controls.rumble toggle Rumble
 ph CONTROLS main controls.aim_mode choice Item aiming
 ph CONTROLS main controls.aim_speed choice Aim speed
@@ -106,6 +107,7 @@ st GAME main train.controls toggle Train button controls
 st GAME main train.detent toggle Stop before reverse
 st GAME main train.queue toggle Choose switch ahead
 st GAME main flute.duet toggle Auto Duet
+st GAME main flute.blow toggle Auto Blow
 st GAME main flute.song stepper Play a song
 st GAME main zelda.move choice Phantom Zelda
 st DISPLAY main display.screen choice Screen
