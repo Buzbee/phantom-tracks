@@ -72,8 +72,6 @@
 #include "game.hpp"
 #include "game_module.hpp"
 #include "layout.hpp"
-#include "auto_settle.hpp"
-#include "cameras.hpp"
 #include "single_layers.hpp"
 #include "single_draw.hpp"
 #include "title_words.hpp"
@@ -85,6 +83,8 @@
 #include "renderer_choice.hpp"
 #include "pad_icons.hpp"
 #include "pad_input.hpp"
+#include "stylus.hpp"
+#include "touch_turns.hpp"
 #include "perf_log.hpp"
 #include "ph_stick.hpp"
 #include "perf_hint.hpp"
@@ -388,6 +388,7 @@ struct Settings {
     int fixes = 0;        // 3D fixes, bits: 1 fewer seams (GPU renderer's better polygons), 2 stable textures (no warp)
     int language = kLangAuto;  // DS firmware language: -1 auto (system locale), 0-5 explicit DS code
     bool menu_pause = true;    // the game waits while the menu is open (Pause in this menu)
+    int mouse = 2;             // where the mouse may go during play (MouseFrame): 0 free, 1 drag, 2 always
     bool hd_text = false; // render OBJ dialogue text with an embedded vector TrueType font
     int frame_rate = 0;   // 3D frame rate: 0 Off, 1 60, 2 120, 3 144, 4 165, 5 240
     bool interp = false;  // 3D at 60 fps: the game's 30 fps 3D blended (synced with frame_rate > 0)
@@ -436,7 +437,7 @@ Settings load_settings(const fs::path& p) {
         const auto eq = line.find('=');
         if (eq == std::string::npos) continue;
         const std::string k = line.substr(0, eq), v = line.substr(eq + 1);
-        if (k == "layout") s.layout = v == "top" ? Layout::Top : v == "both" ? Layout::Both : v == "single" ? Layout::Single : v == "auto" ? Layout::Auto : Layout::Bottom;
+        if (k == "layout") s.layout = v == "top" ? Layout::Top : v == "both" ? Layout::Both : v == "single" ? Layout::Single : Layout::Bottom;
         else if (k == "fullscreen") s.fullscreen = v == "1";
         else if (k == "smooth") s.smooth = v == "1";
         else if (k == "fps") s.fps = v == "1";
@@ -459,6 +460,7 @@ Settings load_settings(const fs::path& p) {
         }
         else if (k == "fixes") s.fixes = std::clamp(std::atoi(v.c_str()), 0, 3);
         else if (k == "menu_pause") s.menu_pause = v != "0";
+        else if (k == "mouse") s.mouse = v == "free" ? 0 : v == "drag" ? 1 : 2;
         else if (k == "language") {
             const int parsed = parse_language(v);
             if (parsed >= kLangAuto) s.language = parsed;
@@ -529,7 +531,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     fs::create_directories(p.parent_path(), ec);
     std::ofstream f(p, std::ios::trunc);
     f << "# Phantom Hourglass recomp settings\n";
-    f << "layout=" << (s.layout == Layout::Top ? "top" : s.layout == Layout::Both ? "both" : s.layout == Layout::Single ? "single" : s.layout == Layout::Auto ? "auto" : "bottom") << "\n";
+    f << "layout=" << (s.layout == Layout::Top ? "top" : s.layout == Layout::Both ? "both" : s.layout == Layout::Single ? "single" : "bottom") << "\n";
     f << "fullscreen=" << (s.fullscreen ? 1 : 0) << "\n";
     f << "smooth=" << (s.smooth ? 1 : 0) << "\n";
     f << "fps=" << (s.fps ? 1 : 0) << "\n";
@@ -544,6 +546,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "fixes=" << s.fixes << "\n";
     f << "language=" << language_name(s.language) << "\n";
     f << "menu_pause=" << (s.menu_pause ? 1 : 0) << "\n";
+    f << "mouse=" << (s.mouse == 0 ? "free" : s.mouse == 1 ? "drag" : "screen") << "\n";
     f << "hd_text=" << (s.hd_text ? 1 : 0) << "\n";
     f << "frame_rate=" << s.frame_rate << "\n";
     f << "cinema_bars=" << s.cinema_bars << "\n";
@@ -768,15 +771,6 @@ struct Shared {
     std::atomic<bool> single_peek{false};
     std::atomic<bool> single_now{false};  // the frame was laid out as Single (the layout, or a boss fight's one camera)
     std::atomic<bool> story_view{false};  // the game thread laid out the story view (layout.hpp): touches map to it
-    std::atomic<int> auto_mode{int(ntr::AutoView::BigSmall)}, auto_main{1};
-    std::atomic<bool> auto_swapped{false};
-    ntr::AutoView auto_view() const {
-        ntr::AutoView v;
-        v.mode = ntr::AutoView::Mode(auto_mode.load());
-        v.main = auto_main.load();
-        if (v.mode == ntr::AutoView::BigSmall && auto_swapped.load()) v.main = 1 - v.main;
-        return v;
-    }
     std::mutex hud_mutex;  // the HUD clusters moved to the edges in the frame shown (ntr::to_ds)
     std::array<ntr::HudMove, 32> hud{};
     int hud_count = 0;
@@ -1447,12 +1441,19 @@ public:
             deck_hold_ = 0;
             on_boat_ = boat_going_ = false;
         }
+        ntr::Touch stick_touch;
         if (live && s_.stick_on.load() && !pad_play && !pointing) {  // (a finger on the touch screen comes first; with Button
                                                           // actions the stick is theirs, ph_pad_hooks.cpp)
-            const float sx = touching ? 0.0f : float(s_.stick_x.load()) / 1000.0f;
-            const float sy = touching ? 0.0f : float(s_.stick_y.load()) / 1000.0f;
+            const float sx = float(s_.stick_x.load()) / 1000.0f;
+            const float sy = float(s_.stick_y.load()) / 1000.0f;
             int x = 0, y = 0;
-            if (stick_.touch_for(*rt_, sx, sy, x, y)) touching = true, tx = x, ty = y;
+            if (turns_.stick_free(touching) && stick_.touch_for(*rt_, sx, sy, x, y))
+                stick_touch = {true, x, y};
+        }
+        if (!live || ntr::pad::menu_hold.load()) turns_.drop();
+        else {
+            const ntr::Touch merged = turns_.frame({touching, tx, ty}, stick_touch);
+            touching = merged.down, tx = merged.x, ty = merged.y;
         }
         if (s_.shot_request.exchange(false)) {
             std::error_code ec;
@@ -1894,7 +1895,6 @@ private:
         if (!state_fits(data)) return;
         load_slot_ = slot;
         std::fprintf(stderr, "state: loading slot %d (%zu KB)\n", slot, data.size() / 1024);
-        auto_settle_.loaded();
         rt_->request_load_state(std::move(data));
     }
 
@@ -1936,7 +1936,6 @@ private:
         test_name_ = file.stem().string();
         test_is_dev_ = dev_file;
         std::fprintf(stderr, "state: loading test state %s (%zu KB)\n", file.string().c_str(), data.size() / 1024);
-        auto_settle_.loaded();
         rt_->request_load_state(std::move(data));
     }
 
@@ -2291,39 +2290,9 @@ private:
             story = scene == ntr::SingleScene::Story;
         } else {
             const Layout shown = view.layout == Layout::Top && s_.pointer_shown.load() ? Layout::Bottom : view.layout;
-            if (shown == Layout::Auto) {
-                const bool engine_a_top = frame.wide_layer == 0;
-                const uint32_t bcnt = frame.dispcnt[1];
-                const bool b_blank = ((bcnt >> 16) & 3) == 0 ||
-                                     (((bcnt >> 8) & 0x0F) == 0 && (!(bcnt & 0x1000) || frame.obj_count[1] == 0));
-                const auto two_views = [&] {
-                    if (!rt_) return false;
-                    if (s_.europe) return rt_->peek32(0x027E0618u) == 2 && ntr::boss_course_ph(ph::warp::course_name(ph::warp::current_course()));
-                    const uint32_t mode = rt_->peek32(0x027E0618u), scene = rt_->peek32(0x027E0F64u);
-                    if ((mode != 1 && mode != 55 && mode != 59) || scene < 0x02000000u || scene >= 0x02400000u) return false;
-                    ntr::Camera cameras[2];
-                    for (uint32_t i = 0; i < 2; i++) {
-                        const uint32_t cam = rt_->peek32(scene + 4 + 4 * i);
-                        if (cam < 0x02000000u || cam >= 0x02400000u) return false;
-                        for (uint32_t k = 0; k < 12; k++) cameras[i].m[k] = int32_t(rt_->peek32(cam + 0x1C + 4 * k));
-                    }
-                    return !ntr::one_picture(cameras[0], cameras[1]);
-                };
-                ntr::AutoSettle::Seen seen{dual_3d_, b_blank, engine_a_top, frame.top != nullptr, frame.hud_absent};
-                seen.two_views = two_pictures_.frame(dual_3d_, engine_a_top, two_views);
-                if (auto_settle_.frame(seen)) {
-                    const ntr::AutoView& av = auto_settle_.now();
-                    s_.auto_main = av.main;
-                    s_.auto_mode = int(av.mode);
-                    s_.auto_swapped = false;
-                }
-            }
-            story = shown != Layout::Both && shown != Layout::Auto && !dual_3d_ && story_now();
+            story = shown != Layout::Both && !dual_3d_ && story_now();
             v = story ? ntr::compute_story_views(float(w), float(h))
-                      : shown == Layout::Auto ? ntr::auto_views(float(w), float(h), s_.auto_view(), false, extra,
-                                                                dual_3d_ ? 2 : frame.wide_layer)
-                                              : ntr::compute_views(float(w), float(h), shown, false, extra,
-                                                                   dual_3d_ ? 2 : frame.wide_layer);
+                      : ntr::compute_views(float(w), float(h), shown, false, extra, dual_3d_ ? 2 : frame.wide_layer);
         }
         s_.story_view = story;
         const bool single = (view.layout == Layout::Single || boss_cam) && !two_displays;
@@ -2693,6 +2662,7 @@ private:
             ms.compute = view.compute;
             ms.language = view.language;
             ms.menu_pause = view.menu_pause;
+            ms.mouse = view.mouse;
             ms.dev_tab = view.dev;
             ms.europe = s_.europe;
             ms.hd_text = view.hd_text;
@@ -2881,8 +2851,6 @@ private:
     int dual_run_ = 0;            // frames in a row it changed screens,
     int dual_still_ = 0;          // frames since it last did,
     bool dual_3d_ = false;        // and whether the game is drawing its 3D on both screens
-    ntr::TwoPictures two_pictures_;
-    ntr::AutoSettle auto_settle_;
     ntr::PerfHint perf_hint_;
     std::chrono::steady_clock::time_point work_start_{};  // when this frame's work began (the end of the last wait)
 
@@ -2911,6 +2879,7 @@ private:
     std::chrono::steady_clock::time_point next_{};
     ntr::GlPresenter* gl_ = nullptr;  // (null: the phone's fallback, the main thread draws)
     ph::Stick stick_;
+    ntr::TouchTurns turns_;
     ph::actions::Layout play_;    // Button actions (ph_actions.hpp)
     ntr::VehicleRaw vraw_;  // the vehicle controls' input this frame (on_frame)
     ntr::TouchSeq seq_;  // the vehicle controls' taps and drags, first in the touch chain (on_frame)
@@ -4362,6 +4331,8 @@ int main(int argc, char** argv) {
 #endif
     bool map_capture = false;  // a left press began on the minimap (PC): the game's touch screen does not get it
     bool menu_open = false;
+    ntr::Stylus stylus;
+    ntr::PointRect last_mouse_rect;
     // Sends the settings (and the menu) to the game thread; `video`: the renderer changed too.
     auto publish = [&](bool video) {
         std::lock_guard<std::mutex> lock(shared.view_mutex);
@@ -4407,6 +4378,7 @@ int main(int argc, char** argv) {
         ms.compute = settings.compute;
         ms.language = settings.language;
         ms.menu_pause = settings.menu_pause;
+        ms.mouse = settings.mouse;
         ms.europe = is_europe;
         ms.hd_text = settings.hd_text;
         ms.unpaced = ntr::pad::unpaced.load();
@@ -4509,6 +4481,7 @@ int main(int argc, char** argv) {
         settings.compute = ms.compute;
         settings.language = ms.language;
         settings.menu_pause = ms.menu_pause;
+        settings.mouse = ms.mouse;
         settings.dev = ms.dev_tab;
         if (const bool now = dev_arg || settings.dev; now != dev) {  // (INFO: Developer tab)
             dev = now;
@@ -5052,23 +5025,6 @@ int main(int argc, char** argv) {
                     } else if (!menu.open && e.button.button == SDL_BUTTON_LEFT && !map_capture && !map_fingers.active()) {  // on the minimap?
                         map_capture = map_mouse.down(e.button.x * density, e.button.y * density, map_hit,
                                                      settings.map_place, float(win_pw), float(win_ph), map_aspect);
-                        if (!map_capture && settings.layout == Layout::Auto &&
-                            shared.auto_mode.load() == int(ntr::AutoView::BigSmall)) {
-                            const int we = settings.wide && !shared.story_view.load() ? shared.wide_extra.load() : 0;
-                            const ntr::Views av = ntr::auto_views(float(win_pw), float(win_ph), shared.auto_view(),
-                                                                  false, we, shared.wide_layer.load());
-                            const float bx = e.button.x * density, by = e.button.y * density;
-                            if ((av.small_layer == 0 && av.top.contains(bx, by)) ||
-                                (av.small_layer == 1 && av.bottom.contains(bx, by))) {
-                                shared.auto_swapped = !shared.auto_swapped.load();
-                                hint_press = true;
-                            }
-                        }
-                    } else if (!menu.open && e.button.button == SDL_BUTTON_RIGHT &&
-                               settings.layout == Layout::Auto &&
-                               shared.auto_mode.load() == int(ntr::AutoView::BigSmall) &&
-                               !shared.aim_active.load()) {
-                        shared.auto_swapped = !shared.auto_swapped.load();
                     }
                     break;
                 case SDL_EVENT_MOUSE_MOTION:  // (the menu: the row under the mouse is chosen; a look every 30 ms at most)
@@ -5654,8 +5610,7 @@ int main(int argc, char** argv) {
         // (a corner, the wheel) and swaps the screens (a click); the edit mode moves it with a controller or the keys.
         {
             const Layout shown = settings.layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : settings.layout;
-            const bool map_on = settings.minimap && shown != Layout::Both && shown != Layout::Single &&
-                                shown != Layout::Auto && !ntr::second::active();
+            const bool map_on = settings.minimap && shown != Layout::Both && shown != Layout::Single && !ntr::second::active();
             const int hidden = shown == Layout::Top ? 1 : 0;
             const int extra = settings.wide ? shared.wide_extra.load() : 0, layer = shared.wide_layer.load();
             map_aspect = (256.0f + 2.0f * float(extra > 0 && (layer == 2 || layer == hidden) ? extra : 0)) / 192.0f;
@@ -5765,9 +5720,7 @@ int main(int argc, char** argv) {
                                               wide_extra, wide_layer).views;
         } else {
             const Layout shown = settings.layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : settings.layout;
-            views = shown == Layout::Auto
-                        ? ntr::auto_views(float(win_pw), float(win_ph), shared.auto_view(), false, wide_extra, wide_layer)
-                        : ntr::compute_views(float(win_pw), float(win_ph), shown, false, wide_extra, wide_layer);
+            views = ntr::compute_views(float(win_pw), float(win_ph), shown, false, wide_extra, wide_layer);
         }
         std::array<ntr::HudMove, 32> hud{};
         int hud_count = 0;
@@ -5849,12 +5802,22 @@ int main(int argc, char** argv) {
                           shared.single_hud.to_ds(mx, my, moved_x, moved_y);  // (the one-camera scene's HUD)
         }
         if (moved_touch) down = false;
-        if (!on_touch && down && views.bottom_shown && views.bottom.w > 0 &&
-            !(settings.layout == Layout::Auto && views.small_layer == 1) &&
-            (touch_latched || views.bottom.contains(mx, my))) {
-            touch_latched = true;
-            on_touch = true, touch_rect = views.bottom;
+        const ntr::Rect* touch_view = ntr::touch_screen(views);
+        if (!on_touch && stylus.update(down, touch_view, mx, my))
+            on_touch = touch_latched = true, touch_rect = *touch_view;
+#ifndef __ANDROID__
+        {
+            const ntr::PointRect want = ntr::mouse_frame(
+                ntr::mouse_mode(ntr::MouseFrame(settings.mouse), false), views, density,
+                !menu_open && !map_capture && SDL_GetMouseFocus() == window && !shared.aim_active.load(),
+                stylus.dragging());
+            if (want != last_mouse_rect) {
+                last_mouse_rect = want;
+                const SDL_Rect r{want.x, want.y, want.w, want.h};
+                SDL_SetWindowMouseRect(window, want.w > 0 ? &r : nullptr);
+            }
         }
+#endif
         bool touching = false;
         if (on_touch) {
             touching = true;
