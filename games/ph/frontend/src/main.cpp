@@ -388,6 +388,7 @@ struct Settings {
     int tex_filter = 0;   // 3D texture filter (GPU/Compute): 0 Off, 1 Smooth, 2..4 xBR 2x..4x, 5..7 HQ2x..4x
     int fixes = 0;        // 3D fixes, bits: 1 fewer seams (GPU renderer's better polygons), 2 stable textures (no warp)
     int language = kLangAuto;  // DS firmware language: -1 auto (system locale), 0-5 explicit DS code
+    int clock = -1;            // DS clock (Runtime::set_clock): -1 Real (local time), 0-23 today at that hour
     bool menu_pause = true;    // the game waits while the menu is open (Pause in this menu)
     int mouse = 2;             // where the mouse may go during play (MouseFrame): 0 free, 1 drag, 2 always
     bool hd_text = false; // render OBJ dialogue text with an embedded vector TrueType font
@@ -465,6 +466,8 @@ Settings load_settings(const fs::path& p) {
         else if (k == "language") {
             const int parsed = parse_language(v);
             if (parsed >= kLangAuto) s.language = parsed;
+        } else if (k == "clock") {
+            s.clock = v == "real" ? -1 : std::clamp(std::atoi(v.c_str()), 0, 23);
         }
         else if (k == "hd_text") s.hd_text = v == "1";
         else if (k == "frame_rate") {
@@ -546,6 +549,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "tex_filter=" << s.tex_filter << "\n";
     f << "fixes=" << s.fixes << "\n";
     f << "language=" << language_name(s.language) << "\n";
+    f << "clock=" << (s.clock < 0 ? std::string("real") : std::to_string(s.clock)) << "\n";
     f << "menu_pause=" << (s.menu_pause ? 1 : 0) << "\n";
     f << "mouse=" << (s.mouse == 0 ? "free" : s.mouse == 1 ? "drag" : "screen") << "\n";
     f << "hd_text=" << (s.hd_text ? 1 : 0) << "\n";
@@ -899,6 +903,7 @@ public:
         : s_(s), window_(window), audio_(audio), script_(std::move(script)), exit_after_(exit_after), unpaced_(unpaced) {}
 
     void attach(ntr::Runtime* rt) { rt_ = rt; }
+    void set_clock(int start, int chosen) { clock_live_ = start != ntr::Runtime::kClockLeft, clock_chosen_ = chosen; }
     // The course's map files' objects (ph_mapobj.hpp), read from the ROM once at start (the USA release only).
     void set_map_library(ph::mapobj::Library lib) { maplib_ = std::move(lib), types_.set_library(&maplib_); }
     // Continue: load the resume state as soon as the game runs. `resume`: write one when the app quits or goes to the
@@ -2006,6 +2011,7 @@ private:
                 ntr::perf::set_context(r, perf_cutscene_);
             }
         }
+        if (clock_live_ && view.clock != clock_chosen_) rt_->set_clock(clock_chosen_ = view.clock);
         if (video_dirty) {
             const ntr::VideoSettings vs = video_for(view);
             ph::set_wide_extra(vs.wide_extra);
@@ -2689,6 +2695,7 @@ private:
             ms.button_icons = view.button_icons;
             ms.compute = view.compute;
             ms.language = view.language;
+            ms.clock = view.clock;
             ms.menu_pause = view.menu_pause;
             ms.mouse = view.mouse;
             ms.dev_tab = view.dev;
@@ -2892,6 +2899,8 @@ private:
     bool test_is_dev_ = false;  // ...is a dev state (from dev_states/: it is announced as one)
     bool unpaced_;
     ntr::Runtime* rt_ = nullptr;
+    bool clock_live_ = false;
+    int clock_chosen_ = -1;
     ntr::Frame last_{};  // (a copy: the runtime's goes when on_frame returns)
     bool have_last_ = false;
     int save_slot_ = 0, load_slot_ = 0;  // a save or load under way
@@ -4273,6 +4282,8 @@ int main(int argc, char** argv) {
     args.options.save_data = read_file(save_path);
     args.options.console_name = "Link";
     args.options.language = resolve_language(settings.language, is_europe);
+    args.options.clock = testing ? ntr::Runtime::kClockLeft : settings.clock;
+    host.set_clock(args.options.clock, settings.clock);
     // Elad's performance patches (#138, #139, #140, #141), on by default:
     args.options.spi_instant = true;  // touchscreen/mic SPI transfers complete at once
     args.options.rtc_batch = 32, args.options.spu_batch = 8;  // fewer RTC/SPU scheduler events a frame
@@ -4426,6 +4437,7 @@ int main(int argc, char** argv) {
         ms.button_icons = settings.button_icons;
         ms.compute = settings.compute;
         ms.language = settings.language;
+        ms.clock = settings.clock;
         ms.menu_pause = settings.menu_pause;
         ms.mouse = settings.mouse;
         ms.europe = is_europe;
@@ -4529,6 +4541,7 @@ int main(int argc, char** argv) {
         settings.button_icons = ms.button_icons;
         settings.compute = ms.compute;
         settings.language = ms.language;
+        settings.clock = ms.clock;
         settings.menu_pause = ms.menu_pause;
         settings.mouse = ms.mouse;
         settings.dev = ms.dev_tab;
@@ -5451,6 +5464,7 @@ int main(int argc, char** argv) {
         if (const int want = ntr::pad::pointer_speed.exchange(-1); want >= 0 && want <= 2)
             settings.pointer_speed = want, changed = true;
         if (const int want = ntr::pad::choice_select.exchange(-1); want >= 0) settings.choice_select = want != 0, changed = true;
+        if (const int want = ntr::pad::clock_hour.exchange(-3); want >= -1 && want <= 23) settings.clock = want, changed = true;
         if (ntr::pad::pad_map_new.exchange(false)) {
             std::lock_guard<std::mutex> lock(ntr::pad::pad_map_mutex);
             ntr::parse_pad_map(ntr::pad::pad_map_text, settings.buttons);
