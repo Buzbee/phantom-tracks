@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <map>
 #include <random>
@@ -294,6 +295,27 @@ void choices() {
     CHECK(choose_row(kRowLanguage, 3, s) == MenuResult::Changed && s.language == 3);
     CHECK(choose_row(kRowLanguage, 0, s) == MenuResult::Changed && s.language == -1);
 
+    // DS clock: Real (-1) by default; < / > step 0..23 wrapping; Fix/Real toggles between -1 and shown hour.
+    {
+        CHECK(s.clock == -1);
+        const MenuRow* r = find(s, kRowClock);
+        CHECK(r && r->value == "Real");
+        const std::time_t now_t = std::time(nullptr);
+        const int now_h = std::localtime(&now_t) ? std::localtime(&now_t)->tm_hour : 12;
+        CHECK(choose_row(kRowClock, 2, s) == MenuResult::Changed && s.clock == (now_h + 1) % 24);
+        s.clock = 12;
+        r = find(s, kRowClock);
+        CHECK(r && r->value == "12:00");
+        CHECK(choose_row(kRowClock, 2, s) == MenuResult::Changed && s.clock == 13);
+        CHECK(choose_row(kRowClock, 0, s) == MenuResult::Changed && s.clock == 12);
+        s.clock = 23;
+        CHECK(choose_row(kRowClock, 2, s) == MenuResult::Changed && s.clock == 0);
+        CHECK(choose_row(kRowClock, 0, s) == MenuResult::Changed && s.clock == 23);
+        CHECK(choose_row(kRowClock, 3, s) == MenuResult::Changed && s.clock == -1);
+        CHECK(choose_row(kRowClock, 3, s) == MenuResult::Changed && s.clock == now_h);
+        s.clock = -1;
+    }
+
     // The renderers: software has no resolution, textures or widescreen.
     s.gpu = false;
     CHECK(choose_row(kRowResolution, 2, s) == MenuResult::None);
@@ -457,17 +479,18 @@ void carried_rows() {
     CHECK(find(s, kRowFrameRate)->chosen == 1);
     s.interp = false;
 
-    // Screen: Single; no minimap to place then.
+    // Screen: Single / Auto; no minimap to place then.
     {
         const MenuRow* r = find(s, kRowScreen);
-        CHECK(r && r->choices.size() == 4 && r->choices[3] == "Single");
+        CHECK(r && r->choices.size() == 5 && r->choices[3] == "Single" && r->choices[4] == "Auto");
     }
     s.minimap = true;
     CHECK(choose_row(kRowScreen, 3, s) == MenuResult::Changed && s.layout == Layout::Single);
-    CHECK(choose_row(kRowScreen, 4, s) == MenuResult::None && s.layout == Layout::Single);
+    CHECK(choose_row(kRowScreen, 4, s) == MenuResult::Changed && s.layout == Layout::Auto);
+    CHECK(choose_row(kRowScreen, 5, s) == MenuResult::None && s.layout == Layout::Auto);
     CHECK(choose_row(kRowMinimapEdit, 0, s) == MenuResult::None);
     CHECK(find(s, kRowMinimapEdit) && !find(s, kRowMinimapEdit)->usable());
-    CHECK(find(s, kRowScreen)->chosen == 3);
+    CHECK(find(s, kRowScreen)->chosen == 4);
     s.layout = Layout::Bottom;
 
     // Phantom Hourglass's options, on the USA release.

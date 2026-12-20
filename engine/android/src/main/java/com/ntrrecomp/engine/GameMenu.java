@@ -1039,6 +1039,22 @@ final class GameMenu {
             prefs.edit().putBoolean("menu_pause", on).apply();
             NativeInput.nativeSetMenuHold(on);  // (the menu is open: at once)
         });
+        {
+            final int cur = prefs.getInt("clock", -1);
+            final int shownHour = cur >= 0 && cur <= 23 ? cur : java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+            final String val = cur >= 0 && cur <= 23 ? String.format(Locale.US, "%02d:00", shownHour) : "Real";
+            stepperRow(list, "game.clock", null, val, cur >= 0 ? "Real" : "Fix", true, d -> {
+                final int next = (shownHour + (d < 0 ? 23 : 1)) % 24;
+                prefs.edit().putInt("clock", next).apply();
+                NativeInput.nativeSetClockHour(next);
+                rebuild("game.clock");
+            }, () -> {
+                final int next = cur >= 0 ? -1 : shownHour;
+                prefs.edit().putInt("clock", next).apply();
+                NativeInput.nativeSetClockHour(next);
+                rebuild("game.clock");
+            });
+        }
 
         if (ph) {
             toggleRow(list, "ship.controls", null, prefs.getBoolean("ship_controls", true), on -> {
@@ -1100,7 +1116,7 @@ final class GameMenu {
 
     private void displayTab(LinearLayout list) {
         // (Single: both screens made into one picture, scene by scene; LinkFarore's single-screen design)
-        choiceRow(list, "display.screen", null, new String[] {"Touch screen", "Top screen", "Both", "Single"},
+        choiceRow(list, "display.screen", null, new String[] {"Touch screen", "Top screen", "Both", "Single", "Auto"},
                 pad.screen(), null, i -> {
                     pad.setScreen(i);
                     prefs.edit().putInt("screen", i).apply();
@@ -1313,6 +1329,10 @@ final class GameMenu {
         toggleRow(list, "controls.choice_select", null, prefs.getBoolean("choice_select", true), on -> {
             prefs.edit().putBoolean("choice_select", on).apply();
             NativeInput.nativeSetChoiceSelect(on);
+        });
+        toggleRow(list, "controls.start_hold", null, prefs.getBoolean("start_hold", false), on -> {
+            prefs.edit().putBoolean("start_hold", on).apply();
+            NativeInput.nativeSetStartHold(on);
         });
         if (ph) {
             // (the free camera: the USA release's addresses only, games/ph/frontend/src/ph_freecam.hpp)

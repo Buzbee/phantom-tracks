@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <ctime>
 #include <iterator>
 #include <string>
 
@@ -13,6 +14,14 @@ namespace {
 
 std::string default_key_name(int scancode) {
     return scancode ? tr("Key ", "Tecla ") + std::to_string(scancode) : std::string("-");
+}
+
+// The DS clock's hour as the row shows it: the one chosen, or (Real) the computer's now, where the arrows start from.
+int clock_hour(const MenuState& s) {
+    if (s.clock >= 0 && s.clock <= 23) return s.clock;
+    const std::time_t now = std::time(nullptr);
+    const std::tm* local = std::localtime(&now);
+    return local ? local->tm_hour : 12;
 }
 
 // The binding rows' and the developer rows' keys (each row's own: the manifest's, and the phone's mirror's).
@@ -178,6 +187,25 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                             "shows live (the game still gets no buttons).",
                             "El juego espera mientras este menú está abierto. No: sigue corriendo detrás del menú, "
                             "para ver cambios en vivo (el juego no recibe botones).")));
+    {
+        MenuRow r;
+        r.id = kRowClock, r.key = "game.clock", r.label = tr("DS clock", "Reloj de la DS");
+        r.kind = RowKind::Stepper;
+        char buf[16];
+        std::snprintf(buf, sizeof buf, "%02d:00", clock_hour(s));
+        const std::string real = tr("Real", "Real"), fix = tr("Fix", "Fijar");
+        const std::string shown = s.clock >= 0 ? std::string(buf) : real;
+        r.choices = {"<", shown, ">", s.clock >= 0 ? real : fix};
+        r.enabled = {true, false, true, true};
+        r.value = shown;
+        r.verb = s.clock >= 0 ? real : fix;
+        r.help = tr("The DS's clock (used by time-of-day events): Real follows your system clock, or Left and Right "
+                    "choose an hour (00:00-23:00). A switches between Real and the chosen hour.",
+                    "El reloj de la DS (para eventos según la hora): Real sigue el reloj del sistema, o Izquierda y "
+                    "Derecha eligen una hora (00:00-23:00). A cambia entre Real y la hora elegida.");
+        r.applies = Applies::AtOnce;
+        out.push_back(std::move(r));
+    }
     if (ph) {
         MenuRow r = toggle(kRowShip, "ship.controls", tr("Ship controller controls", "Controles del barco con mando"),
                            (s.boat & 1) != 0,
@@ -260,14 +288,17 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
 
 void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
     MenuRow r = choice(kRowScreen, "display.screen", tr("Screen", "Pantalla"),
-                       {tr("Touch", "Táctil"), tr("Top", "Superior"), tr("Both", "Ambas"), tr("Single", "Única")},
+                       {tr("Touch", "Táctil"), tr("Top", "Superior"), tr("Both", "Ambas"), tr("Single", "Única"),
+                        tr("Auto", "Auto")},
                        int(s.layout),
-                       tr("Which DS screen fills the window: the touch screen, the top screen, both, one over the other, or "
-                          "Single: both made into one picture, scene by scene. With one screen the other shows as the "
-                          "minimap. L3 swaps them while you play; holding L3 shows or hides the minimap.",
-                          "Qué pantalla de la DS llena la ventana: la táctil, la superior, ambas (una sobre otra) o "
-                          "Única: ambas en una sola imagen, escena por escena. Con una pantalla, la otra se ve como "
-                          "minimapa. L3 las intercambia al jugar; mantener L3 muestra u oculta el minimapa."));
+                       tr("Which DS screen fills the window: the touch screen, the top screen, both, one over the other, "
+                          "Single: both made into one picture, or Auto: chosen dynamically from what the game shows. "
+                          "With one screen the other shows as the minimap. L3 swaps them while you play; holding L3 shows "
+                          "or hides the minimap.",
+                          "Qué pantalla de la DS llena la ventana: la táctil, la superior, ambas (una sobre otra), "
+                          "Única: ambas en una sola imagen, o Auto: elegida según lo que muestra el juego. Con una "
+                          "pantalla, la otra se ve como minimapa. L3 las intercambia al jugar; mantener L3 muestra u "
+                          "oculta el minimapa."));
     r.section = tr("SCREENS", "PANTALLAS");
     out.push_back(std::move(r));
     // (A boss fight the DS splits over both screens, as the Screen setting shows it or as one picture from one camera
@@ -340,6 +371,7 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
         r.reason = tr("No minimap while both screens are shown.", "Sin minimapa mientras se muestran ambas pantallas.");
     else if (s.layout == ntr::Layout::Single)
         r.reason = tr("In Single, drag the minimap itself.", "En Única, arrastra el propio minimapa.");
+    else if (s.layout == ntr::Layout::Auto) r.reason = tr("No minimap with Auto.", "Sin minimapa con Auto.");
     out.push_back(std::move(r));
     r = choice(kRowFps, "display.fps", tr("FPS counter", "Contador FPS"),
                {tr("Off", "No"), tr("Top left", "Arriba izq."), tr("Top right", "Arriba der."),
@@ -534,6 +566,10 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
                          s.choice_select,
                          tr("In a conversation, pick the answer with the D-pad or the stick and A, instead of tapping it.",
                             "En una conversación, elige la respuesta con la cruceta o palanca y A, en vez de tocarla.")));
+    out.push_back(toggle(kRowStartHold, "controls.start_hold", tr("Hold Start for menu", "Mantener Start para el menú"),
+                         s.start_hold,
+                         tr("Holding Start for 1.5 seconds opens this menu; a short press opens the game's own pause.",
+                            "Mantener Start 1.5 segundos abre este menú; una pulsación corta abre la pausa del juego.")));
 #ifndef __ANDROID__
     {
         MenuRow m = choice(kRowMouse, "controls.mouse", tr("Mouse edge", "Borde del ratón"),
@@ -942,7 +978,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             }
             return c == 3 ? MenuResult::FluteSong : MenuResult::None;  // (Play only, not the name)
         case kRowScreen:
-            if (c < 0 || c > 3) return MenuResult::None;
+            if (c < 0 || c > 4) return MenuResult::None;
             s.layout = ntr::Layout(c);
             break;
         case kRowFullscreen: s.fullscreen = c == 1; break;
@@ -952,7 +988,9 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowMinimap: s.minimap = c == 1; break;
         case kRowLid: return MenuResult::PulseLid;
         case kRowMinimapEdit:
-            if (!s.minimap || s.layout == ntr::Layout::Both || s.layout == ntr::Layout::Single) return MenuResult::None;
+            if (!s.minimap || s.layout == ntr::Layout::Both || s.layout == ntr::Layout::Single ||
+                s.layout == ntr::Layout::Auto)
+                return MenuResult::None;
             return MenuResult::MinimapEdit;
         case kRowFps:
             if (c < 0 || c > 4) return MenuResult::None;
@@ -1021,6 +1059,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowStick: s.stick = c == 1; break;
         case kRowPointerSpeed: s.pointer_speed = std::clamp(c, 0, 2); break;
         case kRowChoiceSelect: s.choice_select = c == 1; break;
+        case kRowStartHold: s.start_hold = c == 1; break;
         case kRowAimMode: s.aim_mode = std::clamp(c, 0, 1); break;
         case kRowAimSpeed: s.aim_speed = std::clamp(c, 0, 4); break;
         case kRowItemHold: s.item_hold = std::clamp(c, 0, 1); break;
@@ -1039,6 +1078,12 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowKeyReset: ntr::apply_default_keys(s.buttons); break;
         case kRowUnpaced: s.unpaced = c == 1; break;
         case kRowMenuPause: s.menu_pause = c == 1; break;
+        case kRowClock:
+            if (c == 0) s.clock = (clock_hour(s) + 23) % 24;
+            else if (c == 2) s.clock = (clock_hour(s) + 1) % 24;
+            else if (c == 3) s.clock = s.clock >= 0 ? -1 : clock_hour(s);
+            else return MenuResult::None;
+            break;
         case kRowMouse: s.mouse = std::clamp(c, 0, 2); break;
         case kRowDevTab: s.dev_tab = c == 1; break;
         case kRowSailSpeed:
