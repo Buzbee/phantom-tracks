@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <ctime>
 #include <iterator>
 #include <string>
 
@@ -11,6 +12,14 @@ namespace ntr {
 namespace {
 
 std::string default_key_name(int scancode) { return scancode ? "Key " + std::to_string(scancode) : std::string("-"); }
+
+// The DS clock's hour as the row shows it: the one chosen, or (Real) the computer's now, where the arrows start from.
+int clock_hour(const MenuState& s) {
+    if (s.clock >= 0 && s.clock <= 23) return s.clock;
+    const std::time_t now = std::time(nullptr);
+    const std::tm* local = std::localtime(&now);
+    return local ? local->tm_hour : 12;
+}
 
 // The binding rows' and the developer rows' keys (each row's own: the manifest's, and the phone's mirror's).
 const char* const kPadBindKeys[kDsButtons] = {"bind.pad.a", "bind.pad.b", "bind.pad.x", "bind.pad.y",
@@ -146,6 +155,22 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
     out.push_back(toggle(kRowMenuPause, "game.menu_pause", "Pause in this menu", s.menu_pause,
                          "The game waits while this menu is open. Off: it keeps running behind the menu, so a change "
                          "shows live (the game still gets no buttons)."));
+    {
+        MenuRow r;
+        r.id = kRowClock, r.key = "game.clock", r.label = "DS clock";
+        r.kind = RowKind::Stepper;
+        char buf[16];
+        std::snprintf(buf, sizeof buf, "%02d:00", clock_hour(s));
+        const std::string shown = s.clock >= 0 ? std::string(buf) : std::string("Real");
+        r.choices = {"<", shown, ">", s.clock >= 0 ? "Real" : "Fix"};
+        r.enabled = {true, false, true, true};
+        r.value = shown;
+        r.verb = s.clock >= 0 ? "Real" : "Fix";
+        r.help = "The DS's clock (used by time-of-day events): Real follows your system clock, or Left and Right "
+                 "choose an hour (00:00-23:00). A switches between Real and the chosen hour.";
+        r.applies = Applies::AtOnce;
+        out.push_back(std::move(r));
+    }
     if (ph) {
         MenuRow r = toggle(kRowShip, "ship.controls", "Ship controller controls", (s.boat & 1) != 0,
                            "At sea, the ship on buttons, keys and the mouse: go and stop, jump, fire the cannon at the "
@@ -400,6 +425,8 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
                          s.pointer_speed, "How fast the right stick and the D-pad move the controller's pointer."));
     out.push_back(toggle(kRowChoiceSelect, "controls.choice_select", "Choices with D-pad", s.choice_select,
                          "In a conversation, pick the answer with the D-pad or the stick and A, instead of tapping it."));
+    out.push_back(toggle(kRowStartHold, "controls.start_hold", "Hold Start for menu", s.start_hold,
+                         "Holding Start for 1.5 seconds opens this menu; a short press opens the game's own pause."));
 #ifndef __ANDROID__
     {
         MenuRow m = choice(kRowMouse, "controls.mouse", "Mouse edge", {"Free", "While drawing", "On screen"},
@@ -839,6 +866,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowStick: s.stick = c == 1; break;
         case kRowPointerSpeed: s.pointer_speed = std::clamp(c, 0, 2); break;
         case kRowChoiceSelect: s.choice_select = c == 1; break;
+        case kRowStartHold: s.start_hold = c == 1; break;
         case kRowAimMode: s.aim_mode = std::clamp(c, 0, 1); break;
         case kRowAimSpeed: s.aim_speed = std::clamp(c, 0, 4); break;
         case kRowItemHold: s.item_hold = std::clamp(c, 0, 1); break;
@@ -857,6 +885,12 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowKeyReset: ntr::apply_default_keys(s.buttons); break;
         case kRowUnpaced: s.unpaced = c == 1; break;
         case kRowMenuPause: s.menu_pause = c == 1; break;
+        case kRowClock:
+            if (c == 0) s.clock = (clock_hour(s) + 23) % 24;
+            else if (c == 2) s.clock = (clock_hour(s) + 1) % 24;
+            else if (c == 3) s.clock = s.clock >= 0 ? -1 : clock_hour(s);
+            else return MenuResult::None;
+            break;
         case kRowMouse: s.mouse = std::clamp(c, 0, 2); break;
         case kRowDevTab: s.dev_tab = c == 1; break;
         case kRowSailSpeed:
