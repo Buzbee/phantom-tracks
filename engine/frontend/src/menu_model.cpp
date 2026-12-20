@@ -401,6 +401,16 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
                          "In a conversation, pick the answer with the D-pad or the stick and A, instead of tapping it."));
     out.push_back(toggle(kRowStartHold, "controls.start_hold", "Hold Start for menu", s.start_hold,
                          "Holding Start for 1.5 seconds opens this menu; a short press opens the game's own pause."));
+#ifndef __ANDROID__
+    {
+        MenuRow m = choice(kRowMouse, "controls.mouse", "Mouse edge", {"Free", "While drawing", "On screen"},
+                           std::clamp(s.mouse, 0, 2),
+                           "Keeps the mouse inside the touch screen during play so dragging to an edge acts like the DS's "
+                           "bezel instead of dropping the touch.");
+        m.badge = "PC";
+        out.push_back(std::move(m));
+    }
+#endif
     if (ph) {
         // (the USA release's addresses only, ph_freecam.hpp)
         r = toggle(kRowFreeCam, "controls.free_camera", "Free camera", s.free_cam && !s.europe,
@@ -847,6 +857,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowKeyReset: ntr::apply_default_keys(s.buttons); break;
         case kRowUnpaced: s.unpaced = c == 1; break;
         case kRowMenuPause: s.menu_pause = c == 1; break;
+        case kRowMouse: s.mouse = std::clamp(c, 0, 2); break;
         case kRowDevTab: s.dev_tab = c == 1; break;
         case kRowSailSpeed:
             if (c < 0 || c > 2 || (c != 0 && s.europe)) return MenuResult::None;
