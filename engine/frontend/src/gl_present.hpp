@@ -107,6 +107,10 @@ public:
     // All that is drawn from here on `alpha` as strong and `dy` pixels lower, until it is called again (1, 0: as it is;
     // begin() sets that). The menu fading in.
     void ui_layer(float alpha, float dy);
+    // Stereoscopic 3D, side by side: the picture is drawn twice, begin() to end() once for each eye (`eye` 0, then 1),
+    // each into a picture of its own `width` x `height` that begin() was given. end() of the right eye puts the two in the
+    // window's halves (squeezed to fit when they are as wide as the window) and shows it. -1: not stereo.
+    void stereo_eye(int eye) { stereo_eye_ = eye; }
     void end();
     // What is drawn so far this picture, the whole window (before end(): a scripted run's picture of a menu drawn
     // over the game). 0xAARRGGBB rows, top to bottom.
@@ -191,6 +195,12 @@ private:
     int u_swap_ = -1, u_fade_ = -1, u_shift_ = -1;
     float shift_ = 0;  // (ui_layer's dy)
     int width_ = 1, height_ = 1;
+    // Stereoscopic 3D (stereo_eye): the eye being drawn, and each eye's picture (a texture and a framebuffer, of that size).
+    int stereo_eye_ = -1;
+    unsigned eye_tex_[2] = {0, 0}, eye_fbo_[2] = {0, 0};
+    int eye_w_ = 0, eye_h_ = 0;
+    void ensure_eye_pictures(int width, int height);
+    void release_eye_pictures();
     bool gpu_ok_ = false;
     int errors_logged_ = 0;
     double swap_ms_ = 0;  // the last SDL_GL_SwapWindow (the frame timing log)

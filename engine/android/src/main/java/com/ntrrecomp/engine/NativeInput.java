@@ -207,6 +207,12 @@ public final class NativeInput {
     /** 3D fixes bitmask (0..3: bit 1 = fewer seams, bit 2 = stable textures). */
     public static native void nativeSetFixes(int fixes);
 
+    /** Stereoscopic 3D (OpenGL renderer): 0 off, 1 side by side, 2 side by side full. */
+    public static native void nativeSetStereo(int mode);
+
+    /** Its depth, 1 to 10. */
+    public static native void nativeSetStereoDepth(int depth);
+
     /** Set whether native UI text (achievements, etc.) uses Spanish. */
     public static native void nativeSetUiSpanish(boolean on);
 

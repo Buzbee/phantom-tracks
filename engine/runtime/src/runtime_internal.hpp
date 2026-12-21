@@ -100,6 +100,8 @@ public:
     void set_clock(int hour) override { pending_clock_ = hour; }
     void set_cinema(int bars, int depth_of_field) override;
     unsigned render_between(double x) override;
+    void set_stereo(float separation, float convergence) override;
+    unsigned render_eye(int eye, double x) override;
     void set_layer_jobs(const LayerJob* jobs, int count) override {
         layer_jobs_.set(jobs, count, video_.renderer != Renderer::Software);
     }
@@ -285,6 +287,9 @@ private:
     // GX command streams: frame interpolation, --gx-probe, --gx-check.
     std::unique_ptr<gx::Streams> gx_;
     std::unique_ptr<GlBetween> between_;
+    std::unique_ptr<GlBetween> eyes_[2];     // stereoscopic 3D: each eye's picture (render_eye)
+    float stereo_separation_ = 0.0f, stereo_convergence_ = 1.0f;
+    double stereo_depth_ = 0.0;               // the scene's average W (1.0 is the DS's 4096), smoothed over frames
     std::unique_ptr<GlCinema> cinema_;    // bars and depth of field (set_cinema)
     LayerJobs layer_jobs_;  // the Single layout's layer renders (layer_jobs.hpp)  // frames between emulated frames (display_rate)
     double perf_host_s_ = 0, perf_max_s_ = 0;

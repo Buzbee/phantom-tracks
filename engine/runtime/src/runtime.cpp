@@ -1271,6 +1271,36 @@ unsigned RuntimeImpl::render_between(double x) {
     return gx_->render_between(x, [&] { return between_->render(*gl); });
 }
 
+void RuntimeImpl::set_stereo(float separation, float convergence) {
+    stereo_separation_ = std::clamp(separation, 0.0f, 0.2f);
+    stereo_convergence_ = std::clamp(convergence, 0.25f, 4.0f);
+}
+
+unsigned RuntimeImpl::render_eye(int eye, double x) {
+    if (stereo_separation_ <= 0.0f || eye < 0 || eye > 1) return 0;
+    auto* gl = dynamic_cast<melonDS::GLRenderer*>(&nds->GetRenderer());
+    if (!gl) return 0;
+    if (!eyes_[eye]) eyes_[eye] = std::make_unique<GlBetween>();
+    // The plane is where the scene's average depth was over the last frames (the polygons' W of the frame before, as the
+    // vertex buffer of this one is not built yet), times the setting. The left eye's picture is the one that moves it on.
+    const double depth = stereo_depth_ > 0.0 ? stereo_depth_ : 1.0;
+    melonDS::FfccStereo[0] = (eye == 0 ? -0.5f : 0.5f) * stereo_separation_;
+    melonDS::FfccStereo[1] = float(depth * stereo_convergence_);
+    melonDS::FfccStereoForce = true;
+    unsigned tex = 0;
+    if (x > 0.0 && gx_ && gx_->display_rate) tex = gx_->render_between(x, [&] { return eyes_[eye]->render(*gl); });
+    if (!tex) tex = eyes_[eye]->render(*gl);
+    melonDS::FfccStereo[0] = 0.0f;
+    melonDS::FfccStereoForce = false;
+    if (eye == 0 && melonDS::FfccStereoWCount > 64) {
+        const double mean = melonDS::FfccStereoWSum / double(melonDS::FfccStereoWCount) / 65536.0;
+        // (A cut to a scene at another distance takes the plane there at once, else it drifts.)
+        stereo_depth_ = stereo_depth_ <= 0.0 || mean > stereo_depth_ * 1.8 || mean < stereo_depth_ / 1.8
+                            ? mean : stereo_depth_ + 0.1 * (mean - stereo_depth_);
+    }
+    return tex;
+}
+
 const char* renderer_name(Renderer r) {
     switch (r) {
     case Renderer::Software: return "software";

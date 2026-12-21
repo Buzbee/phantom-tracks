@@ -1,0 +1,35 @@
+# Stereoscopic 3D
+
+Side-by-side stereoscopic 3D for both games, in the in-game menu's Graphics tab (PC and phone): **Stereoscopic 3D**
+(Off, SbS, SbS Full) and **3D depth** (1 to 10). It needs the OpenGL renderer; the software and Compute renderers stay flat.
+
+## What it does
+
+The DS draws one 3D scene on the top screen. With stereo on, that scene is drawn twice, once for each eye, and the whole
+picture (the 3D, the HUD, the touch screen, the menu) is laid out once for each eye. The 3D has depth; the HUD, the touch
+screen and the menu sit at the screen plane. The two pictures go side by side in the window:
+
+- **SbS** lays each eye's picture out for the whole window and squeezes it into half (for a TV or glasses that stretch each half back).
+- **SbS Full** lays each eye's picture out for half the window's own shape, e.g. a 3840x1080 window is two 16:9 eyes.
+
+## How
+
+- `third_party/CMakeLists.txt` patches melonDS's OpenGL 3D renderer. `3DRenderVS` moves each perspective vertex sideways by
+  `x * (w - plane)` in clip space (`uFfccStereo`), which is nothing at the zero-parallax plane and opposite shifts nearer and
+  farther. An orthographic polygon (W 1.0, the 2D the game draws through the 3D engine) is left alone. `FfccStereoForce`
+  draws a frame again although the scene did not change (the other eye's).
+- The plane sits at the scene's average W, summed as the vertex buffer is built and smoothed over frames in
+  `RuntimeImpl::render_eye` (a cut to a scene at another distance takes it there at once). 3D depth sets the separation:
+  `depth * 0.005` of the 3D picture's width between the eyes at infinity.
+- `Runtime::render_eye(eye, x)` re-draws the current render list with `GlBetween` (one per eye), as 3D at the display's
+  rate does, so it also works with the 3D frame rate setting (the blended scenes are drawn for each eye).
+- `GlPresenter::stereo_eye` makes `begin()` draw into an eye's own picture, and the right eye's `end()` blits both into the
+  window's halves and swaps. In each game's `present()` the picture is drawn once for each eye (`draw()` with
+  `game_frame` for the first only, so once-a-frame work is not done twice).
+
+## Not done
+
+- Anaglyph, top-and-bottom and other packings: side by side only.
+- The title's two-screen 3D (seagulls) stays flat, as does a frame the renderer could not draw for each eye.
+- The mouse and touch map to the layout of one eye (SbS Full: the left half of the window).
+- The depth and the plane are not tuned by playing: depth 4 and the scene's average depth are a first guess.

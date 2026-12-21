@@ -233,6 +233,7 @@ bool GlPresenter::init(SDL_Window* window, std::string& error) {
 
 void GlPresenter::shutdown() {
     if (!context_) return;
+    release_eye_pictures();
     glDeleteFramebuffers(1, &read_fbo_);
     if (held_fbo_) glDeleteFramebuffers(1, &held_fbo_);
     for (unsigned& t : held_tex_)
@@ -267,7 +268,40 @@ void GlPresenter::shutdown() {
 }
 
 
-void GlPresenter::begin(int width, int height) { begin_to(0, width, height); }
+void GlPresenter::release_eye_pictures() {
+    for (int e = 0; e < 2; e++) {
+        if (eye_fbo_[e]) glDeleteFramebuffers(1, &eye_fbo_[e]);
+        if (eye_tex_[e]) glDeleteTextures(1, &eye_tex_[e]);
+        eye_fbo_[e] = eye_tex_[e] = 0;
+    }
+    eye_w_ = eye_h_ = 0;
+}
+
+void GlPresenter::ensure_eye_pictures(int width, int height) {
+    if (eye_w_ == width && eye_h_ == height && eye_fbo_[0] && eye_fbo_[1]) return;
+    release_eye_pictures();
+    for (int e = 0; e < 2; e++) {
+        glGenTextures(1, &eye_tex_[e]);
+        glBindTexture(GL_TEXTURE_2D, eye_tex_[e]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glGenFramebuffers(1, &eye_fbo_[e]);
+        glBindFramebuffer(GL_FRAMEBUFFER, eye_fbo_[e]);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, eye_tex_[e], 0);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    eye_w_ = width, eye_h_ = height;
+}
+
+void GlPresenter::begin(int width, int height) {
+    if (stereo_eye_ >= 0 && stereo_eye_ < 2) {
+        ensure_eye_pictures(std::max(width, 1), std::max(height, 1));
+        begin_to(eye_fbo_[stereo_eye_], width, height);
+        return;
+    }
+    begin_to(0, width, height);
+}
 
 void GlPresenter::begin_to(unsigned framebuffer, int width, int height) {
     width_ = width > 0 ? width : 1;
@@ -1207,6 +1241,26 @@ void GlPresenter::end() {
 #endif
     glBindVertexArray(0);
     glUseProgram(0);
+    if (stereo_eye_ == 0) return;  // (the right eye's picture follows, and the window shows both)
+    if (stereo_eye_ == 1 && eye_fbo_[0] && eye_fbo_[1]) {
+        // Each eye's picture into its half of the window: its own size when it is half the window's width (SbS Full),
+        // else squeezed (SbS, for a TV or glasses that stretch each half back).
+        int win_w = 0, win_h = 0;
+        SDL_GetWindowSizeInPixels(window_, &win_w, &win_h);
+        if (win_w > 0 && win_h > 0) {
+            glDisable(GL_SCISSOR_TEST);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+            glClearColor(0, 0, 0, 1);
+            glClear(GL_COLOR_BUFFER_BIT);
+            const int half = win_w / 2;
+            for (int e = 0; e < 2; e++) {
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, eye_fbo_[e]);
+                glBlitFramebuffer(0, 0, eye_w_, eye_h_, e ? win_w - half : 0, 0, e ? win_w : half, win_h, GL_COLOR_BUFFER_BIT,
+                                  eye_w_ == half && eye_h_ == win_h ? GL_NEAREST : GL_LINEAR);
+            }
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        }
+    }
     const uint64_t swap_start = SDL_GetTicksNS();
     const bool swapped = SDL_GL_SwapWindow(window_);
     swap_ms_ = double(SDL_GetTicksNS() - swap_start) / 1e6;

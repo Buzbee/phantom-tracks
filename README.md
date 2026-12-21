@@ -32,6 +32,10 @@ releases are [Phantom Hourglass v0.5.3](https://github.com/dguillot-gh/phantom-t
 saves and settings over, see "Coming from the standalone apps?" in the
 [v0.1.0 release notes](https://github.com/dguillot-gh/phantom-tracks/releases/tag/suite-v0.1.0).
 
+## Stereoscopic 3D
+
+Side-by-side 3D for 3D TVs, VR viewers and AR glasses, in the Graphics tab: [docs/STEREO.md](docs/STEREO.md).
+
 ## Controls
 
 What the keyboard, mouse and gamepad do on PC, in both games: [docs/CONTROLS.md](docs/CONTROLS.md).
