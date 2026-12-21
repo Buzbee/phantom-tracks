@@ -906,7 +906,7 @@ public:
         have_last_ = false;
         st::hd_text_reset(), st::dialogue::reset(), st::prompt::camera().reset();
         prompt_chooser_.reset(), prompt_ = {};
-        shop_sel_.reset(), menu_sel_.reset(), menu_yield_.reset();
+        shop_sel_.reset(), shop_reset(), menu_sel_.reset(), menu_yield_.reset();
         zelda_.reset(), zelda_out_ = {}, zelda_here_ = false;
     }
 
@@ -1214,6 +1214,7 @@ public:
                 train_choice_keys_ = 0;
             }
             if (pointer_on && s_.choice_select.load() && answers.empty()) wares = shop_wares(f);
+            else shop_reset();  // (not watched now: nothing seen before counts when it is again)
             if (!wares.empty()) turn_page = false;
             choice_ = choice_sel_.step(answers, held, pressed, stick_x, stick_y, turn_page ? &page : nullptr);
             held &= ~choice_.keys, pressed &= ~choice_.keys;
@@ -1619,7 +1620,7 @@ public:
         if (ok) {
             st::hd_text_reset(), st::dialogue::reset(), st::prompt::camera().reset();
             prompt_chooser_.reset(), prompt_ = {};
-            shop_sel_.reset(), menu_sel_.reset(), menu_yield_.reset();
+            shop_sel_.reset(), shop_reset(), menu_sel_.reset(), menu_yield_.reset();
             zelda_.reset(), zelda_out_ = {}, zelda_here_ = false;
             if (!load_hd_text_.empty()) st::hd_text_restore(load_hd_text_);
         }
@@ -2690,6 +2691,7 @@ private:
         st::prompt::Matrices cam;
         const bool have_cam = st::prompt::read_glb(peek, cam);
         shop_places_.frame(shop_now_, have_cam ? &cam : nullptr);
+        const float rest = shop_rest_.frame(shop_now_);
         std::vector<ntr::ObjRect> top, touch;
         uint32_t seq = 0;
         st::touch_objs(0, top, seq);
@@ -2725,7 +2727,7 @@ private:
             out.push_back(s);
             return out;
         }
-        const bool held_up = nb == 1 && st::shop::ware_raised(shop_now_);  // (turned down: Quit alone)
+        const bool held_up = nb == 1 && st::shop::ware_raised(shop_now_, rest);  // (turned down: Quit alone)
         for (const auto& p : shop_places_.places()) {
             if (nb == 2 || held_up) break;  // (one picked up: the buttons alone)
             ntr::ShopWare s;
@@ -2746,8 +2748,11 @@ private:
         }
         return out;
     }
+    // What shop_wares() keeps from frame to frame, forgotten when it is not run or the game is restarted or loaded.
+    void shop_reset() { shop_places_.reset(), shop_rest_.reset(), shop_buttons_.reset(), shop_page_.reset(); }
     std::vector<st::shop::Ware> shop_now_;
     st::shop::Places shop_places_;
+    st::shop::Rest shop_rest_;
     st::shop::ButtonHold shop_buttons_;
     st::shop::PageWait shop_page_;
     st::shop::Button shop_arrow_;  // (where the page arrow was last seen)

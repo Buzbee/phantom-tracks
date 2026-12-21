@@ -87,6 +87,16 @@ void raised() {
     w[1].y = 0.6f;
     CHECK(sh::ware_raised(w));
     CHECK(!sh::ware_raised({{1, 0, 0, 0.9f, -1}}));
+    // The last ware left: told by the counter's height seen before.
+    sh::Rest rest;
+    CHECK(std::isnan(rest.frame({})));
+    CHECK(rest.frame({{1, 0, 0, 0.3f, -1}, {2, 0, 1, 0.3f, -1}}) == 0.3f);
+    const std::vector<sh::Ware> one{{2, 0, 1, 0.6f, -1}};
+    CHECK(sh::ware_raised(one, rest.frame(one)));
+    const std::vector<sh::Ware> down{{2, 0, 1, 0.3f, -1}};
+    CHECK(!sh::ware_raised(down, rest.frame(down)));
+    CHECK(std::isnan(rest.frame({})));  // (away from the counter: forgotten)
+    CHECK(!sh::ware_raised(one, rest.frame(one)));  // (first seen raised: nothing to compare with)
 }
 
 // Their places: taken on a frame whose camera puts every ware on the touch screen (the close-up's), kept through the

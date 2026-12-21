@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -75,13 +76,29 @@ inline void counter_wares(const Peek& peek, std::vector<Ware>& out) {
 }
 
 // A ware is held up (picked, or turned down and not yet put back): the game lifts it off the counter, above the
-// others (0.05 or more; ST-PC-Recomp's shop_picked_ware). The wares all rest at one height.
-inline bool ware_raised(const std::vector<Ware>& wares) {
-    if (wares.size() < 2) return false;
+// others (0.05 or more; ST-PC-Recomp's shop_picked_ware). The wares all rest at one height. `rest`, if known, is that
+// height as seen before (Rest below), so the last ware left on the counter is told held up too.
+inline bool ware_raised(const std::vector<Ware>& wares, float rest = std::numeric_limits<float>::quiet_NaN()) {
+    if (wares.empty() || (wares.size() < 2 && std::isnan(rest))) return false;
     float lo = wares[0].y, hi = wares[0].y;
     for (const Ware& w : wares) lo = std::min(lo, w.y), hi = std::max(hi, w.y);
+    if (!std::isnan(rest)) lo = std::min(lo, rest);
     return hi - lo >= 0.05f;
 }
+
+// The counter's resting height: the lowest a ware has been since the player came to the counter (none: NaN).
+class Rest {
+public:
+    float frame(const std::vector<Ware>& wares) {
+        if (wares.empty()) return y_ = std::numeric_limits<float>::quiet_NaN();
+        for (const Ware& w : wares) y_ = std::isnan(y_) ? w.y : std::min(y_, w.y);
+        return y_;
+    }
+    void reset() { y_ = std::numeric_limits<float>::quiet_NaN(); }
+
+private:
+    float y_ = std::numeric_limits<float>::quiet_NaN();
+};
 
 // Where each ware is on the touch screen: taken on a frame whose camera puts every ware on it (the close-up's), and
 // kept until the next such frame; forgotten when no such frame has come for kStale frames (the counter's camera gone).
