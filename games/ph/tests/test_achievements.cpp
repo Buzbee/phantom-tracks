@@ -47,8 +47,6 @@ public:
     unsigned render_between(double) override { return 0; }
     void set_stereo(float, float) override {}
     unsigned render_eye(int, double) override { return 0; }
-    void set_stereo(float, float) override {}
-    unsigned render_eye(int, double) override { return 0; }
     void request_save_state() override {}
     void request_load_state(std::vector<uint8_t>) override {}
     void set_state_flags(uint32_t) override {}
