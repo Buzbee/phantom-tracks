@@ -2895,6 +2895,7 @@ private:
             const unsigned left = rt_->render_eye(0, x), right = rt_->render_eye(1, x);
             if (left && right) {
                 last_eye_tex_[0] = left, last_eye_tex_[1] = right, last_stereo_ = true;
+                gl_->stereo_margin(0.3125f * float(depth) * 0.005f + 0.002f);
                 pair_ticks_ = SDL_GetTicks();
                 for (int eye = 0; eye < 2; eye++) {
                     ntr::Frame seen = frame;
