@@ -836,10 +836,13 @@ ffcc_patch(shader_3DRenderVS 3DRenderVS.glsl "    fPolygonAttr = ivec3(vPolygonA
 # space a vertex moves sideways by x * (w - y), which is x * (1 - y / w) after the divide: nothing at the plane, nearer
 # things to one side and farther ones to the other, so the two eyes' pictures differ by the depth. An orthographic
 # polygon (W 1.0: the 2D drawn through the 3D engine) stays as it is.
+# The move fades to nothing toward the picture's left and right edges (to the sixth power of the vertex's x in the view): a
+# vertex moved sideways leaves a gap at the edge it moved away from, which showed the backdrop (ocean blue) as a strip and
+# a slanted black wedge.
 ffcc_patch(shader_3DRenderVS 3DRenderVS.glsl "in uvec4 vPosition;\n"
   "uniform vec3 uFfccStereo; // ffcc patch: stereoscopic 3D\n\nin uvec4 vPosition;\n")
 ffcc_patch(shader_3DRenderVS 3DRenderVS.glsl "    fpos.xyz *= fpos.w;\n"
-  "    fpos.xyz *= fpos.w;\n    if (uFfccStereo.x != 0.0 && abs(fpos.w - 1.0) > 0.0005) // ffcc patch: stereoscopic 3D\n        fpos.x += uFfccStereo.x * (fpos.w - uFfccStereo.y);\n")
+  "    fpos.xyz *= fpos.w;\n    if (uFfccStereo.x != 0.0 && abs(fpos.w - 1.0) > 0.0005) // ffcc patch: stereoscopic 3D\n    {\n        float edge = fpos.x / fpos.w;\n        edge *= edge;\n        edge = edge * edge * edge;\n        fpos.x += uFfccStereo.x * (fpos.w - uFfccStereo.y) * (1.0 - min(edge, 1.0));\n    }\n")
 ffcc_write_patched(shader_3DRenderVS ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/3DRenderVS.glsl)
 
 # The phone: OpenGL ES 3.2 copies of all of them (ours where patched above), made by gles_shaders.cmake. NTR_GLES_SHADERS
