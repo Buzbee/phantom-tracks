@@ -30,7 +30,7 @@ screen and the menu sit at the screen plane. The two pictures go side by side in
 ## Not done
 
 - Anaglyph, top-and-bottom and other packings: side by side only.
-- The sideways move fades to nothing at the picture's left and right edges, so the shifted scene leaves no gap there (the backdrop showed as a blue strip and a black wedge); the depth is a little weaker right at the sides.
+- Half a percent of each eye picture's left and right is left off when the two are put in the window (the edge columns could hold the backdrop). The sideways move fades to nothing at the picture's left and right edges, so the shifted scene leaves no gap there (the backdrop showed as a blue strip and a black wedge); the depth is a little weaker right at the sides.
 - The two-screen 3D (the title, cutscenes) stays flat: the game draws it as two held pictures, which flickered when drawn for each eye. A frame the renderer could not draw for each eye stays flat too. The menu is drawn into each eye's picture on one clock, and the mouse maps into the half it is over.
 - The mouse and touch map to the layout of one eye (SbS Full: the left half of the window).
 - The depth and the plane are not tuned by playing: depth 4 and the scene's average depth are a first guess.

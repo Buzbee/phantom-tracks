@@ -1255,8 +1255,12 @@ void GlPresenter::end() {
             const int half = win_w / 2;
             for (int e = 0; e < 2; e++) {
                 glBindFramebuffer(GL_READ_FRAMEBUFFER, eye_fbo_[e]);
-                glBlitFramebuffer(0, 0, eye_w_, eye_h_, e ? win_w - half : 0, 0, e ? win_w : half, win_h, GL_COLOR_BUFFER_BIT,
-                                  eye_w_ == half && eye_h_ == win_h ? GL_NEAREST : GL_LINEAR);
+                // A margin of half a percent is left off each side of the picture (and the rest stretched over the half): the
+                // columns at the very edge held the backdrop (the ocean's blue) where the scene had moved sideways, and
+                // an edge of a texture blended with what is beyond it.
+                const int margin = std::max(eye_w_ / 200, 2);
+                glBlitFramebuffer(margin, 0, eye_w_ - margin, eye_h_, e ? win_w - half : 0, 0, e ? win_w : half, win_h,
+                                  GL_COLOR_BUFFER_BIT, GL_LINEAR);
             }
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
         }
