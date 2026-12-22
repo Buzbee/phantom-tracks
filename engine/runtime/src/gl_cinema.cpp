@@ -265,13 +265,14 @@ void main() {
 // Stereoscopic 3D: the scene's vertices move sideways for each eye (third_party/CMakeLists.txt), and where the polygons no longer
 // meet the 3D picture has a pixel with no polygon (alpha 0), which shows the 2D layer under the 3D (the ocean) as a thin line
 // along a seam or a strip at the picture's edge. A pixel like that between two covered ones within a few pixels (across, or up
-// and down) takes their colours, and one at the left or right edge, the nearest covered one inwards. Pixels elsewhere stay.
+// and down) takes their colours, a wider hole (up to 8% of the picture) between two covered pixels of alike colour the same, and one at the left or right edge, the nearest covered one inwards. Pixels elsewhere stay.
 constexpr const char* kFillFragment = R"(
 in vec2 uv;
 out vec4 color;
 uniform sampler2D uColor;
 uniform float uCrack;  // how many pixels across a crack can be
 uniform float uEdge;   // how many pixels from the left or right edge a gap can be
+uniform float uWide;   // how many pixels across a hole can be when the picture on both sides of it is alike
 const int kSteps = 16;
 
 // The nearest covered pixel from p along dir: its colour, and how far it is (w: 0 when there is none within limit).
@@ -298,6 +299,13 @@ void main() {
     float across = l.w > 0.0 && r.w > 0.0 ? l.w + r.w : 1e9, updown = u.w > 0.0 && d.w > 0.0 ? u.w + d.w : 1e9;
     if (across < 1e9 && across <= updown) { color = vec4(mix(l.rgb, r.rgb, l.w / across), 1.0); return; }
     if (updown < 1e9) { color = vec4(mix(u.rgb, d.rgb, u.w / updown), 1.0); return; }
+    // A hole wider than a crack (ground that moved away from behind a nearer thing): filled across when both sides look alike,
+    // which a gap of sky between two things does not.
+    vec4 lw = reach(p, ivec2(-1, 0), uWide, size), rw = reach(p, ivec2(1, 0), uWide, size);
+    if (lw.w > 0.0 && rw.w > 0.0 && distance(lw.rgb, rw.rgb) < 0.35) {
+        color = vec4(mix(lw.rgb, rw.rgb, lw.w / (lw.w + rw.w)), 1.0);
+        return;
+    }
     if (float(p.x) < uEdge) {
         vec4 e = reach(p, ivec2(1, 0), uEdge, size);
         if (e.w > 0.0) { color = vec4(e.rgb, 1.0); return; }
@@ -603,6 +611,7 @@ void GlCinema::post(unsigned color, unsigned depth, int w, int h, int scale) {
         glUniform1i(glGetUniformLocation(fill_program_, "uColor"), 0);
         glUniform1f(glGetUniformLocation(fill_program_, "uCrack"), 2.0f * float(std::max(scale, 1)) + 1.0f);
         glUniform1f(glGetUniformLocation(fill_program_, "uEdge"), 0.06f * float(w));
+        glUniform1f(glGetUniformLocation(fill_program_, "uWide"), 0.08f * float(w));
         glDrawArrays(GL_TRIANGLES, 0, 3);
     }
 
