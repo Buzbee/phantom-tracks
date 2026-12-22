@@ -1295,8 +1295,11 @@ unsigned RuntimeImpl::render_eye(int eye, double x) {
     if (eye == 0 && melonDS::FfccStereoWCount > 64) {
         const double mean = melonDS::FfccStereoWSum / double(melonDS::FfccStereoWCount) / 65536.0;
         // (A cut to a scene at another distance takes the plane there at once, else it drifts.)
-        stereo_depth_ = stereo_depth_ <= 0.0 || mean > stereo_depth_ * 1.8 || mean < stereo_depth_ / 1.8
-                            ? mean : stereo_depth_ + 0.1 * (mean - stereo_depth_);
+        // Inside 12% of it the plane stays put, and past that it follows slowly: the scene's average moves as Link and the
+        // camera do, and a plane that followed each step shook the whole picture sideways.
+        const double ratio = stereo_depth_ > 0.0 ? mean / stereo_depth_ : 0.0;
+        if (stereo_depth_ <= 0.0 || ratio > 1.8 || ratio < 1.0 / 1.8) stereo_depth_ = mean;
+        else if (ratio > 1.12 || ratio < 1.0 / 1.12) stereo_depth_ += 0.03 * (mean - stereo_depth_);
     }
     return tex;
 }

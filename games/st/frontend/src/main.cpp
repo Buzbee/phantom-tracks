@@ -2543,7 +2543,7 @@ private:
         };
         if (hold() && have_last_) {
             while (hold()) {
-                if (gl_) draw(last_, false);
+                if (gl_) draw_held();
                 SDL_Delay(gl_ ? 1 : 16);
             }
             next_ = {}, perf_end_ = {};
@@ -2562,16 +2562,19 @@ private:
     // behind; otherwise the frame as it is.
     void present(const ntr::Frame& frame, double x, bool game_frame) {
         // Stereoscopic 3D (OpenGL renderer): the scene drawn for each eye, and the picture once for each (draw_eye_), side by
-        // side in the window (GlPresenter::stereo_eye). Not in the title's two-screen 3D, which stays flat.
+        // side in the window (GlPresenter::stereo_eye). In the two-screen 3D (the title, cutscenes) the screen being drawn has depth and
+        // the other, a held copy of the left eye's picture, is flat.
         int stereo = 0, depth = 4;
         {
             std::lock_guard<std::mutex> lock(s_.view_mutex);
             stereo = s_.view.stereo, depth = s_.view.stereo_depth;
         }
-        if (rt_) rt_->set_stereo(frame.gl_texture && !dual_3d_ && stereo ? float(depth) * 0.005f : 0.0f, 1.0f);
-        if (stereo && frame.gl_texture && !dual_3d_ && rt_) {
+        if (rt_) rt_->set_stereo(frame.gl_texture && stereo ? float(depth) * 0.005f : 0.0f, 1.0f);
+        last_stereo_ = false;
+        if (stereo && frame.gl_texture && rt_) {
             const unsigned left = rt_->render_eye(0, x), right = rt_->render_eye(1, x);
             if (left && right) {
+                last_eye_tex_[0] = left, last_eye_tex_[1] = right, last_stereo_ = true;
                 for (int eye = 0; eye < 2; eye++) {
                     ntr::Frame seen = frame;
                     seen.gl_texture = eye ? right : left;
@@ -2594,6 +2597,29 @@ private:
         draw(between, game_frame);
     }
 
+    // The last picture drawn again with the menu over it (the pause in this menu): with stereoscopic 3D on, once for each eye
+    // from the eyes' last pictures, as present() draws them, else as it is.
+    void draw_held() {
+        int stereo = 0;
+        {
+            std::lock_guard<std::mutex> lock(s_.view_mutex);
+            stereo = s_.view.stereo;
+        }
+        if (stereo && last_stereo_ && last_.gl_texture && last_eye_tex_[0] && last_eye_tex_[1]) {
+            for (int eye = 0; eye < 2; eye++) {
+                ntr::Frame seen = last_;
+                seen.gl_texture = last_eye_tex_[eye];
+                draw_eye_ = eye, draw_eye_full_ = stereo == 2;
+                gl_->stereo_eye(eye);
+                draw(seen, false);
+            }
+            gl_->stereo_eye(-1);
+            draw_eye_ = -1;
+            return;
+        }
+        draw(last_, false);
+    }
+
     // 3D at 120-240 Hz: the pictures between this emulated frame and the next, while pace() waits. They are drawn on a
     // clock of their own at the display's rate (144 and 165 are not multiples of the DS's rate, so a frame gets two
     // or three); a moment that passed while the game ran is skipped. The swap does not wait for the display
@@ -2612,6 +2638,9 @@ private:
         }
     }
 
+    // The last picture's two eyes, for the menu's pause (draw_held), which draws the held picture again.
+    unsigned last_eye_tex_[2] = {0, 0};
+    bool last_stereo_ = false;
     int draw_eye_ = -1;           // stereoscopic 3D: the eye being drawn (-1: not stereo), and whether its picture is half the window's
     bool draw_eye_full_ = false;  // width (SbS Full) rather than the whole window's (squeezed)
     double display_hz_ = 0;  // 3D at the display's rate: 120, 144, 165 or 240 pictures a second (0: off, or 60)
