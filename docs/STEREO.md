@@ -38,3 +38,5 @@ screen and the menu sit at the screen plane. The two pictures go side by side in
 - The depth and the plane are not tuned by playing: depth 4 and the scene's average depth are a first guess.
 
 - Depth of field (the cinema post pass) is off while stereoscopic 3D is on: it blurs each eye's picture on its own, which is distracting in 3D. The cinema bars are not affected.
+
+- The cracks and wedges came from the W the vertex shift used: the DS hands on a clip W normalized for each polygon (to fit 16 bits), so neighbouring polygons moved by different amounts and opened seams that showed the ocean polygon behind. The shift now uses each vertex's own W (the W-buffer's Z, 20.12), and the plane is at the harmonic mean of those. Only W-buffer frames are moved; a Z-buffer frame stays flat.

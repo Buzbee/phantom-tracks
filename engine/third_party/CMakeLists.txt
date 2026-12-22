@@ -166,7 +166,7 @@ ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "GPU3D.RenderFrameIdentical)\n"
 ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "        BuildPolygons(&PolygonList[0], npolys, captureinfo);\n"
   "        FfccStereoWSum = 0.0, FfccStereoWCount = 0; // ffcc patch\n        BuildPolygons(&PolygonList[0], npolys, captureinfo);\n")
 ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "    u32 w = poly->FinalW[vid];\n"
-  "    u32 w = poly->FinalW[vid];\n    if (w != 65536) FfccStereoWSum += 65536.0 / double(w), FfccStereoWCount++; // ffcc patch: stereoscopic 3D\n")
+  "    u32 w = poly->FinalW[vid];\n    if (w != 65536 && poly->WBuffer && z != 0) FfccStereoWSum += 4096.0 / double(z), FfccStereoWCount++; // ffcc patch: stereoscopic 3D\n")
 ffcc_write_patched(gpu3d_gl_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_OpenGL.cpp)
 
 # GPU_OpenGL.cpp: with FfccWideExtra set, the final output (both screens' layers) is (256 + 2 * extra) pixels wide: engine
@@ -837,13 +837,14 @@ ffcc_patch(shader_3DRenderVS 3DRenderVS.glsl "    fPolygonAttr = ivec3(vPolygonA
 # space a vertex moves sideways by x * (w - y), which is x * (1 - y / w) after the divide: nothing at the plane, nearer
 # things to one side and farther ones to the other, so the two eyes' pictures differ by the depth. An orthographic
 # polygon (W 1.0: the 2D drawn through the 3D engine) stays as it is.
-# The move has to be this straight line in clip space (x and W): then a triangle goes to a triangle and neighbouring polygons
-# still meet, as they do on the DS. A limit on how far the near ones move (tried) opens cracks between them, which show the
-# backdrop (the 2D ocean layer under the 3D) as thin blue lines.
+# The move is a straight line in clip space (x and W): then a triangle goes to a triangle. It uses each vertex's own W (the
+# W-buffer's Z, in 20.12): the clip W the DS hands on is normalized for each polygon to fit 16 bits (a power of two apart from
+# polygon to polygon), and a move by that left neighbouring polygons moved by different amounts, seams and wedges that showed
+# the ocean polygon behind. A Z-buffer frame has no such W: it is not moved (flat).
 ffcc_patch(shader_3DRenderVS 3DRenderVS.glsl "in uvec4 vPosition;\n"
   "uniform vec3 uFfccStereo; // ffcc patch: stereoscopic 3D\n\nin uvec4 vPosition;\n")
 ffcc_patch(shader_3DRenderVS 3DRenderVS.glsl "    fpos.xyz *= fpos.w;\n"
-  "    fpos.xyz *= fpos.w;\n    if (uFfccStereo.x != 0.0 && abs(fpos.w - 1.0) > 0.0005) // ffcc patch: stereoscopic 3D\n        fpos.x += uFfccStereo.x * (fpos.w - uFfccStereo.y);\n")
+  "    fpos.xyz *= fpos.w;\n    if (uFfccStereo.x != 0.0 && abs(fpos.w - 1.0) > 0.0005) // ffcc patch: stereoscopic 3D\n    {\n#ifdef WBuffer\n        float ffccW = max(float(vPosition.z << zshift) / 4096.0, 0.01); // the polygon's own W: fpos.w is normalized for each polygon\n        fpos.x += uFfccStereo.x * fpos.w * (1.0 - uFfccStereo.y / ffccW);\n#endif\n    }\n")
 ffcc_write_patched(shader_3DRenderVS ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/3DRenderVS.glsl)
 
 # The phone: OpenGL ES 3.2 copies of all of them (ours where patched above), made by gles_shaders.cmake. NTR_GLES_SHADERS
