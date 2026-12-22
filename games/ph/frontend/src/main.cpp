@@ -2863,10 +2863,15 @@ private:
                    !s_.state_save.load() && !s_.state_load.load() && !s_.restart.load();
         };
         if (hold() && have_last_) {
+            // The picture is drawn again at the display's rate here (a swap each vertical blank), not as often as the loop
+            // can: the game itself paces its pictures, and swaps with no wait would tear the menu against a screen that
+            // moves, such as glasses that hold the picture in place as the head turns.
+            if (gl_) SDL_GL_SetSwapInterval(1);
             while (hold()) {
                 if (gl_) draw_held();
                 SDL_Delay(gl_ ? 1 : 16);
             }
+            if (gl_) SDL_GL_SetSwapInterval(0);
             next_ = {}, perf_end_ = {};
         }
     }
