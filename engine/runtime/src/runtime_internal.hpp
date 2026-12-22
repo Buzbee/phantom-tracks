@@ -99,6 +99,7 @@ public:
     void set_cpu_speed(int multiplier) override { pending_cpu_speed_ = multiplier; }
     void set_clock(int hour) override { pending_clock_ = hour; }
     void set_cinema(int bars, int depth_of_field) override;
+    void ensure_cinema();
     unsigned render_between(double x) override;
     void set_stereo(float separation, float convergence) override;
     unsigned render_eye(int eye, double x) override;

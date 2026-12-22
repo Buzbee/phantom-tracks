@@ -1250,15 +1250,19 @@ void RuntimeImpl::apply_video(VideoSettings s) {
                         : "");
 }
 
+// (The 3D picture's hook: made for the bars and the blur, and for the stereoscopic 3D's gap fill.)
+void RuntimeImpl::ensure_cinema() {
+    if (cinema_) return;
+    cinema_ = std::make_unique<GlCinema>();
+    melonDS::FfccPost3DContext = cinema_.get();
+    melonDS::FfccPost3DHook = [](void* self, unsigned color, unsigned depth, int w, int h, int scale) {
+        static_cast<GlCinema*>(self)->post(color, depth, w, h, scale);
+    };
+}
+
 void RuntimeImpl::set_cinema(int bars, int depth_of_field) {
-    if (!cinema_) {
-        if (!bars && !depth_of_field) return;
-        cinema_ = std::make_unique<GlCinema>();
-        melonDS::FfccPost3DContext = cinema_.get();
-        melonDS::FfccPost3DHook = [](void* self, unsigned color, unsigned depth, int w, int h, int scale) {
-            static_cast<GlCinema*>(self)->post(color, depth, w, h, scale);
-        };
-    }
+    if (!cinema_ && !bars && !depth_of_field) return;
+    ensure_cinema();
     cinema_->bars_mode = bars;
     cinema_->dof_mode = depth_of_field;
 }
@@ -1274,6 +1278,8 @@ unsigned RuntimeImpl::render_between(double x) {
 void RuntimeImpl::set_stereo(float separation, float convergence) {
     stereo_separation_ = std::clamp(separation, 0.0f, 0.2f);
     stereo_convergence_ = std::clamp(convergence, 0.25f, 4.0f);
+    if (stereo_separation_ > 0.0f) ensure_cinema();
+    if (cinema_) cinema_->stereo_fill = stereo_separation_ > 0.0f;
 }
 
 unsigned RuntimeImpl::render_eye(int eye, double x) {
