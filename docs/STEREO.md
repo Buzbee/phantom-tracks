@@ -30,6 +30,6 @@ screen and the menu sit at the screen plane. The two pictures go side by side in
 ## Not done
 
 - Anaglyph, top-and-bottom and other packings: side by side only.
-- The two-screen 3D (the title, cutscenes) gives the screen being drawn depth; the other is a held copy of the left eye's picture, so it is flat. A frame the renderer could not draw for each eye stays flat. The pause in the menu draws each eye from its last picture.
+- The two-screen 3D (the title, cutscenes) stays flat: the game draws it as two held pictures, which flickered when drawn for each eye. A frame the renderer could not draw for each eye stays flat too. The menu is drawn into each eye's picture on one clock, and the mouse maps into the half it is over.
 - The mouse and touch map to the layout of one eye (SbS Full: the left half of the window).
 - The depth and the plane are not tuned by playing: depth 4 and the scene's average depth are a first guess.

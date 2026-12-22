@@ -157,6 +157,16 @@ extern "C" int ffcc_join_screens;  // (melonDS, third_party/CMakeLists.txt: two-
 #include "ntr/seam_union.h"   // (the union: ffcc_seam_union, ffcc_union_bad)
 
 namespace {
+// The menu is drawn into each eye's picture with stereoscopic 3D on, side by side in the window: the mouse's place in the
+// half it is in is its place in the menu.
+float menu_x(float x, int stereo, float window_w) {
+    if (stereo == 0 || window_w <= 1.0f) return x;
+    const float half = window_w * 0.5f;
+    return std::fmod(x, half) * 2.0f;
+}
+}  // namespace
+
+namespace {
 
 #ifdef ST_BUILD_LABEL
 constexpr char kTitle[] = "The Legend of Zelda: Spirit Tracks - " ST_BUILD_LABEL;
@@ -2478,7 +2488,7 @@ private:
             ms.rom_name = s_.rom_name;
             ms.fps_now = float(ntr::pad::game_fps10.load()) / 10.0f;
             const int layer = view.layout == Layout::Top ? 0 : 1;  // the screen the player looks at
-            menu.draw(*gl_, ms, float(w), float(h), ui, menu_art_, SDL_GetTicks(),
+            menu.draw(*gl_, ms, float(w), float(h), ui, menu_art_, draw_eye_ >= 0 && pair_ticks_ ? pair_ticks_ : SDL_GetTicks(),
                       [&](int slot, const ntr::Rect& r) { gl_->thumbnail(slot, layer, r); }, &menu_motion_);
         } else {
             menu_motion_ = {};
@@ -2562,19 +2572,19 @@ private:
     // behind; otherwise the frame as it is.
     void present(const ntr::Frame& frame, double x, bool game_frame) {
         // Stereoscopic 3D (OpenGL renderer): the scene drawn for each eye, and the picture once for each (draw_eye_), side by
-        // side in the window (GlPresenter::stereo_eye). In the two-screen 3D (the title, cutscenes) the screen being drawn has depth and
-        // the other, a held copy of the left eye's picture, is flat.
+        // side in the window (GlPresenter::stereo_eye). Not in the two-screen 3D (the title, cutscenes), which stays flat.
         int stereo = 0, depth = 4;
         {
             std::lock_guard<std::mutex> lock(s_.view_mutex);
             stereo = s_.view.stereo, depth = s_.view.stereo_depth;
         }
-        if (rt_) rt_->set_stereo(frame.gl_texture && stereo ? float(depth) * 0.005f : 0.0f, 1.0f);
+        if (rt_) rt_->set_stereo(frame.gl_texture && !dual_3d_ && stereo ? float(depth) * 0.005f : 0.0f, 1.0f);
         last_stereo_ = false;
-        if (stereo && frame.gl_texture && rt_) {
+        if (stereo && frame.gl_texture && !dual_3d_ && rt_) {
             const unsigned left = rt_->render_eye(0, x), right = rt_->render_eye(1, x);
             if (left && right) {
                 last_eye_tex_[0] = left, last_eye_tex_[1] = right, last_stereo_ = true;
+                pair_ticks_ = SDL_GetTicks();
                 for (int eye = 0; eye < 2; eye++) {
                     ntr::Frame seen = frame;
                     seen.gl_texture = eye ? right : left;
@@ -2606,6 +2616,7 @@ private:
             stereo = s_.view.stereo;
         }
         if (stereo && last_stereo_ && last_.gl_texture && last_eye_tex_[0] && last_eye_tex_[1]) {
+            pair_ticks_ = SDL_GetTicks();
             for (int eye = 0; eye < 2; eye++) {
                 ntr::Frame seen = last_;
                 seen.gl_texture = last_eye_tex_[eye];
@@ -2641,6 +2652,7 @@ private:
     // The last picture's two eyes, for the menu's pause (draw_held), which draws the held picture again.
     unsigned last_eye_tex_[2] = {0, 0};
     bool last_stereo_ = false;
+    uint64_t pair_ticks_ = 0;     // the menu's clock for both eyes of a picture: one moment, or its animation shifts one eye from the other
     int draw_eye_ = -1;           // stereoscopic 3D: the eye being drawn (-1: not stereo), and whether its picture is half the window's
     bool draw_eye_full_ = false;  // width (SbS Full) rather than the whole window's (squeezed)
     double display_hz_ = 0;  // 3D at the display's rate: 120, 144, 165 or 240 pictures a second (0: off, or 60)
@@ -4850,7 +4862,7 @@ int main(int argc, char** argv) {
                         press_from_menu = true;
                         menu.pad_hints = false;
                         ntr::MenuState ms = menu_state();
-                        menu_done(ms, menu.click(e.button.x * density, e.button.y * density, float(win_pw), float(win_ph),
+                        menu_done(ms, menu.click(menu_x(e.button.x * density, settings.stereo, float(win_pw)), e.button.y * density, float(win_pw), float(win_ph),
                                                  ui, ms));
                     } else if (!menu.open && e.button.button == SDL_BUTTON_LEFT && shared.single_now.load() &&
                                !single_map_capture) {  // on the Single minimap?
@@ -4885,7 +4897,7 @@ int main(int argc, char** argv) {
                     menu.pad_hints = false;
                     {
                         const ntr::MenuState ms = menu_state();
-                        menu.hover(e.motion.x * density, e.motion.y * density, float(win_pw), float(win_ph), ui, ms);
+                        menu.hover(menu_x(e.motion.x * density, settings.stereo, float(win_pw)), e.motion.y * density, float(win_pw), float(win_ph), ui, ms);
                     }
                     publish(false);
                     break;
