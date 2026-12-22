@@ -111,8 +111,9 @@ public:
     // each into a picture of its own `width` x `height` that begin() was given. end() of the right eye puts the two in the
     // window's halves (squeezed to fit when they are as wide as the window) and shows it. -1: not stereo.
     void stereo_eye(int eye) { stereo_eye_ = eye; }
-    // The share of each eye picture's width left off each side at the blit (the gap the sideways move leaves at the edges).
-    void stereo_margin(float share) { stereo_margin_ = share; }
+    // The share of each eye picture's width left off at the blit: `gap` on the side the sideways move uncovers what is behind
+    // (the left eye's left, the right eye's right), `other` on the other.
+    void stereo_margin(float gap, float other) { stereo_margin_ = gap, stereo_margin_other_ = other; }
     void end();
     // What is drawn so far this picture, the whole window (before end(): a scripted run's picture of a menu drawn
     // over the game). 0xAARRGGBB rows, top to bottom.
@@ -199,7 +200,7 @@ private:
     int width_ = 1, height_ = 1;
     // Stereoscopic 3D (stereo_eye): the eye being drawn, and each eye's picture (a texture and a framebuffer, of that size).
     int stereo_eye_ = -1;
-    float stereo_margin_ = 0.005f;
+    float stereo_margin_ = 0.012f, stereo_margin_other_ = 0.002f;
     unsigned eye_tex_[2] = {0, 0}, eye_fbo_[2] = {0, 0};
     int eye_w_ = 0, eye_h_ = 0;
     void ensure_eye_pictures(int width, int height);

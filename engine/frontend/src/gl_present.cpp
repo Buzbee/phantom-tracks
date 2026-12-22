@@ -1255,11 +1255,13 @@ void GlPresenter::end() {
             const int half = win_w / 2;
             for (int e = 0; e < 2; e++) {
                 glBindFramebuffer(GL_READ_FRAMEBUFFER, eye_fbo_[e]);
-                // A margin is left off each side of the picture (and the rest stretched over the half): the columns at the
-                // very edge held the backdrop (the ocean's blue) where the scene had moved sideways, and an edge of a
-                // texture blended with what is beyond it.
-                const int margin = std::max(int(std::lround(double(eye_w_) * stereo_margin_)), 2);
-                glBlitFramebuffer(margin, 0, eye_w_ - margin, eye_h_, e ? win_w - half : 0, 0, e ? win_w : half, win_h,
+                // A margin is left off each side of the picture (and the rest stretched over the half), the wider one on the
+                // side the move uncovers what is behind the nearer ground (the ocean's blue); the other holds the edge of
+                // a texture, blended with what is beyond it.
+                const int gap = std::max(int(std::lround(double(eye_w_) * stereo_margin_)), 2);
+                const int other = std::max(int(std::lround(double(eye_w_) * stereo_margin_other_)), 1);
+                const int left = e ? other : gap, right = e ? gap : other;
+                glBlitFramebuffer(left, 0, eye_w_ - right, eye_h_, e ? win_w - half : 0, 0, e ? win_w : half, win_h,
                                   GL_COLOR_BUFFER_BIT, GL_LINEAR);
             }
             glBindFramebuffer(GL_FRAMEBUFFER, 0);

@@ -265,20 +265,13 @@ void main() {
 // Stereoscopic 3D: the scene's vertices move sideways for each eye (third_party/CMakeLists.txt), and where the polygons no longer
 // meet the 3D picture has a pixel with no polygon (alpha 0), which shows the 2D layer under the 3D (the ocean) as a thin line
 // along a seam or a strip at the picture's edge. A pixel like that between two covered ones within a few pixels (across, or up
-// and down) takes their colours, a wider hole (up to 8% of the picture) between two covered pixels of alike colour the same, and one at the left or right edge, the nearest covered one inwards. At the edge the move uncovers (the left eye's left, the right
-// eye's right) a covered pixel much farther than one inwards of it (the ocean polygon behind the ground) takes that one's colour.
-// Pixels elsewhere stay.
+// and down) takes their colours, and one at the left or right edge, the nearest covered one inwards. Pixels elsewhere stay.
 constexpr const char* kFillFragment = R"(
 in vec2 uv;
 out vec4 color;
 uniform sampler2D uColor;
 uniform float uCrack;  // how many pixels across a crack can be
 uniform float uEdge;   // how many pixels from the left or right edge a gap can be
-uniform float uWide;   // how many pixels across a hole can be when the picture on both sides of it is alike
-uniform sampler2D uScene;  // the 3D picture's depth (the DS's w-buffer: it goes with the distance)
-uniform int uHasScene;
-uniform float uSide;   // -1: the left edge is where this eye's move uncovers what is behind (the left eye's), 1: the right
-uniform float uBand;   // how many pixels from that edge
 const int kSteps = 16;
 
 // The nearest covered pixel from p along dir: its colour, and how far it is (w: 0 when there is none within limit).
@@ -299,33 +292,12 @@ void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
     vec4 c = texelFetch(uColor, p, 0);
     ivec2 size = textureSize(uColor, 0);
-    // At this eye's edge the move uncovers what was behind the nearer ground: pixels of the far polygons there (the ocean) beside
-    // much nearer ones inwards take the nearer one's colour (the ground goes on to the edge).
-    if (c.a > 0.0 && uHasScene != 0 && (uSide < 0.0 ? float(p.x) < uBand : float(size.x - 1 - p.x) < uBand)) {
-        float dp = texelFetch(uScene, p, 0).r;
-        if (dp > 0.0) {
-            float stride = max(1.0, uBand / 24.0);
-            for (int i = 1; i <= 24; i++) {
-                ivec2 q = p + ivec2(int(floor(float(i) * stride)) * (uSide < 0.0 ? 1 : -1), 0);
-                if (q.x < 0 || q.x >= size.x || float(i) * stride > uBand) break;
-                float dq = texelFetch(uScene, q, 0).r;
-                if (dq > 0.0 && dq < 0.8 * dp) { color = vec4(texelFetch(uColor, q, 0).rgb, 1.0); return; }
-            }
-        }
-    }
     if (c.a > 0.0) { color = c; return; }
     vec4 l = reach(p, ivec2(-1, 0), uCrack, size), r = reach(p, ivec2(1, 0), uCrack, size);
     vec4 u = reach(p, ivec2(0, 1), uCrack, size), d = reach(p, ivec2(0, -1), uCrack, size);
     float across = l.w > 0.0 && r.w > 0.0 ? l.w + r.w : 1e9, updown = u.w > 0.0 && d.w > 0.0 ? u.w + d.w : 1e9;
     if (across < 1e9 && across <= updown) { color = vec4(mix(l.rgb, r.rgb, l.w / across), 1.0); return; }
     if (updown < 1e9) { color = vec4(mix(u.rgb, d.rgb, u.w / updown), 1.0); return; }
-    // A hole wider than a crack (ground that moved away from behind a nearer thing): filled across when both sides look alike,
-    // which a gap of sky between two things does not.
-    vec4 lw = reach(p, ivec2(-1, 0), uWide, size), rw = reach(p, ivec2(1, 0), uWide, size);
-    if (lw.w > 0.0 && rw.w > 0.0 && distance(lw.rgb, rw.rgb) < 0.35) {
-        color = vec4(mix(lw.rgb, rw.rgb, lw.w / (lw.w + rw.w)), 1.0);
-        return;
-    }
     if (float(p.x) < uEdge) {
         vec4 e = reach(p, ivec2(1, 0), uEdge, size);
         if (e.w > 0.0) { color = vec4(e.rgb, 1.0); return; }
@@ -631,15 +603,6 @@ void GlCinema::post(unsigned color, unsigned depth, int w, int h, int scale) {
         glUniform1i(glGetUniformLocation(fill_program_, "uColor"), 0);
         glUniform1f(glGetUniformLocation(fill_program_, "uCrack"), 2.0f * float(std::max(scale, 1)) + 1.0f);
         glUniform1f(glGetUniformLocation(fill_program_, "uEdge"), 0.06f * float(w));
-        glUniform1f(glGetUniformLocation(fill_program_, "uWide"), 0.08f * float(w));
-        glActiveTexture(GL_TEXTURE1);
-        glBindTexture(GL_TEXTURE_2D, depth);
-        glBindSampler(1, 0);
-        glUniform1i(glGetUniformLocation(fill_program_, "uScene"), 1);
-        glUniform1i(glGetUniformLocation(fill_program_, "uHasScene"), depth ? 1 : 0);
-        glUniform1f(glGetUniformLocation(fill_program_, "uSide"), melonDS::FfccStereo[0] < 0.0f ? -1.0f : 1.0f);
-        glUniform1f(glGetUniformLocation(fill_program_, "uBand"), 0.10f * float(w));
-        glActiveTexture(GL_TEXTURE0);
         glDrawArrays(GL_TRIANGLES, 0, 3);
     }
 
