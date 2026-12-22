@@ -154,8 +154,9 @@ ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "            glDrawArrays(GL_TRIANGLES,
 # sheared sideways in 3DRenderVS: FfccStereo[0] is the eye's half separation (signed, in clip units; 0 is off) and
 # FfccStereo[1] the W of the zero-parallax plane, which uniform uFfccStereo carries (set when the program is chosen, and
 # RenderFrame chooses it afresh each frame). FfccStereoForce draws a frame again although the scene did not change (the other
-# eye's). The vertices' W (perspective ones; an orthographic polygon's is 1.0) are summed as the vertex buffer is built, for
-# the runtime to put the plane at the scene's average depth.
+# eye's). The reciprocals of the vertices' W (perspective ones; an orthographic polygon's is 1.0) are summed as the vertex buffer is
+# built, for the runtime to put the plane at the scene's harmonic mean depth (nearer than the plain mean, so the nearest
+# ground moves less and leaves a smaller gap at the edges).
 ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "void GLRenderer3D::UseRenderShader(bool wbuffer)\n{\n"
   "float FfccStereo[2] = {0.0f, 1.0f}; // ffcc patch: stereoscopic 3D\nbool FfccStereoForce = false;\ndouble FfccStereoWSum = 0.0;\nunsigned FfccStereoWCount = 0;\n\nvoid GLRenderer3D::UseRenderShader(bool wbuffer)\n{\n")
 ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "    glUseProgram(RenderShader[flags]);\n    CurShaderID = flags;\n"
@@ -165,7 +166,7 @@ ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "GPU3D.RenderFrameIdentical)\n"
 ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "        BuildPolygons(&PolygonList[0], npolys, captureinfo);\n"
   "        FfccStereoWSum = 0.0, FfccStereoWCount = 0; // ffcc patch\n        BuildPolygons(&PolygonList[0], npolys, captureinfo);\n")
 ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "    u32 w = poly->FinalW[vid];\n"
-  "    u32 w = poly->FinalW[vid];\n    if (w != 65536) FfccStereoWSum += double(w), FfccStereoWCount++; // ffcc patch: stereoscopic 3D\n")
+  "    u32 w = poly->FinalW[vid];\n    if (w != 65536) FfccStereoWSum += 65536.0 / double(w), FfccStereoWCount++; // ffcc patch: stereoscopic 3D\n")
 ffcc_write_patched(gpu3d_gl_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_OpenGL.cpp)
 
 # GPU_OpenGL.cpp: with FfccWideExtra set, the final output (both screens' layers) is (256 + 2 * extra) pixels wide: engine
@@ -836,14 +837,13 @@ ffcc_patch(shader_3DRenderVS 3DRenderVS.glsl "    fPolygonAttr = ivec3(vPolygonA
 # space a vertex moves sideways by x * (w - y), which is x * (1 - y / w) after the divide: nothing at the plane, nearer
 # things to one side and farther ones to the other, so the two eyes' pictures differ by the depth. An orthographic
 # polygon (W 1.0: the 2D drawn through the 3D engine) stays as it is.
-# What a vertex moves is capped on the near side, to 1.25 times what the far side's most is (NDC: x * (1 - y / w) grows without
-# end as W gets small): the ground at the bottom of the view moved so far that a wedge of the backdrop (the ocean) showed at the
-# edge it moved from. The gap that is left is at most 0.31 of the separation in the picture's width, and the blit leaves that
-# off each side (GlPresenter::stereo_margin).
+# The move has to be this straight line in clip space (x and W): then a triangle goes to a triangle and neighbouring polygons
+# still meet, as they do on the DS. A limit on how far the near ones move (tried) opens cracks between them, which show the
+# backdrop (the 2D ocean layer under the 3D) as thin blue lines.
 ffcc_patch(shader_3DRenderVS 3DRenderVS.glsl "in uvec4 vPosition;\n"
   "uniform vec3 uFfccStereo; // ffcc patch: stereoscopic 3D\n\nin uvec4 vPosition;\n")
 ffcc_patch(shader_3DRenderVS 3DRenderVS.glsl "    fpos.xyz *= fpos.w;\n"
-  "    fpos.xyz *= fpos.w;\n    if (uFfccStereo.x != 0.0 && abs(fpos.w - 1.0) > 0.0005) // ffcc patch: stereoscopic 3D\n        fpos.x += uFfccStereo.x * max(fpos.w - uFfccStereo.y, -1.25 * fpos.w);\n")
+  "    fpos.xyz *= fpos.w;\n    if (uFfccStereo.x != 0.0 && abs(fpos.w - 1.0) > 0.0005) // ffcc patch: stereoscopic 3D\n        fpos.x += uFfccStereo.x * (fpos.w - uFfccStereo.y);\n")
 ffcc_write_patched(shader_3DRenderVS ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/3DRenderVS.glsl)
 
 # The phone: OpenGL ES 3.2 copies of all of them (ours where patched above), made by gles_shaders.cmake. NTR_GLES_SHADERS

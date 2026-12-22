@@ -1293,7 +1293,7 @@ unsigned RuntimeImpl::render_eye(int eye, double x) {
     melonDS::FfccStereo[0] = 0.0f;
     melonDS::FfccStereoForce = false;
     if (eye == 0 && melonDS::FfccStereoWCount > 64) {
-        const double mean = melonDS::FfccStereoWSum / double(melonDS::FfccStereoWCount) / 65536.0;
+        const double mean = double(melonDS::FfccStereoWCount) / melonDS::FfccStereoWSum;  // the harmonic mean of W
         // (A cut to a scene at another distance takes the plane there at once, else it drifts.)
         // Inside 15% of it the plane stays put, and past that it follows very slowly: the scene's average moves as Link and the
         // camera do, and a plane that followed each step shook the whole picture sideways.

@@ -30,7 +30,7 @@ screen and the menu sit at the screen plane. The two pictures go side by side in
 ## Not done
 
 - Anaglyph, top-and-bottom and other packings: side by side only.
-- What a vertex moves is capped on the near side (1.25 times the far side's most), and the blit leaves a margin off each eye picture's sides for the gap that is left (0.31 of the separation, in the picture's width): the backdrop (the ocean's blue) showed at the edges where the nearer ground had moved away.
+- The zero-parallax plane is at the harmonic mean of the scene's W, which is nearer than the plain mean, so the nearest ground moves less sideways and leaves a smaller gap at the edges; the gap shows the 2D ocean layer under the 3D. The blit leaves a thin margin off each eye picture's sides for it (0.25% plus a tenth of the separation, in the picture's width). The move itself stays a straight line in clip space: a limit on the near side opened cracks between polygons, thin blue lines.
 - The two-screen 3D (the title, cutscenes) stays flat: the game draws it as two held pictures, which flickered when drawn for each eye. A frame the renderer could not draw for each eye stays flat too. The menu is drawn into each eye's picture on one clock, and the mouse maps into the half it is over.
 - The mouse and touch map to the layout of one eye (SbS Full: the left half of the window).
 - The depth and the plane are not tuned by playing: depth 4 and the scene's average depth are a first guess.
