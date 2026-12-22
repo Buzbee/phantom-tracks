@@ -36,3 +36,5 @@ screen and the menu sit at the screen plane. The two pictures go side by side in
 - The two-screen 3D (the title, cutscenes) stays flat: the game draws it as two held pictures, which flickered when drawn for each eye. A frame the renderer could not draw for each eye stays flat too. The menu is drawn into each eye's picture on one clock, and the mouse maps into the half it is over.
 - The mouse and touch map to the layout of one eye (SbS Full: the left half of the window).
 - The depth and the plane are not tuned by playing: depth 4 and the scene's average depth are a first guess.
+
+- Depth of field (the cinema post pass) is off while stereoscopic 3D is on: it blurs each eye's picture on its own, which is distracting in 3D. The cinema bars are not affected.

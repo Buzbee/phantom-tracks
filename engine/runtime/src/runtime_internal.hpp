@@ -291,6 +291,7 @@ private:
     std::unique_ptr<GlBetween> eyes_[2];     // stereoscopic 3D: each eye's picture (render_eye)
     float stereo_separation_ = 0.0f, stereo_convergence_ = 1.0f;
     double stereo_depth_ = 0.0;               // the scene's average W (1.0 is the DS's 4096), smoothed over frames
+    int dof_requested_ = 0;               // the depth of field set_cinema was given (it is off with stereoscopic 3D)
     std::unique_ptr<GlCinema> cinema_;    // bars and depth of field (set_cinema)
     LayerJobs layer_jobs_;  // the Single layout's layer renders (layer_jobs.hpp)  // frames between emulated frames (display_rate)
     double perf_host_s_ = 0, perf_max_s_ = 0;

@@ -1264,7 +1264,9 @@ void RuntimeImpl::set_cinema(int bars, int depth_of_field) {
     if (!cinema_ && !bars && !depth_of_field) return;
     ensure_cinema();
     cinema_->bars_mode = bars;
-    cinema_->dof_mode = depth_of_field;
+    dof_requested_ = depth_of_field;
+    // (Depth of field blurs each eye's picture on its own: with stereoscopic 3D on it is off.)
+    cinema_->dof_mode = stereo_separation_ > 0.0f ? 0 : depth_of_field;
 }
 
 unsigned RuntimeImpl::render_between(double x) {
@@ -1280,6 +1282,7 @@ void RuntimeImpl::set_stereo(float separation, float convergence) {
     stereo_convergence_ = std::clamp(convergence, 0.25f, 4.0f);
     if (stereo_separation_ > 0.0f) ensure_cinema();
     if (cinema_) cinema_->stereo_fill = stereo_separation_ > 0.0f;
+    if (cinema_) cinema_->dof_mode = stereo_separation_ > 0.0f ? 0 : dof_requested_;
 }
 
 unsigned RuntimeImpl::render_eye(int eye, double x) {
