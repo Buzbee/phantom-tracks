@@ -163,7 +163,7 @@ private:
     unsigned program_ = 0, vao_ = 0, vbo_ = 0, soft_tex_ = 0, font_tex_ = 0, hd_font_tex_ = 0, read_fbo_ = 0, thumb_tex_ = 0;
     // hold_wide(): each screen's last wide picture, a one-layer texture each (an Adreno 710 driver copies nothing into
     // a second layer), and a framebuffer to copy with
-    unsigned held_tex_[2] = {0, 0}, held_fbo_ = 0;
+    unsigned held_tex_[2][2] = {{0, 0}, {0, 0}}, held_fbo_ = 0;  // [eye][screen] (stereoscopic 3D: each eye keeps its own)
     int held_w_ = 0, held_h_ = 0;
     unsigned kept_tex_ = 0;  // keep_screen()'s copy
     int kept_w_ = 0, kept_h_ = 0;
@@ -200,6 +200,7 @@ private:
     int width_ = 1, height_ = 1;
     // Stereoscopic 3D (stereo_eye): the eye being drawn, and each eye's picture (a texture and a framebuffer, of that size).
     int stereo_eye_ = -1;
+    int held_eye() const { return stereo_eye_ > 0 ? 1 : 0; }  // (the held pictures of the eye being drawn)
     float stereo_margin_ = 0.012f, stereo_margin_other_ = 0.002f;
     unsigned eye_tex_[2] = {0, 0}, eye_fbo_[2] = {0, 0};
     int eye_w_ = 0, eye_h_ = 0;

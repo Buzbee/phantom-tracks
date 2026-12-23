@@ -2101,7 +2101,9 @@ private:
         // (Off by default: Spirit Tracks' fix for the gap its tall split view leaves between the screens. On with
         // --join-screens / join_screens=1 to see whether Phantom Hourglass's opening needs it.)
         ffcc_join_screens = dual_3d_ && s_.join_screens.load() ? 1 : 0;
-        if (count_game_frame && extra > 0 && frame.gl_texture && (moved || dual_3d_)) gl_->hold_wide(frame);
+        // (Stereoscopic 3D keeps each eye's own pictures: the left eye's pass decides, the right eye's follows it.)
+        if (count_game_frame) hold_wanted_ = extra > 0 && frame.gl_texture && (moved || dual_3d_);
+        if ((count_game_frame || (draw_eye_ > 0 && hold_wanted_)) && hold_wanted_ && frame.gl_texture) gl_->hold_wide(frame);
         const auto layer_wide = [&](int layer) { return extra > 0 && (dual_3d_ || layer == frame.wide_layer); };
         const auto layer_held = [&](int layer) { return dual_3d_ && layer != frame.wide_layer; };
 
@@ -2888,15 +2890,16 @@ private:
     // behind; otherwise the frame as it is.
     void present(const ntr::Frame& frame, double x, bool game_frame) {
         // Stereoscopic 3D (OpenGL renderer): the scene drawn for each eye, and the picture once for each (draw_eye_), side by
-        // side in the window (GlPresenter::stereo_eye). Not in the two-screen 3D (the title, cutscenes), which stays flat.
+        // side in the window (GlPresenter::stereo_eye).
+        // The two-screen 3D (the title, cutscenes) too: each eye keeps its own held picture of the other screen.
         int stereo = 0, depth = 4;
         {
             std::lock_guard<std::mutex> lock(s_.view_mutex);
             stereo = s_.view.stereo, depth = s_.view.stereo_depth;
         }
-        if (rt_) rt_->set_stereo(frame.gl_texture && !dual_3d_ && stereo ? float(depth) * 0.005f : 0.0f, 1.0f);
+        if (rt_) rt_->set_stereo(frame.gl_texture && stereo ? float(depth) * 0.005f : 0.0f, 1.0f);
         last_stereo_ = false;
-        if (stereo && frame.gl_texture && !dual_3d_ && rt_) {
+        if (stereo && frame.gl_texture && rt_) {
             const unsigned left = rt_->render_eye(0, x), right = rt_->render_eye(1, x);
             if (left && right) {
                 last_eye_tex_[0] = left, last_eye_tex_[1] = right, last_stereo_ = true;
@@ -3015,6 +3018,7 @@ private:
     int last_wide_layer_ = -1;    // two-screen 3D: the screen engine A was on last frame,
     int dual_run_ = 0;            // frames in a row it changed screens,
     int dual_still_ = 0;          // frames since it last did,
+    bool hold_wanted_ = false;    // this frame's pictures are kept for the two-screen 3D (hold_wide()), for the right eye too
     bool dual_3d_ = false;        // and whether the game is drawing its 3D on both screens
     ntr::TwoPictures two_pictures_;
     ntr::AutoSettle auto_settle_;

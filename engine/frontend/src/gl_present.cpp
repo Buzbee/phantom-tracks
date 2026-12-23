@@ -236,8 +236,9 @@ void GlPresenter::shutdown() {
     release_eye_pictures();
     glDeleteFramebuffers(1, &read_fbo_);
     if (held_fbo_) glDeleteFramebuffers(1, &held_fbo_);
-    for (unsigned& t : held_tex_)
-        if (t) glDeleteTextures(1, &t), t = 0;
+    for (auto& eye : held_tex_)
+        for (unsigned& t : eye)
+            if (t) glDeleteTextures(1, &t), t = 0;
     held_fbo_ = 0;
     if (kept_tex_) glDeleteTextures(1, &kept_tex_);
     kept_tex_ = 0, kept_w_ = kept_h_ = 0;
@@ -351,15 +352,16 @@ void GlPresenter::hold_wide(const ntr::Frame& frame) {
     glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &w);
     glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_HEIGHT, &h);
     if (w <= 0 || h <= 0) return;
-    if (!held_tex_[0] || w != held_w_ || h != held_h_) {
+    if (!held_tex_[0][0] || w != held_w_ || h != held_h_) {
         if (!held_fbo_) glGenFramebuffers(1, &held_fbo_);
-        for (unsigned& t : held_tex_) {
-            if (!t) glGenTextures(1, &t);
-            glBindTexture(GL_TEXTURE_2D_ARRAY, t);
-            glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, w, h, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        }
+        for (auto& eye : held_tex_)
+            for (unsigned& t : eye) {
+                if (!t) glGenTextures(1, &t);
+                glBindTexture(GL_TEXTURE_2D_ARRAY, t);
+                glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, w, h, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+                glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            }
         held_w_ = w, held_h_ = h;
     }
     glDisable(GL_SCISSOR_TEST);
@@ -367,7 +369,7 @@ void GlPresenter::hold_wide(const ntr::Frame& frame) {
     glFramebufferTextureLayer(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, frame.gl_texture, 0, frame.wide_layer);
     glReadBuffer(GL_COLOR_ATTACHMENT0);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, held_fbo_);
-    glFramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, held_tex_[frame.wide_layer], 0, 0);
+    glFramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, held_tex_[held_eye()][frame.wide_layer], 0, 0);
     const GLenum attachment = GL_COLOR_ATTACHMENT0;
     glDrawBuffers(1, &attachment);
     glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -377,8 +379,8 @@ void GlPresenter::hold_wide(const ntr::Frame& frame) {
 
 bool GlPresenter::keep_screen(const ntr::Frame& frame, int layer, bool held) {
     if (!frame.gl_texture || layer < 0 || layer > 1) return false;
-    const bool from_held = held && frame.wide_extra > 0 && held_tex_[layer];
-    const unsigned from = from_held ? held_tex_[layer] : frame.gl_texture;
+    const bool from_held = held && frame.wide_extra > 0 && held_tex_[held_eye()][layer];
+    const unsigned from = from_held ? held_tex_[held_eye()][layer] : frame.gl_texture;
     int w = 0, h = 0;
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D_ARRAY, from);
@@ -430,9 +432,9 @@ bool GlPresenter::kept_screen(const Rect& where, bool smooth, float u0, float v0
 void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, bool smooth, bool wide, bool held,
                          float v0, float v1, float c0, float c1) {
     glActiveTexture(GL_TEXTURE0);
-    const bool from_held = held && layer >= 0 && layer <= 1 && held_tex_[layer];
+    const bool from_held = held && layer >= 0 && layer <= 1 && held_tex_[held_eye()][layer];
     if (from_held) {
-        glBindTexture(GL_TEXTURE_2D_ARRAY, held_tex_[layer]);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, held_tex_[held_eye()][layer]);
     } else if (frame.top && frame.bottom) {
         glBindTexture(GL_TEXTURE_2D_ARRAY, soft_tex_);
         glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, 256, 192, 1, kEs ? GL_RGBA : GL_BGRA, GL_UNSIGNED_BYTE,
@@ -1409,7 +1411,8 @@ bool GlPresenter::recover(std::string& error) {
     ui_glyphs_.clear();
     for (unsigned& t : ui_image_tex_) t = 0;
     for (int& w : ui_image_w_) w = 0;
-    held_tex_[0] = held_tex_[1] = held_fbo_ = 0;
+    for (auto& eye : held_tex_) eye[0] = eye[1] = 0;
+    held_fbo_ = 0;
     kept_tex_ = 0, kept_w_ = kept_h_ = 0;
     label_tex_ = 0;
     for (int i = 0; i < kImageSlots; i++) image_tex_[i] = 0, image_w_[i] = image_h_[i] = 0;
