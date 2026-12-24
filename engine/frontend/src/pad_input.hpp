@@ -35,6 +35,8 @@ extern std::atomic<int> frame_rate;        // 3D frame rate (0 off, 1 60, 2 120,
 extern std::atomic<int> cinema_bars;       // cinema bars (0 off, 1 cutscenes, 2 always); -1: no change
 extern std::atomic<int> cinema_dof;        // depth of field (0 off, 1 cutscenes, 2 always); -1: no change
 extern std::atomic<int> fixes;             // the 3D fixes asked for (bits: 1 fewer seams, 2 stable textures); -1: no change
+extern std::atomic<int> stereo;            // stereoscopic 3D asked for (0 off, 1 side by side, 2 side by side full); -1: no change
+extern std::atomic<int> stereo_depth;      // its depth (1..10); -1: no change
 extern std::atomic<int> wide_mode;         // widescreen asked for (0 off, 1 16:9, 2 21:9, 3 16:10); -1: no change
 extern std::atomic<int> hd_text;           // HD vector dialogue text (0 off, 1 on); -1: no change
 extern std::atomic<int> subtitles;         // top text on touch (0 off, 1 on); -1: no change

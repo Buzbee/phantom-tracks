@@ -1251,6 +1251,21 @@ final class GameMenu {
                     prefs.edit().putInt("fixes", i).apply();
                     NativeInput.nativeSetFixes(i);
                 });
+        // Stereoscopic 3D (OpenGL renderer): the scene drawn for each eye, side by side in the window (NativeInput.nativeSetStereo).
+        final int stereo = Math.max(0, Math.min(2, prefs.getInt("stereo", 0)));
+        choiceRow(list, "graphics.stereo", null, new String[] {"Off", "SbS", "SbS Full"}, hardware ? stereo : 0,
+                new boolean[] {true, hardware, hardware}, i -> {
+                    prefs.edit().putInt("stereo", i).apply();
+                    NativeInput.nativeSetStereo(i);
+                });
+        final int stereoDepth = Math.max(1, Math.min(10, prefs.getInt("stereo_depth", 4)));
+        final boolean[] depthOn = new boolean[10];
+        java.util.Arrays.fill(depthOn, hardware);
+        choiceRow(list, "graphics.stereo_depth", null, new String[] {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"},
+                stereoDepth - 1, depthOn, i -> {
+                    prefs.edit().putInt("stereo_depth", i + 1).apply();
+                    NativeInput.nativeSetStereoDepth(i + 1);
+                });
         // The 3D frame rate (Off at first): the game draws its 3D at 30 fps; each new scene is first shown blended with
         // the one before. Each blended scene is built a second time, which weak phones feel.
         choiceRow(list, "graphics.frame_rate", null, ScopedPrefs.FRAME_RATE_NAMES, ScopedPrefs.getFrameRate(prefs), null,

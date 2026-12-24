@@ -1250,17 +1250,23 @@ void RuntimeImpl::apply_video(VideoSettings s) {
                         : "");
 }
 
+// (The 3D picture's hook: made for the bars and the blur, and for the stereoscopic 3D's gap fill.)
+void RuntimeImpl::ensure_cinema() {
+    if (cinema_) return;
+    cinema_ = std::make_unique<GlCinema>();
+    melonDS::FfccPost3DContext = cinema_.get();
+    melonDS::FfccPost3DHook = [](void* self, unsigned color, unsigned depth, int w, int h, int scale) {
+        static_cast<GlCinema*>(self)->post(color, depth, w, h, scale);
+    };
+}
+
 void RuntimeImpl::set_cinema(int bars, int depth_of_field) {
-    if (!cinema_) {
-        if (!bars && !depth_of_field) return;
-        cinema_ = std::make_unique<GlCinema>();
-        melonDS::FfccPost3DContext = cinema_.get();
-        melonDS::FfccPost3DHook = [](void* self, unsigned color, unsigned depth, int w, int h, int scale) {
-            static_cast<GlCinema*>(self)->post(color, depth, w, h, scale);
-        };
-    }
+    if (!cinema_ && !bars && !depth_of_field) return;
+    ensure_cinema();
     cinema_->bars_mode = bars;
-    cinema_->dof_mode = depth_of_field;
+    dof_requested_ = depth_of_field;
+    // (Depth of field blurs each eye's picture on its own: with stereoscopic 3D on it is off.)
+    cinema_->dof_mode = stereo_separation_ > 0.0f ? 0 : depth_of_field;
 }
 
 unsigned RuntimeImpl::render_between(double x) {
@@ -1269,6 +1275,47 @@ unsigned RuntimeImpl::render_between(double x) {
     if (!gl) return 0;
     if (!between_) between_ = std::make_unique<GlBetween>();
     return gx_->render_between(x, [&] { return between_->render(*gl); });
+}
+
+void RuntimeImpl::set_stereo(float separation, float convergence) {
+    stereo_separation_ = std::clamp(separation, 0.0f, 0.2f);
+    stereo_convergence_ = std::clamp(convergence, 0.25f, 4.0f);
+    if (stereo_separation_ > 0.0f) ensure_cinema();
+    if (cinema_) cinema_->stereo_fill = stereo_separation_ > 0.0f;
+    if (cinema_) cinema_->dof_mode = stereo_separation_ > 0.0f ? 0 : dof_requested_;
+}
+
+unsigned RuntimeImpl::render_eye(int eye, double x) {
+    if (stereo_separation_ <= 0.0f || eye < 0 || eye > 1) return 0;
+    auto* gl = dynamic_cast<melonDS::GLRenderer*>(&nds->GetRenderer());
+    if (!gl) return 0;
+    if (!eyes_[eye]) eyes_[eye] = std::make_unique<GlBetween>();
+    // The plane is where the scene's average depth was over the last frames (the polygons' W of the frame before, as the
+    // vertex buffer of this one is not built yet), times the setting. The left eye's picture is the one that moves it on.
+    const double depth = stereo_depth_ > 0.0 ? stereo_depth_ : 1.0;
+    melonDS::FfccStereo[0] = (eye == 0 ? -0.5f : 0.5f) * stereo_separation_;
+    melonDS::FfccStereo[1] = float(depth * stereo_convergence_);
+    melonDS::FfccStereoForce = true;
+    unsigned tex = 0;
+    // (The picture's final pass lays the screens out by GPU.ScreenSwap of now and records it as the drawn one: the frame's own
+    // order is kept, and the picture's is told by eye_wide_layer().)
+    const int drawn_swap = melonDS::FfccDrawnScreenSwap;
+    eye_wide_layer_ = nds->GPU.ScreenSwap ? 0 : 1;
+    if (x > 0.0 && gx_ && gx_->display_rate) tex = gx_->render_between(x, [&] { return eyes_[eye]->render(*gl); });
+    if (!tex) tex = eyes_[eye]->render(*gl);
+    melonDS::FfccDrawnScreenSwap = drawn_swap;
+    melonDS::FfccStereo[0] = 0.0f;
+    melonDS::FfccStereoForce = false;
+    if (eye == 0 && melonDS::FfccStereoWCount > 64) {
+        const double mean = double(melonDS::FfccStereoWCount) / melonDS::FfccStereoWSum;  // the harmonic mean of W
+        // (A cut to a scene at another distance takes the plane there at once, else it drifts.)
+        // Inside 15% of it the plane stays put, and past that it follows very slowly: the scene's average moves as Link and the
+        // camera do, and a plane that followed each step shook the whole picture sideways.
+        const double ratio = stereo_depth_ > 0.0 ? mean / stereo_depth_ : 0.0;
+        if (stereo_depth_ <= 0.0 || ratio > 1.8 || ratio < 1.0 / 1.8) stereo_depth_ = mean;
+        else if (ratio > 1.15 || ratio < 1.0 / 1.15) stereo_depth_ += 0.012 * (mean - stereo_depth_);
+    }
+    return tex;
 }
 
 const char* renderer_name(Renderer r) {

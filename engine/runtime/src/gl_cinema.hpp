@@ -24,12 +24,15 @@ public:
     // second). True while they change: the 3D must be drawn again even if the game's scene did not change.
     bool frame(bool cutscene);
     bool active() const { return bars_ > 0 || dof_ > 0; }
+    // Stereoscopic 3D (runtime.cpp): the pass over the 3D picture that fills the gaps the sideways move leaves (cracks between
+    // polygons, the edges): set while the 3D is drawn for each eye.
+    bool stereo_fill = false;
 
     // The hook: the 3D picture in `color` (its depth in `depth`, or 0), `w` x `h` pixels.
     void post(unsigned color, unsigned depth, int w, int h, int scale);
     // The GL context was made again (another renderer): its objects are gone, make them again when next needed.
     void forget() {
-        program_ = tile_program_ = focus_program_ = vao_ = fb_ = copy_fb_ = copy_tex_ = tile_tex_ = 0;
+        program_ = tile_program_ = focus_program_ = fill_program_ = vao_ = fb_ = copy_fb_ = copy_tex_ = tile_tex_ = 0;
         focus_tex_[0] = focus_tex_[1] = focus_tex_[2] = 0;
         w_ = h_ = tile_w_ = tile_h_ = 0, failed_ = false, focus_fresh_ = true;
     }
@@ -52,6 +55,7 @@ private:
 
     float bars_ = 0, dof_ = 0;  // 0 to 1: how far in
     unsigned program_ = 0, vao_ = 0, fb_ = 0, copy_fb_ = 0, copy_tex_ = 0;
+    unsigned fill_program_ = 0;  // stereo_fill's
     unsigned tile_program_ = 0, tile_tex_ = 0;  // the foreground's largest blur, a tile a pixel
     unsigned focus_program_ = 0, focus_tex_[3] = {0, 0, 0};  // the depth in focus: this frame's, the last one's, and
                                                              // the one when the target last changed
@@ -61,7 +65,7 @@ private:
     float focus_x_ = 0.5f, focus_y_ = 0.55f, target_x_ = 0.5f, target_y_ = 0.55f, focus_mix_ = 1;
     int focus_transition_ = 0, transition_seen_ = 0;
     std::vector<std::array<float, 3>> spots_;
-    bool failed_ = false;
+    bool failed_ = false, fill_failed_ = false;
 };
 
 }  // namespace ntr

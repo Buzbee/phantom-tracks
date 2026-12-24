@@ -233,10 +233,12 @@ bool GlPresenter::init(SDL_Window* window, std::string& error) {
 
 void GlPresenter::shutdown() {
     if (!context_) return;
+    release_eye_pictures();
     glDeleteFramebuffers(1, &read_fbo_);
     if (held_fbo_) glDeleteFramebuffers(1, &held_fbo_);
-    for (unsigned& t : held_tex_)
-        if (t) glDeleteTextures(1, &t), t = 0;
+    for (auto& eye : held_tex_)
+        for (unsigned& t : eye)
+            if (t) glDeleteTextures(1, &t), t = 0;
     held_fbo_ = 0;
     if (kept_tex_) glDeleteTextures(1, &kept_tex_);
     kept_tex_ = 0, kept_w_ = kept_h_ = 0;
@@ -267,7 +269,40 @@ void GlPresenter::shutdown() {
 }
 
 
-void GlPresenter::begin(int width, int height) { begin_to(0, width, height); }
+void GlPresenter::release_eye_pictures() {
+    for (int e = 0; e < 2; e++) {
+        if (eye_fbo_[e]) glDeleteFramebuffers(1, &eye_fbo_[e]);
+        if (eye_tex_[e]) glDeleteTextures(1, &eye_tex_[e]);
+        eye_fbo_[e] = eye_tex_[e] = 0;
+    }
+    eye_w_ = eye_h_ = 0;
+}
+
+void GlPresenter::ensure_eye_pictures(int width, int height) {
+    if (eye_w_ == width && eye_h_ == height && eye_fbo_[0] && eye_fbo_[1]) return;
+    release_eye_pictures();
+    for (int e = 0; e < 2; e++) {
+        glGenTextures(1, &eye_tex_[e]);
+        glBindTexture(GL_TEXTURE_2D, eye_tex_[e]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glGenFramebuffers(1, &eye_fbo_[e]);
+        glBindFramebuffer(GL_FRAMEBUFFER, eye_fbo_[e]);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, eye_tex_[e], 0);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    eye_w_ = width, eye_h_ = height;
+}
+
+void GlPresenter::begin(int width, int height) {
+    if (stereo_eye_ >= 0 && stereo_eye_ < 2) {
+        ensure_eye_pictures(std::max(width, 1), std::max(height, 1));
+        begin_to(eye_fbo_[stereo_eye_], width, height);
+        return;
+    }
+    begin_to(0, width, height);
+}
 
 void GlPresenter::begin_to(unsigned framebuffer, int width, int height) {
     width_ = width > 0 ? width : 1;
@@ -317,15 +352,16 @@ void GlPresenter::hold_wide(const ntr::Frame& frame) {
     glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &w);
     glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_HEIGHT, &h);
     if (w <= 0 || h <= 0) return;
-    if (!held_tex_[0] || w != held_w_ || h != held_h_) {
+    if (!held_tex_[0][0] || w != held_w_ || h != held_h_) {
         if (!held_fbo_) glGenFramebuffers(1, &held_fbo_);
-        for (unsigned& t : held_tex_) {
-            if (!t) glGenTextures(1, &t);
-            glBindTexture(GL_TEXTURE_2D_ARRAY, t);
-            glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, w, h, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        }
+        for (auto& eye : held_tex_)
+            for (unsigned& t : eye) {
+                if (!t) glGenTextures(1, &t);
+                glBindTexture(GL_TEXTURE_2D_ARRAY, t);
+                glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, w, h, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+                glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            }
         held_w_ = w, held_h_ = h;
     }
     glDisable(GL_SCISSOR_TEST);
@@ -333,7 +369,7 @@ void GlPresenter::hold_wide(const ntr::Frame& frame) {
     glFramebufferTextureLayer(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, frame.gl_texture, 0, frame.wide_layer);
     glReadBuffer(GL_COLOR_ATTACHMENT0);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, held_fbo_);
-    glFramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, held_tex_[frame.wide_layer], 0, 0);
+    glFramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, held_tex_[held_eye()][frame.wide_layer], 0, 0);
     const GLenum attachment = GL_COLOR_ATTACHMENT0;
     glDrawBuffers(1, &attachment);
     glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
@@ -343,8 +379,8 @@ void GlPresenter::hold_wide(const ntr::Frame& frame) {
 
 bool GlPresenter::keep_screen(const ntr::Frame& frame, int layer, bool held) {
     if (!frame.gl_texture || layer < 0 || layer > 1) return false;
-    const bool from_held = held && frame.wide_extra > 0 && held_tex_[layer];
-    const unsigned from = from_held ? held_tex_[layer] : frame.gl_texture;
+    const bool from_held = held && frame.wide_extra > 0 && held_tex_[held_eye()][layer];
+    const unsigned from = from_held ? held_tex_[held_eye()][layer] : frame.gl_texture;
     int w = 0, h = 0;
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D_ARRAY, from);
@@ -396,9 +432,9 @@ bool GlPresenter::kept_screen(const Rect& where, bool smooth, float u0, float v0
 void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, bool smooth, bool wide, bool held,
                          float v0, float v1, float c0, float c1) {
     glActiveTexture(GL_TEXTURE0);
-    const bool from_held = held && layer >= 0 && layer <= 1 && held_tex_[layer];
+    const bool from_held = held && layer >= 0 && layer <= 1 && held_tex_[held_eye()][layer];
     if (from_held) {
-        glBindTexture(GL_TEXTURE_2D_ARRAY, held_tex_[layer]);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, held_tex_[held_eye()][layer]);
     } else if (frame.top && frame.bottom) {
         glBindTexture(GL_TEXTURE_2D_ARRAY, soft_tex_);
         glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, 256, 192, 1, kEs ? GL_RGBA : GL_BGRA, GL_UNSIGNED_BYTE,
@@ -1207,6 +1243,32 @@ void GlPresenter::end() {
 #endif
     glBindVertexArray(0);
     glUseProgram(0);
+    if (stereo_eye_ == 0) return;  // (the right eye's picture follows, and the window shows both)
+    if (stereo_eye_ == 1 && eye_fbo_[0] && eye_fbo_[1]) {
+        // Each eye's picture into its half of the window: its own size when it is half the window's width (SbS Full),
+        // else squeezed (SbS, for a TV or glasses that stretch each half back).
+        int win_w = 0, win_h = 0;
+        SDL_GetWindowSizeInPixels(window_, &win_w, &win_h);
+        if (win_w > 0 && win_h > 0) {
+            glDisable(GL_SCISSOR_TEST);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+            glClearColor(0, 0, 0, 1);
+            glClear(GL_COLOR_BUFFER_BIT);
+            const int half = win_w / 2;
+            for (int e = 0; e < 2; e++) {
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, eye_fbo_[e]);
+                // A margin is left off each side of the picture (and the rest stretched over the half), the wider one on the
+                // side the move uncovers what is behind the nearer ground (the ocean's blue); the other holds the edge of
+                // a texture, blended with what is beyond it.
+                const int gap = std::max(int(std::lround(double(eye_w_) * stereo_margin_)), 2);
+                const int other = std::max(int(std::lround(double(eye_w_) * stereo_margin_other_)), 1);
+                const int left = e ? other : gap, right = e ? gap : other;
+                glBlitFramebuffer(left, 0, eye_w_ - right, eye_h_, e ? win_w - half : 0, 0, e ? win_w : half, win_h,
+                                  GL_COLOR_BUFFER_BIT, GL_LINEAR);
+            }
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        }
+    }
     const uint64_t swap_start = SDL_GetTicksNS();
     const bool swapped = SDL_GL_SwapWindow(window_);
     swap_ms_ = double(SDL_GetTicksNS() - swap_start) / 1e6;
@@ -1349,7 +1411,8 @@ bool GlPresenter::recover(std::string& error) {
     ui_glyphs_.clear();
     for (unsigned& t : ui_image_tex_) t = 0;
     for (int& w : ui_image_w_) w = 0;
-    held_tex_[0] = held_tex_[1] = held_fbo_ = 0;
+    for (auto& eye : held_tex_) eye[0] = eye[1] = 0;
+    held_fbo_ = 0;
     kept_tex_ = 0, kept_w_ = kept_h_ = 0;
     label_tex_ = 0;
     for (int i = 0; i < kImageSlots; i++) image_tex_[i] = 0, image_w_[i] = image_h_[i] = 0;

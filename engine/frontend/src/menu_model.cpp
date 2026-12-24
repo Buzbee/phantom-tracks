@@ -469,6 +469,30 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
                {true, s.gpu, true, s.gpu});
     r.section = "3D";
     out.push_back(std::move(r));
+    {
+        const bool stereo_ok = s.gpu && !s.compute;
+        r = choice(kRowStereo, "graphics.stereo", tr("Stereoscopic 3D", "3D estereoscópico"),
+                   {tr("Off", "No"), tr("SbS", "SbS"), tr("SbS Full", "SbS completo")}, stereo_ok ? std::clamp(s.stereo, 0, 2) : 0,
+                   tr("Draws the 3D scene once for each eye, side by side in the window, for 3D TVs, VR viewers and AR glasses. "
+                      "The HUD and the touch screen stay on the screen plane. SbS squeezes each eye's picture into half the "
+                      "window; SbS Full draws it for a half of the window's own shape (a 32:9 window, two 16:9 eyes).",
+                      "Dibuja la escena 3D una vez para cada ojo, lado a lado en la ventana, para televisores 3D, visores "
+                      "VR y gafas AR. El HUD y la pantalla táctil quedan en el plano de la pantalla. SbS comprime la imagen "
+                      "de cada ojo en media ventana; SbS completo la dibuja para media ventana con su propia forma (una "
+                      "ventana 32:9, dos ojos 16:9)."),
+                   {true, stereo_ok, stereo_ok});
+        if (!stereo_ok) r.reason = tr("Needs the OpenGL renderer.", "Requiere el renderizador OpenGL.");
+        out.push_back(std::move(r));
+        r = choice(kRowStereoDepth, "graphics.stereo_depth", tr("3D depth", "Profundidad 3D"),
+                   {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"}, std::clamp(s.stereo_depth, 1, 10) - 1,
+                   tr("How far apart the two eyes' pictures are. The screen plane sits at the scene's average depth: nearer "
+                      "things come out of the screen, farther ones go behind it. Start low.",
+                      "Cuánto se separan las imágenes de los dos ojos. El plano de la pantalla está a la profundidad media "
+                      "de la escena: lo cercano sale de la pantalla y lo lejano queda detrás. Empieza con poco."),
+                   std::vector<bool>(10, stereo_ok));
+        if (!stereo_ok) r.reason = tr("Needs the OpenGL renderer.", "Requiere el renderizador OpenGL.");
+        out.push_back(std::move(r));
+    }
     r = choice(kRowFrameRate, "graphics.frame_rate", tr("3D frame rate", "Cuadros 3D"),
                {tr("Off", "No"), "60", "120", "144", "165", "240"},
                s.frame_rate > 0 ? std::clamp(s.frame_rate, 0, 5) : (s.interp ? 1 : 0),
@@ -1029,6 +1053,14 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowFixes:
             if ((c & 1) && !s.gpu) return MenuResult::None;
             s.fixes = std::clamp(c, 0, 3);
+            break;
+        case kRowStereo:
+            if (c < 0 || c > 2 || (c != 0 && (!s.gpu || s.compute))) return MenuResult::None;
+            s.stereo = c;
+            break;
+        case kRowStereoDepth:
+            if (c < 0 || c > 9) return MenuResult::None;
+            s.stereo_depth = c + 1;
             break;
         case kRowFrameRate:
             s.frame_rate = std::clamp(c, 0, 5);

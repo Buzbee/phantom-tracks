@@ -252,6 +252,19 @@ public:
     // Frame::gl_texture (valid until the next call), or 0 when the current frame is the one to show.
     virtual unsigned render_between(double x) = 0;
 
+    // Stereoscopic 3D (GL renderers): `separation` the two eyes' pictures' disparity at infinity as a fraction of the
+    // 3D picture's width (0: off), `convergence` the scale of the zero-parallax plane's distance, which is put at the
+    // scene's average depth (1: there; less brings more of the scene out of the screen, more puts more behind it).
+    // From the next frame. render_eye() then draws the current scene as one eye sees it: eye 0 the left, 1 the right,
+    // from Host::on_frame, `x` as render_between()'s (0 for the frame itself). Returns a GL texture laid out like
+    // Frame::gl_texture (valid until that eye's next call), or 0 with stereo off or the software renderer.
+    virtual void set_stereo(float separation, float convergence) = 0;
+    virtual unsigned render_eye(int eye, double x) = 0;
+    // The screen (0 top, 1 bottom) engine A, the 3D one, is on in the picture the last render_eye() returned: that picture
+    // is laid out by the screen order of the moment (the next frame's, while the game moves engine A between the screens
+    // every frame), where Frame::wide_layer is the order the frame was drawn with.
+    virtual int eye_wide_layer() const = 0;
+
     // Layer jobs (GL renderers) for the frames after this one, until set again (`count` 0: none). Call from
     // Host::on_frame: the next frame draws them, and its Frame::layer holds the pictures. Asking one frame ahead
     // costs nothing in latency for a scene chosen from the frame before. Up to kMaxLayerJobs; each is one more
