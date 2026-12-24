@@ -1961,8 +1961,11 @@ private:
         st::set_dual_screen_3d(dual_3d_);
         ffcc_join_screens = dual_3d_ ? 1 : 0;  // (closes the gap the game leaves between the two halves: third_party)
         // (Stereoscopic 3D keeps each eye's own pictures: the left eye's pass decides, the right eye's follows it.)
-        if (count_game_frame) hold_wanted_ = extra > 0 && frame.gl_texture && (moved || dual_3d_);
-        if ((count_game_frame || (draw_eye_ > 0 && hold_wanted_)) && hold_wanted_ && frame.gl_texture) gl_->hold_wide(frame);
+        // (The right eye keeps its picture on the same frames the left eye did, not on every picture drawn between them.)
+        if (count_game_frame) hold_pending_ = hold_wanted_ = extra > 0 && frame.gl_texture && (moved || dual_3d_);
+        const bool hold_now = draw_eye_ > 0 ? hold_pending_ : (count_game_frame && hold_wanted_);
+        if (draw_eye_ > 0) hold_pending_ = false;
+        if (hold_now && frame.gl_texture) gl_->hold_wide(frame);
         const auto layer_wide = [&](int layer) { return extra > 0 && (dual_3d_ || layer == frame.wide_layer); };
         const auto layer_held = [&](int layer) { return dual_3d_ && layer != frame.wide_layer; };
 
@@ -2592,11 +2595,13 @@ private:
             const unsigned left = rt_->render_eye(0, x), right = rt_->render_eye(1, x);
             if (left && right) {
                 last_eye_tex_[0] = left, last_eye_tex_[1] = right, last_stereo_ = true;
+                last_eye_layer_ = rt_->eye_wide_layer();
                 gl_->stereo_margin(0.002f, 0.002f);
                 pair_ticks_ = SDL_GetTicks();
                 for (int eye = 0; eye < 2; eye++) {
                     ntr::Frame seen = frame;
                     seen.gl_texture = eye ? right : left;
+                    seen.wide_layer = rt_->eye_wide_layer();  // (the eye's picture has its own screen order)
                     draw_eye_ = eye, draw_eye_full_ = stereo == 2;
                     gl_->stereo_eye(eye);
                     draw(seen, game_frame && eye == 0);
@@ -2629,6 +2634,7 @@ private:
             for (int eye = 0; eye < 2; eye++) {
                 ntr::Frame seen = last_;
                 seen.gl_texture = last_eye_tex_[eye];
+                seen.wide_layer = last_eye_layer_;
                 draw_eye_ = eye, draw_eye_full_ = stereo == 2;
                 gl_->stereo_eye(eye);
                 draw(seen, false);
@@ -2660,6 +2666,7 @@ private:
 
     // The last picture's two eyes, for the menu's pause (draw_held), which draws the held picture again.
     unsigned last_eye_tex_[2] = {0, 0};
+    int last_eye_layer_ = 1;         // the screen engine A was on in them
     bool last_stereo_ = false;
     uint64_t pair_ticks_ = 0;     // the menu's clock for both eyes of a picture: one moment, or its animation shifts one eye from the other
     int draw_eye_ = -1;           // stereoscopic 3D: the eye being drawn (-1: not stereo), and whether its picture is half the window's
@@ -2968,6 +2975,7 @@ private:
     int last_wide_layer_ = -1;    // two-screen 3D: the screen engine A was on last frame,
     int dual_run_ = 0;            // frames in a row it changed screens,
     int dual_still_ = 0;          // frames since it last did,
+    bool hold_pending_ = false;   // the left eye's pass kept its pictures: the right eye's follows
     bool hold_wanted_ = false;    // this frame's pictures are kept for the two-screen 3D (hold_wide()), for the right eye too
     bool dual_3d_ = false;        // and whether the game is drawing its 3D on both screens
     ntr::TwoPictures two_pictures_;

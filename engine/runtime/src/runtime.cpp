@@ -1297,8 +1297,13 @@ unsigned RuntimeImpl::render_eye(int eye, double x) {
     melonDS::FfccStereo[1] = float(depth * stereo_convergence_);
     melonDS::FfccStereoForce = true;
     unsigned tex = 0;
+    // (The picture's final pass lays the screens out by GPU.ScreenSwap of now and records it as the drawn one: the frame's own
+    // order is kept, and the picture's is told by eye_wide_layer().)
+    const int drawn_swap = melonDS::FfccDrawnScreenSwap;
+    eye_wide_layer_ = nds->GPU.ScreenSwap ? 0 : 1;
     if (x > 0.0 && gx_ && gx_->display_rate) tex = gx_->render_between(x, [&] { return eyes_[eye]->render(*gl); });
     if (!tex) tex = eyes_[eye]->render(*gl);
+    melonDS::FfccDrawnScreenSwap = drawn_swap;
     melonDS::FfccStereo[0] = 0.0f;
     melonDS::FfccStereoForce = false;
     if (eye == 0 && melonDS::FfccStereoWCount > 64) {

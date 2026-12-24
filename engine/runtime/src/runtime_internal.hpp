@@ -103,6 +103,7 @@ public:
     unsigned render_between(double x) override;
     void set_stereo(float separation, float convergence) override;
     unsigned render_eye(int eye, double x) override;
+    int eye_wide_layer() const override { return eye_wide_layer_; }
     void set_layer_jobs(const LayerJob* jobs, int count) override {
         layer_jobs_.set(jobs, count, video_.renderer != Renderer::Software);
     }
@@ -290,6 +291,7 @@ private:
     std::unique_ptr<GlBetween> between_;
     std::unique_ptr<GlBetween> eyes_[2];     // stereoscopic 3D: each eye's picture (render_eye)
     float stereo_separation_ = 0.0f, stereo_convergence_ = 1.0f;
+    int eye_wide_layer_ = 1;                  // render_eye(): the screen engine A was on in its picture
     double stereo_depth_ = 0.0;               // the scene's average W (1.0 is the DS's 4096), smoothed over frames
     int dof_requested_ = 0;               // the depth of field set_cinema was given (it is off with stereoscopic 3D)
     std::unique_ptr<GlCinema> cinema_;    // bars and depth of field (set_cinema)

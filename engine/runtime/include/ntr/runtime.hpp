@@ -260,6 +260,10 @@ public:
     // Frame::gl_texture (valid until that eye's next call), or 0 with stereo off or the software renderer.
     virtual void set_stereo(float separation, float convergence) = 0;
     virtual unsigned render_eye(int eye, double x) = 0;
+    // The screen (0 top, 1 bottom) engine A, the 3D one, is on in the picture the last render_eye() returned: that picture
+    // is laid out by the screen order of the moment (the next frame's, while the game moves engine A between the screens
+    // every frame), where Frame::wide_layer is the order the frame was drawn with.
+    virtual int eye_wide_layer() const = 0;
 
     // Layer jobs (GL renderers) for the frames after this one, until set again (`count` 0: none). Call from
     // Host::on_frame: the next frame draws them, and its Frame::layer holds the pictures. Asking one frame ahead
