@@ -110,6 +110,7 @@
 #define ST_DATA_NAME "SpiritTracks"
 #endif
 #include "st_fast_travel.hpp"
+#include "st_tower.hpp"
 #include "st_stick.hpp"
 #include "st_freecam.hpp"
 #include "st_hooks.hpp"
@@ -130,7 +131,9 @@
 #include "png.hpp"
 #include "gl_present.hpp"
 #include "button_map.hpp"
+#include "st_train_hints.hpp"
 #include "vehicle_binds.hpp"
+#include "vehicle_hints_draw.hpp"
 #include "vsync.hpp"
 #include "aim_hud.hpp"
 #include "cannon_aim.hpp"
@@ -442,6 +445,7 @@ struct Settings {
     bool perf_log = false;  // developer option: the frame timing log in log.txt too (perf_log.hpp)
     bool minimap = true;      // PC: the screen not shown, small in a corner (minimap.hpp; the phone has its own)
     bool minimap_hints = true;  // Single: the hints beside it ("Map", "Hide")
+    bool vehicle_hints = true;  // the buttons' names beside the train's own controls (vehicle_hints.hpp)
     bool one_camera = false;  // Single: two-screen scenes as one picture ("Two-screen scenes", single_screen.hpp)
     bool single_one_camera = true;  // ...and every two-screen scene in Single (on unless turned off there)
     ntr::MapPlace map_place;  // ...where, and how big (minimap_place=side,mx,my,scale; absent: the default place)
@@ -544,6 +548,7 @@ Settings load_settings(const fs::path& p) {
 #ifndef __ANDROID__
         else if (k == "minimap") s.minimap = v == "1";
         else if (k == "minimap_hints") s.minimap_hints = v == "1";
+        else if (k == "vehicle_hints") s.vehicle_hints = v == "1";
         else if (k == "one_camera") s.one_camera = v == "1";
         else if (k == "single_one_camera") s.single_one_camera = v == "1";
         else if (k == "minimap_place") ntr::minimap::parse(v, s.map_place);
@@ -660,6 +665,7 @@ void save_settings(const fs::path& p, const Settings& s) {
 #ifndef __ANDROID__
     f << "minimap=" << (s.minimap ? 1 : 0) << "\n";
     f << "minimap_hints=" << (s.minimap_hints ? 1 : 0) << "\n";
+    f << "vehicle_hints=" << (s.vehicle_hints ? 1 : 0) << "\n";
     f << "one_camera=" << (s.one_camera ? 1 : 0) << "\n";
     f << "single_one_camera=" << (s.single_one_camera ? 1 : 0) << "\n";
     if (s.map_place.custom) f << "minimap_place=" << ntr::minimap::format(s.map_place) << "\n";
@@ -1212,15 +1218,32 @@ public:
         }
         bool pad_up_down = pad_up && !last_pad_up_;  // (going down)
         last_pad_up_ = pad_up;
-        const bool adv_key = live && s_.adventure_key.load(), adv_key_down = adv_key && !last_adv_key_;
+        const bool adv_key = live && s_.adventure_key.load();
+        const bool adv_key_down = adv_key && !last_adv_key_ && !travel_.IsWarpInProgress();
         last_adv_key_ = adv_key;
         // A touch sequence in progress (touch_seq.hpp: the vehicle controls' taps and drags) comes first: nothing else
         // touches the screen until it ends, so a finger or the pointer cannot break a drag half way.
         // Fast travel (st_fast_travel.hpp) keeps them off it too, until the train is out of the gate chosen.
         travel_.TickFrame();
         const bool travelling = travel_.IsWarpInProgress();
+        // (the train's Menu bar in the way of the trip: closed by its own Menu button)
+        if (!travelling) trip_tap_ = 0;
+        else if (travel_.wants_bar_closed()) trip_tap_ = 3;
+        const ntr::TouchPoint trip_touch = trip_tap_ > 0 ? st::menus::menu_button(s_.left_handed.load()) : ntr::TouchPoint{};
+        if (trip_tap_ > 0) trip_tap_--;
         const bool seq_busy = seq_.busy() || travelling;
-        const ntr::TouchPoint seq_touch = travelling ? ntr::TouchPoint{} : seq_.resolve({});
+        const ntr::TouchPoint seq_touch = travelling ? trip_touch : seq_.resolve({});
+        // Nothing of the player's gets past here on the way: neither to the game nor to a menu, and what is still down
+        // as the trip ends is not the game's until it is let go.
+        if (travelling) {
+            showcase_hold_back_.add(held | pressed);
+            held = held_buttons = pressed = pad_dpad = 0;
+            pad_up = pad_up_down = blow = blow_sample = shout = false;
+            s_.single_peek = false;
+        } else if (was_travelling_) {
+            showcase_touch_eaten_ = touching;
+        }
+        was_travelling_ = travelling;
         if (seq_busy) touching = seq_touch.on, tx = seq_touch.x, ty = seq_touch.y;
         // Rubbing to get Link free (st::rub_asked): mashing A or B rubs, and nothing below sees the presses.
         {
@@ -1251,6 +1274,7 @@ public:
             for (const ScriptStep& st : script_)
                 if (f >= st.frame && f < st.frame + st.frames) vraw_.rx += st.rx, vraw_.ry += st.ry;
         }
+        if (travelling) vraw_ = {};
         // The Save question and the taps on the game's bar (save_flow.hpp): while one is up the sticks and the buttons are
         // its own - Link, the camera and the pointer rest. (After the quick wheel the right stick rests until it is let
         // go: the push that chose would turn the camera or bring the pointer.)
@@ -1465,6 +1489,7 @@ public:
                          ntr::vehicle_mode_name(train_mode), int(train_map), int(dialogue), int(cutscene),
                          (unsigned long long)f);
         ntr::pad::vehicle_mode.store(int(train_mode));
+        train_hints_ = train_driving;
         // (the phone's floating joystick: a drag over the picture is the stylus's anywhere but here)
         const bool walking = link_free && !cutscene && !item && !train && !flute_active && !map_open();
         if (walking != ntr::pad::walking.exchange(walking) && st::pad_debug())
@@ -1949,7 +1974,8 @@ public:
             if (!flute || touching) flute_back_ = 0;
             else if (--flute_back_ < 4) touching = true, tx = st::actions::Pointer::kBackX, ty = st::actions::Pointer::kBackY;
         }
-        if (flute && ((held | pressed) & (ntr::KeyL | ntr::KeyR | ntr::KeyX))) blow = true;  // (R3 blows anywhere: the main loop)
+        // (also before the stick has woken the pointer; R3 blows anywhere: the main loop)
+        if (flute_active && ((held | pressed) & (ntr::KeyL | ntr::KeyR | ntr::KeyX))) blow = true;
         if (!flute_active) {
             blow_tap_.reset(), blow_wait_ = true, blow_note_ = false;
             st::set_flute_breath(st::Breath::None);
@@ -2069,6 +2095,9 @@ public:
                         std::fprintf(stderr, "pad: train controls %s (frame %llu)\n", left ? "left" : "right", (unsigned long long)f);
                     train_.options().left_handed = left;
                 }
+                // (the names beside the controls go with them; a frame or two without its sprites is nothing)
+                if (st::train::lever_shown(objs, train_.options().left_handed)) train_lever_frames_ = 8;
+                else if (train_lever_frames_ > 0) train_lever_frames_--;
             }
             ntr::TouchPoint look;
             train_.step(in, rb, seq_, look);
@@ -2100,6 +2129,7 @@ public:
         st::duet_frame();
         const int req_song = ntr::pad::flute_song.exchange(-1);
         if (req_song >= 0) pending_song_.queue(req_song);
+        st::set_flute_pen(!flute_active || !touching ? st::Pen::Up : ft.on ? st::Pen::Stick : st::Pen::Touch);
         const int pipe_pressed = s_.pipe_pressed.exchange(-1);
         if (flute_active) {
             if (const int play = pending_song_.poll(true); play >= 0) flute_.start_song(play);
@@ -2293,7 +2323,7 @@ public:
                                     !shop_.active && !question_ && !map_open() && !minigame;
         travel_.set_now({train, !cutscene && !words_up && !talking && !flute_active && !item && !shop_.active && !question_ && !map_open() &&
                                     !save_flow_.active() && !menu_open_now,
-                         st::warp::current_course(), have_last_ && game_white(last_)});
+                         st::warp::current_course(), have_last_ && game_white(last_), game_bar || bar_opening});
         const bool showcase_bar = showcase_asked && showcase_quiet && !train && !link_free && bar.panel == &st::menus::land_panel();
         // (a controller's D-pad Up too: not where Up moves something on the screen - a held block, too - nor Select + Up,
         // the Collection, nor where it is Phantom Zelda's key; and V on the keyboard)
@@ -2372,7 +2402,8 @@ public:
                 (train || link_free) && !s_.adventure_open.load() &&
                 st::menus::on_menu_button(tx, ty, left_handed) && menu_button_up(left_handed))
                 button_open = true;
-            if (bar_open || button_open) showcase_touch_eaten_ = true;
+            // (nor one begun with the button that opens it: on the Menu button, the game's bar would slide in as it closes)
+            if (bar_open || button_open || (showcase_want && begun)) showcase_touch_eaten_ = true;
             if (seq_busy) showcase_touch_eaten_ = false;  // (the panel's own taps on the game's screen)
             if (showcase_touch_eaten_) {
                 if (touching) touching = false;
@@ -2562,7 +2593,7 @@ public:
         const int course = st::warp::current_course();
         showcase_scene_.place = on_train ? std::string("Spirit Train")
                                          : (course >= 0 ? std::string(st::warp::course_label(course)) : "");
-        showcase_.set_travel(ntr::travel::view(travel_));
+        showcase_.set_travel(st::tower::inside(course) ? st::tower::travel_view(st::tower::lifts(peek), course, st::tower::rail_maps(peek)) : ntr::travel::view(travel_));
         showcase_.open(tab);
         s_.adventure_open = true;
         ntr::pad::overlay_open = true;
@@ -2663,7 +2694,11 @@ public:
             case sc::Action::OpenSave: ask_save(showcase_from_bar_); break;
             case sc::Action::AskQuit: ask_save(false, true); break;
             case sc::Action::DrinkPotion: drink_potion(potion_slot, showcase_inv_.hearts >= showcase_inv_.max_hearts, showcase_from_bar_); break;
-            case sc::Action::Travel: travel_.StartWarp(destination); break;
+            case sc::Action::Travel:
+                if (const int scene = st::warp::current_course(); st::tower::inside(scene))
+                    st::tower::go(st::tower::lifts([this](uint32_t a) { return rt_->peek32(a); }), scene, destination);
+                else travel_.StartWarp(destination);
+                break;
             case sc::Action::OpenCollection: button = st::menus::kCollection; break;
             case sc::Action::OpenMap: button = st::menus::kMap; break;
             case sc::Action::OpenRailMap: button = st::menus::kRailMap; break;
@@ -3670,6 +3705,17 @@ private:
                 gl_->draw_top_subtitles_on_bottom(v.bottom, layer_wide(1) ? extra : 0, ui,
                                                   single && single_.scene == ntr::SingleScene::Field ? -0.035f : 0.0f);
             }
+            const int train_extra = layer_wide(1) ? extra : 0;
+            if (view.vehicle_hints && train_hints_ && train_lever_frames_ > 0 && !flute_single) {  // (the buttons' names beside the train's own controls)
+                const float px = v.bottom.h / 192.0f;
+                const ntr::Rect keep[3] = {
+                    single ? (single_.mini_shown ? single_.mini : ntr::Rect{})
+                           : ntr::Rect{float(ntr::pad::map_x.load()), float(ntr::pad::map_y.load()), float(ntr::pad::map_w.load()), float(ntr::pad::map_h.load())},
+                    cannon_shown_ ? ntr::Rect{v.bottom.x + (cannon_x_ + float(train_extra) - 9) * px, v.bottom.y + (cannon_y_ - 9) * px, 18 * px, 18 * px} : ntr::Rect{},
+                    s_.pointer_shown.load() && !cannon_shown_ ? ntr::Rect{v.bottom.x + (pointer_.x() + float(train_extra) - 9) * px, v.bottom.y + (pointer_.y() - 9) * px, 18 * px, 18 * px} : ntr::Rect{}};
+                ntr::draw_vehicle_hints(*gl_, st::train::hint_spots(hint_keys.vehicle, train_.options().left_handed, train_switch_shown_), v.bottom, train_extra,
+                                        hud_moves, hud_move_count, keep, 3);
+            }
             if (!flute_single)
                 draw_pointer(v.bottom, layer_wide(1) ? text_extra : 0, hint_keys, hud_moves, hud_move_count);
         }
@@ -3935,7 +3981,7 @@ private:
             ms.action_prompt = view.action_prompt;
             ms.prompt_style = view.prompt_style;
             ms.zelda_move = view.zelda_move, ms.zelda_ok = s_.zelda_ok.load();
-            ms.minimap = view.minimap, ms.minimap_hints = view.minimap_hints;
+            ms.minimap = view.minimap, ms.minimap_hints = view.minimap_hints, ms.vehicle_hints = view.vehicle_hints;
             ms.one_camera = view.one_camera, ms.single_one_camera = view.single_one_camera;
             ms.buttons = view.buttons;
             ms.pad_face = menu.pad_face, ms.pad_family = menu.pad_family;
@@ -3974,7 +4020,6 @@ private:
             ms.build = ST_BUILD_LABEL;
 #endif
             ms.rom_name = s_.rom_name;
-            ms.fps_now = float(ntr::pad::game_fps10.load()) / 10.0f;
             const int layer = view.layout == Layout::Top ? 0 : 1;  // the screen the player looks at
             menu.draw(*gl_, ms, float(w), float(h), ui, menu_art_, SDL_GetTicks(),
                       [&](int slot, const ntr::Rect& r) { gl_->thumbnail(slot, layer, r); }, &menu_motion_);
@@ -4199,6 +4244,8 @@ private:
     ntr::VehicleHud train_hud_;     // ...what they show (the touch rail lights the gear)
     bool on_train_ = false;         // the train's controls ran last frame
     bool train_switch_known_ = false, train_switch_shown_ = false;  // the rail switch's handle, as last read
+    int train_lever_frames_ = 0;  // above 0 while the lever is on the picture (st_train.hpp, lever_shown)
+    bool train_hints_ = false;  // the train's controls are up and its own: their buttons' names are drawn
     int train_gone_ = 0;            // frames off the train (a flicker does not reset it)
     uint32_t train_choice_keys_ = 0;  // the lever's Up / Down held for the choice selector last frame (on the train)
     bool train_readback_ = false;   // ...with the game's train read back
@@ -4368,6 +4415,8 @@ private:
     bool rail_pointer_ = false;              // ... the pointer up there with no controller
     bool rail_push_ = false;                 // ... the on-screen stick is pushed (a station a push)
     st::menus::BarPress bar_press_;           // ... the Menu bar's button it asked for, once that bar is open
+    int trip_tap_ = 0;             // frames left of the tap that closes the train's Menu bar for a trip
+    bool was_travelling_ = false;
     bool showcase_from_bar_ = false, showcase_touch_eaten_ = false, showcase_last_touch_ = false;
     ntr::SaveFlow save_flow_;
     std::atomic<bool> save_observed_{false};
@@ -5973,7 +6022,7 @@ int main(int argc, char** argv) {
         ms.button_text_rules = st::dialogue::has_rules();  // (no rules yet: no row; st_dialogue_rules.cpp)
         ms.action_prompt = settings.action_prompt;
         ms.prompt_style = settings.prompt_style;
-        ms.minimap = settings.minimap, ms.minimap_hints = settings.minimap_hints;
+        ms.minimap = settings.minimap, ms.minimap_hints = settings.minimap_hints, ms.vehicle_hints = settings.vehicle_hints;
         ms.one_camera = settings.one_camera, ms.single_one_camera = settings.single_one_camera;
         ms.buttons = settings.buttons;
         ms.pad_face = menu.pad_face, ms.pad_family = menu.pad_family;
@@ -6037,7 +6086,6 @@ int main(int argc, char** argv) {
         ms.build = ST_BUILD_LABEL;
 #endif
         ms.rom_name = shared.rom_name;
-        ms.fps_now = float(ntr::pad::game_fps10.load()) / 10.0f;
         {  // (for the game thread, which draws the menu; off too, so it drops the DEV tab)
             std::lock_guard<std::mutex> lock(shared.dev_menu_mutex);
             if (dev) shared.dev_menu = ms;
@@ -6117,7 +6165,7 @@ int main(int argc, char** argv) {
             ntr::game::dev_tools()->set_on(dev);
         }
         ntr::pad::unpaced = ms.unpaced;  // (not saved: every start is paced again)
-        settings.minimap = ms.minimap, settings.minimap_hints = ms.minimap_hints;
+        settings.minimap = ms.minimap, settings.minimap_hints = ms.minimap_hints, settings.vehicle_hints = ms.vehicle_hints;
         settings.one_camera = ms.one_camera, settings.single_one_camera = ms.single_one_camera;
         settings.button_text = ms.button_text;
         settings.button_icons = ms.button_icons;
@@ -6141,8 +6189,9 @@ int main(int argc, char** argv) {
         if (ms.fullscreen != settings.fullscreen) set_fullscreen(ms.fullscreen);
         ntr::pad::fps = settings.fps;
         ntr::pad::fps_corner = settings.fps_corner;
+        // Kept at once, as in Phantom Hourglass: a program that dies without a clean exit loses no menu change.
+        if (!testing) save_settings(settings_path, settings);
         if (lang_changed) {
-            if (!testing) save_settings(settings_path, settings);
             shared.say("Language applies on next launch (not Continue)", 5000);
         }
         if (r == ntr::MenuResult::SaveState && !settings.autosave_card) shared.state_save = settings.slot;
@@ -7117,6 +7166,25 @@ int main(int argc, char** argv) {
                 }
                 hk.act = tc.scheme == ntr::bmg::kTouch ? "" : tc.names["A"];
                 hk.back = tc.scheme == ntr::bmg::kTouch ? "" : tc.names["B"];
+                if (tc.scheme != ntr::bmg::kTouch && (pad_names || key_names)) {  // (the train's own controls: vehicle_binds.hpp)
+                    const bool icons_on = settings.button_icons;
+                    const auto of = [&](uint32_t bit) {
+                        constexpr auto set = ntr::VehicleSet::Train;
+                        for (int i = 0; i < ntr::vehicle_action_count(set); i++) {
+                            if (ntr::vehicle_action(set, i).bit != bit) continue;
+                            if (!pad_names) return key_text_name(settings.train_binds.key[size_t(i)], icons_on);
+                            // (the lever: the triggers, always)
+                            const int b = bit == ntr::kVbGearUp ? ntr::kPadRightTrigger : bit == ntr::kVbGearDown ? ntr::kPadLeftTrigger
+                                                                                        : settings.train_binds.pad[size_t(i)];
+                            return b == ntr::kPadNone ? std::string() : pad_text_name(pad, b, icons_on);
+                        }
+                        return std::string();
+                    };
+                    hk.vehicle.up = of(ntr::kVbGearUp), hk.vehicle.down = of(ntr::kVbGearDown), hk.vehicle.map = of(ntr::kVbMap);
+                    hk.vehicle.act = of(ntr::kVbWhistle), hk.vehicle.left = of(ntr::kVbSwitchLeft), hk.vehicle.right = of(ntr::kVbSwitchRight);
+                    hk.vehicle.menu = pad_names ? pad_text_name(pad, settings.buttons.pad[size_t(ntr::kDsStart)], icons_on)
+                                                : key_text_name(settings.buttons.key[size_t(ntr::kDsStart)], icons_on);
+                }
                 if (!(hk == hint_keys_shown)) {
                     hint_keys_shown = hk;
                     std::lock_guard<std::mutex> lock(shared.hint_mutex);
@@ -7259,6 +7327,7 @@ int main(int argc, char** argv) {
         }
         if (const int want = ntr::pad::minimap.exchange(-1); want >= 0) settings.minimap = want != 0, changed = true;
         if (const int want = ntr::pad::minimap_hints.exchange(-1); want >= 0) settings.minimap_hints = want != 0, changed = true;
+        if (const int want = ntr::pad::vehicle_hints.exchange(-1); want >= 0) settings.vehicle_hints = want != 0, changed = true;
         if (const int want = ntr::pad::one_camera.exchange(-1); want >= 0) settings.one_camera = want != 0, changed = true;
         if (const int want = ntr::pad::single_one_camera.exchange(-1); want >= 0) settings.single_one_camera = want != 0, changed = true;
         if (const int want = ntr::pad::subtitles.exchange(-1); want >= 0) {
