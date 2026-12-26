@@ -140,10 +140,15 @@ bool choosing() {
     return choosing_locked();
 }
 
-ntr::travel::View travel_view() {
+ntr::travel::View travel_view(uint32_t items) {
     std::lock_guard<std::mutex> lock(g_mutex);
-    return floor_view(picker_choices(g_floors), g_selected);
+    ntr::travel::View v = floor_view(picker_choices(g_floors), g_selected, items);
+    v.can = choosing_locked();
+    if (!v.can) v.why = v.places.size() > 1 ? "Chosen in the Entry Hall." : "No floor below B1 reached yet.";
+    return v;
 }
+
+bool in_temple() { return g_course == kTempleCourse || g_course == kLobbyCourse; }
 
 void choose(int map) {
     std::lock_guard<std::mutex> lock(g_mutex);

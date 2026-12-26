@@ -240,6 +240,15 @@ void test_floors() {
     for (int i = 0; i < int(v.places.size()); i++) CHECK(ntr::travel::row_box(v, i).w > 0 && ntr::travel::usable(v, i));
     CHECK(v.places[size_t(ntr::travel::first_row(v))].id == 10);
     CHECK(ntr::travel::line(v, 0) == "1F stairs lead to B1" && std::string(v.verb) == "Choose");
+    // The sea charts' names only once Link has them.
+    const auto labels = [&](uint32_t items) {
+        std::string s;
+        for (const auto& p : ph::temple::floor_view(every, 10, items).places)
+            if (p.label) s += std::to_string(p.id) + " ";
+        return s;
+    };
+    CHECK(labels(0) == "" && labels(1u << 2) == "4 " && labels(1u << 3) == "13 " && labels(0x1E) == "4 13 17 ");
+    CHECK(ntr::travel::line(ph::temple::floor_view(every, 4, 0x1E), 3) == "1F stairs lead to the room below B3");
     const ntr::travel::View few = ph::temple::floor_view({-1, 2}, -1);
     CHECK(few.marked == 1 && few.places.size() == 2 && ntr::travel::first_row(few) == 0);
 }
