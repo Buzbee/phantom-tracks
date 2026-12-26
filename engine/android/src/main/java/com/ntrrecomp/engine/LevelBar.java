@@ -37,6 +37,7 @@ final class LevelBar extends View {
         this.u = u;
         slop = ViewConfiguration.get(c).getScaledTouchSlop();
         setFocusable(true);
+        if (android.os.Build.VERSION.SDK_INT >= 26) setDefaultFocusHighlightEnabled(false);  // (the ring round the knob is the mark)
     }
 
     /** The step nearest to x on a bar that starts at `left` and is `width` long. */
