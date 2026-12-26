@@ -3247,7 +3247,7 @@ private:
         if (!ntr::write_png(path, pixels.data(), w, h)) std::fprintf(stderr, "screenshot: cannot write %s\n", path.c_str());
     }
 
-    // The settings' video, as wide as the scene wants (boss_cam_extra_); a joined mini-game's screens are drawn wider by the
+    // The settings' video, as wide as the scene wants (boss_cam_extra_); a joined scene's screens are drawn wider by the
     // game's own camera, so it is told the width, and their sprites go to the edges.
     void set_scene_video(const Settings& view) {
         ntr::VideoSettings vs = video_for(view);
@@ -3321,7 +3321,7 @@ private:
         // the wide picture to a 4:3 one with black sides every frame, and the layout with it: a shaking, narrow scene.
         // While engine A changes screens every frame, each screen shows engine A's own (wide) picture from the frame
         // it was last there, kept by the presenter, and both screens are wide.
-        const int extra = (view.wide || boss_cam_extra_ > 0) ? frame.wide_extra : 0;  // (0 until the renderer has made the change)
+        const int frame_extra = (view.wide || boss_cam_extra_ > 0) ? frame.wide_extra : 0;  // (0 until the renderer has made the change)
         // (Once per emulated frame: the pictures between frames at 120-240 Hz show the same screens.)
         const bool moved = count_game_frame && last_wide_layer_ >= 0 && frame.wide_layer != last_wide_layer_;
         if (count_game_frame) {
@@ -3346,10 +3346,17 @@ private:
         }
         st::set_dual_screen_3d(dual_3d_);
         ffcc_join_screens = dual_3d_ ? 1 : 0;  // (closes the gap the game leaves between the two halves: third_party)
-        if (count_game_frame && extra > 0 && frame.gl_texture && (moved || dual_3d_))
-            gl_->hold_wide(frame, dual_3d_ && halves_joined_);
+        // (a joined scene: a new width is shown when both halves have it)
+        const bool joined_scene = view.gpu && view.layout != Layout::Both &&
+                                  (st::warp::joined_minigame(st::warp::current_course()) ||
+                                   st::warp::joined_tower(st::warp::current_course()));
+        if (count_game_frame) hold_tick_++;
+        if (count_game_frame && (frame_extra > 0 || joined_scene) && frame.gl_texture && (moved || dual_3d_))
+            gl_->hold_wide(frame, dual_3d_ && halves_joined_, joined_scene ? hold_tick_ : 0);
+        const bool changing = joined_scene && dual_3d_ && gl_->changing();
+        const int extra = changing ? gl_->held_extra() : frame_extra;
         const auto layer_wide = [&](int layer) { return extra > 0 && (dual_3d_ || layer == frame.wide_layer); };
-        const auto layer_held = [&](int layer) { return dual_3d_ && (layer != frame.wide_layer || (layer == 1 && gl_->waiting())); };
+        const auto layer_held = [&](int layer) { return dual_3d_ && (extra > 0 || joined_scene) && (changing || layer != frame.wide_layer || (layer == 1 && gl_->waiting())); };
 
         int w = 0, h = 0;
         SDL_GetWindowSizeInPixels(window_, &w, &h);
@@ -3361,7 +3368,7 @@ private:
         int frame_hud_count = 0;
         {
             std::lock_guard<std::mutex> lock(s_.hud_mutex);
-            touch_hud_.frame(dual_3d_, frame.wide_layer, extra, frame.hud_move, frame.hud_moves);
+            if (!changing) touch_hud_.frame(dual_3d_, frame.wide_layer, extra, frame.hud_move, frame.hud_moves);
             s_.hud = touch_hud_.moves, s_.hud_count = touch_extra ? touch_hud_.count : 0;
             frame_hud_count = extra ? std::clamp(int(frame.hud_moves), 0, int(frame_hud.size())) : 0;
             for (int i = 0; i < frame_hud_count; i++) {
@@ -3407,16 +3414,17 @@ private:
                                                in_single ? single_cam : boss, dual_3d_, frame.gl_texture,
                                                view.layout == Layout::Both, two_displays, false, wide_view || in_single);
             boss_cam = want_boss_cam && !union_off_;
-            // (the Whip Race and the Pirate Hideout are one view over both screens: the two joined, drawn as wide as the
-            // window - ntr::fishing_wide_extra - whatever the Screen setting but Both)
+            // (the Whip Race, the Pirate Hideout and the Tower's stairs are one view over both screens: the two joined, drawn
+            // as wide as the window - ntr::single_wide_extra - whatever the Screen setting but Both)
             const bool joined = view.gpu && dual_3d_ && frame.gl_texture && !two_displays && !boss_cam && playing &&
-                                view.layout != Layout::Both && st::warp::joined_minigame(st::warp::current_course());
+                                view.layout != Layout::Both && (st::warp::joined_minigame(st::warp::current_course()) ||
+                                                                st::warp::joined_tower(st::warp::current_course()));
             // (Single: as wide as the window for every scene, SceneWidth; the scene is the last frame's)
             const bool single_width = in_single && view.gpu && frame.gl_texture && !two_displays;
-            if (!single_width) scene_width_.reset();
+            if (!single_width && !joined) scene_width_.reset();
             const int want_cam_extra = boss_cam && !single_width ? ntr::one_camera_wide_extra(w, h)
                                        : boss_cam ? scene_width_.frame(ntr::SingleScene::OneCamera, w, h, view.wide)
-                                       : joined   ? ntr::fishing_wide_extra(w, h, view.wide)
+                                       : joined   ? scene_width_.frame(ntr::SingleScene::Stitched, w, h, view.wide)
                                        : single_width ? scene_width_.frame(single_scene_, w, h, view.wide)
                                                       : 0;
             const bool want_joined = joined && want_cam_extra > 0;
@@ -4571,6 +4579,7 @@ private:
     int map_input_quiet_ = 1000;  // frames since the player last moved Link (the minimap's cutscene check)
     int map_touch_frames_ = 0;    // frames the touch screen has been held (the same check)
     // The Single screen layout: this frame's scene and places.
+    uint64_t hold_tick_ = 0;      // (game frames shown: hold_wide's)
     bool halves_joined_ = false;  // the last frame showed 3D as its two halves, joined, in a fight where they wait
     ntr::SingleScene single_scene_ = ntr::SingleScene::Field;
     ntr::SingleViews single_;
@@ -4590,7 +4599,7 @@ private:
     ntr::SingleOneCamera one_cam_;   // two-screen 3D as one picture (single_draw.hpp, ntr/seam_camera.h)
     bool union_off_ = false;         // its halves were not one camera: the two halves for now (ntr::UnionLatch)
     ntr::UnionLatch union_latch_;
-    int boss_cam_extra_ = 0;         // (exact wide_extra requested for OneCamera's or a joined mini-game's window aspect ratio)
+    int boss_cam_extra_ = 0;         // (exact wide_extra requested for OneCamera's or a joined scene's window aspect ratio)
     ntr::TextLift map_lift_;         // the minimap held up over a text box
     ntr::BlankScreen map_blank_;  // (the hidden screen black: no minimap)
     ntr::MiniMapFade mini_fade_;     // Single: how strongly its minimap shows
@@ -4607,7 +4616,7 @@ private:
         static const bool set = std::getenv("PT_SEAM") != nullptr;
         return set;
     }
-    bool joined_wide_ = false;       // (it is a mini-game's: the two screens joined)
+    bool joined_wide_ = false;       // (it is a mini-game's or the Tower's: the two screens joined)
     int one_cam_why_ = 0;            // (one camera: last logged reason bits)
     uint64_t one_cam_logged_ = 0;    // (and frame of the last 2s union log)
     int last_wide_layer_ = -1;    // two-screen 3D: the screen engine A was on last frame,
