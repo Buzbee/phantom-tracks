@@ -2443,7 +2443,7 @@ void Window::draw_settings(const View& view, const std::vector<Stop>& stops, uin
                 round_rect({x0 + len * part - 9.0f, cy - 9.0f, 18.0f, 18.0f}, 9, hot ? accent : kText, 255);
                 if (hot) round_rect({x0 + len * part - 6.0f, cy - 6.0f, 12.0f, 12.0f}, 6, kText, 255);
                 const std::string val = opt.chosen >= 0 && size_t(opt.chosen) < opt.choices.size() ? opt.choices[size_t(opt.chosen)] : "";
-                text(ctrl_x + 204.0f - text_width(val, kBody), ry + 11.0f, val, kBody, kText);
+                text(ctrl_x + 204.0f - text_width(val, kBody), ry + 13.0f, val, kBody, kText);
             }
         } else {
             const std::string val = (opt.chosen >= 0 && size_t(opt.chosen) < opt.choices.size())
