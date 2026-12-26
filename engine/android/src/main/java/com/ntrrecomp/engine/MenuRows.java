@@ -270,6 +270,9 @@ final class MenuRows {
                 "How fast the stick draws a path or moves the reticle while aiming an item.");
         add("controls.item_hold", CONTROLS, "", "Item ready (L / R)", CHOICE,
                 "Hold: the item is ready while L or R is held. Toggle: a press makes it ready until the next.");
+        add("controls.cannon_assist", CONTROLS, "", "Cannon aim assist", TOGGLE,
+                "On the train or at sea, the stick's crosshair slows over an enemy, settles on it and follows it, and the "
+                        + "shot goes to it. (Phantom Hourglass: USA release.)");
         add("controls.quick_cycle", CONTROLS, "", "D-pad quick-cycle", TOGGLE,
                 "On foot, D-pad Left or Right takes the item before or after. D-pad Down (F on a keyboard) opens the item wheel.");
         add("controls.pad_layout", CONTROLS, "BUTTONS", "Gamepad layout", CHOICE,

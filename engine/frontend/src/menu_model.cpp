@@ -760,6 +760,12 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
                          {tr("Hold", "Mantener"), tr("Toggle", "Alternar")}, s.item_hold,
                          tr("Hold: the item is ready while L or R is held. Toggle: a press makes it ready until the next.",
                             "Mantener: el objeto está listo mientras mantienes L o R. Alternar: un toque lo activa hasta el siguiente.")));
+    out.push_back(toggle(kRowCannonAssist, "controls.cannon_assist", tr("Cannon aim assist", "Ayuda de puntería del cañón"),
+                         s.cannon_assist,
+                         ph ? tr("At sea, the stick's crosshair slows over an enemy, settles on it and follows it, and the shot goes to it. USA release.",
+                                 "En el mar, la mira de la palanca frena sobre un enemigo, se fija en él y lo sigue, y el disparo va hacia él. Edición EE. UU.")
+                            : tr("On the train, the stick's crosshair slows over an enemy or a rabbit, settles on it and follows it, and the shot goes to it.",
+                                 "En el tren, la mira de la palanca frena sobre un enemigo o un conejo, se fija en él y lo sigue, y el disparo va hacia él.")));
     out.push_back(toggle(kRowQuickCycle, "controls.quick_cycle", tr("D-pad quick-cycle", "Cambio rápido con cruceta"),
                          s.quick_cycle,
                          tr("On foot, D-pad Left or Right takes the item before or after. D-pad Down (F on a keyboard) opens the item wheel.",
@@ -1228,6 +1234,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowAimMode: s.aim_mode = std::clamp(c, 0, 1); break;
         case kRowAimSpeed: s.aim_speed = std::clamp(c, 0, 4); break;
         case kRowItemHold: s.item_hold = std::clamp(c, 0, 1); break;
+        case kRowCannonAssist: s.cannon_assist = c == 1; break;
         case kRowQuickCycle: s.quick_cycle = c == 1; break;
         case kRowLockOn: s.lock_on = c == 1; break;
         case kRowPadLayout:

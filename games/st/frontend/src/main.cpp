@@ -411,6 +411,7 @@ struct Settings {
     int aim_mode = 0;  // an item held ready (L / R): 0 aimed its own way (item_aim.hpp), 1 the Classic pointer
     int aim_speed = 2;  // the item-aware aiming's speed (drawing a path, moving the reticle): 0..4, 2 the middle
     int item_hold = 0;  // L / R and the item: 0 held while they are held, 1 a press holds it ready until the next (ItemHold)
+    bool cannon_assist = false;  // Cannon aim assist (cannon_aim.hpp)
     bool quick_cycle = true;  // D-pad Left/Right quick-cycle unlocked items on foot (quick_wheel.hpp)
     bool pad_play = true;  // Button actions: the D-pad controls on the field, the pointer elsewhere (st_actions.hpp)
     int train = 7;         // the train's controls (st_train.hpp), bits: 1 on, 2 the reverse detent, 4 queued switches
@@ -532,6 +533,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "aim_mode") s.aim_mode = std::clamp(std::atoi(v.c_str()), 0, 1);
         else if (k == "aim_speed") s.aim_speed = std::clamp(std::atoi(v.c_str()), 0, 4);
         else if (k == "item_hold") s.item_hold = std::clamp(std::atoi(v.c_str()), 0, 1);
+        else if (k == "cannon_assist") s.cannon_assist = v == "1";
         else if (k == "quick_cycle") s.quick_cycle = v != "0";
         else if (k == "pad_map") ntr::parse_pad_map(v, s.buttons);
         else if (k == "key_map") ntr::parse_key_map(v, s.buttons);
@@ -628,6 +630,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "aim_mode=" << s.aim_mode << "\n";
     f << "aim_speed=" << s.aim_speed << "\n";
     f << "item_hold=" << s.item_hold << "\n";
+    f << "cannon_assist=" << (s.cannon_assist ? 1 : 0) << "\n";
     f << "quick_cycle=" << (s.quick_cycle ? 1 : 0) << "\n";
     f << "pad_map=" << ntr::pad_map_string(s.buttons) << "\n";
     f << "key_map=" << ntr::key_map_string(s.buttons) << "\n";
@@ -918,6 +921,7 @@ struct Shared {
     std::atomic<int> aim_mode{0};  // the Item aiming setting: 0 Item-aware, 1 Classic pointer
     std::atomic<int> aim_speed{2};  // the Aim speed setting: 0..4 (item_aim.hpp, aim_speed_px)
     std::atomic<int> item_hold{0};  // the Item hold setting: 0 Hold, 1 Toggle (item_aim.hpp, ItemHold)
+    std::atomic<bool> cannon_assist{false};  // the Cannon aim assist setting
     std::atomic<bool> quick_cycle{true};  // D-pad quick-cycle (quick_wheel.hpp)
     // Widescreen as drawn: the extra pixels each side of the wide screen (0: none), and its layer (0 top, 1 bottom).
     std::atomic<int> wide_extra{0}, wide_layer{1};
@@ -1978,10 +1982,17 @@ public:
             craw.aim_speed = s_.aim_speed.load();
             // (a shot is never a press of the lever, the cord, the switch, Route or Menu; the rabbit's field has none)
             const bool switch_up = !train_switch_known_ || train_switch_shown_;
+            if (s_.cannon_assist.load()) {
+                const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
+                cannon_targets_.clear();
+                if (st::prompt::Matrices cam; st::prompt::camera().get(peek, cam))
+                    st::prompt::cannon_targets(peek, cam, bot_extra, cannon_targets_);
+                craw.targets = &cannon_targets_;
+            }
             const ntr::CannonOut cout = ntr::cannon_frame(cannon_aim_, craw, vraw_, [&](int x, int y) {
                 return !rabbit && st::train::control_at(x, y, train_.options().left_handed, switch_up);
             });
-            cannon_shown_ = cout.shown, cannon_x_ = cout.x, cannon_y_ = cout.y;
+            cannon_shown_ = cout.shown, cannon_on_target_ = cout.on_target, cannon_x_ = cout.x, cannon_y_ = cout.y;
             s_.cannon_controls = (train_.options().left_handed ? 1 : 0) |
                                  (switch_up ? 2 : 0);
             s_.cannon_active = cout.active;
@@ -2926,7 +2937,7 @@ private:
             return true;
         }
         if (aim_active_) return ntr::draw_aim_hud(*gl_, bottom, extra, aim_hud_), true;  // (the item-aware aiming's marks)
-        if (cannon_shown_) return ntr::draw_cannon_reticle(*gl_, bottom, extra, cannon_x_, cannon_y_), true;
+        if (cannon_shown_) return ntr::draw_cannon_reticle(*gl_, bottom, extra, cannon_x_, cannon_y_, cannon_on_target_), true;
         if (!s_.pointer_shown.load()) return false;
         ntr::draw_reticle(*gl_, bottom, extra, pointer_.x(), pointer_.y());
         return true;
@@ -3857,6 +3868,7 @@ private:
             ms.aim_mode = view.aim_mode;
             ms.aim_speed = view.aim_speed;
             ms.item_hold = view.item_hold;
+            ms.cannon_assist = view.cannon_assist;
             ms.quick_cycle = view.quick_cycle;
             ms.auto_duet = view.auto_duet;
             ms.auto_blow = view.auto_blow;
@@ -4099,7 +4111,8 @@ private:
     ntr::VehicleInput vehicle_;     // ...blended into one intent a frame
     st::train::Train train_;        // the train's controls (st_train.hpp)
     ntr::CannonAim cannon_aim_;     // decoupled cannon crosshair (cannon_aim.hpp)
-    bool cannon_shown_ = false;
+    bool cannon_shown_ = false, cannon_on_target_ = false;
+    std::vector<ntr::CannonTarget> cannon_targets_;  // (Cannon aim assist: this frame's)
     float cannon_x_ = 128.0f, cannon_y_ = 80.0f;
     ntr::VehicleHud train_hud_;     // ...what they show (the touch rail lights the gear)
     bool on_train_ = false;         // the train's controls ran last frame
@@ -5865,6 +5878,7 @@ int main(int argc, char** argv) {
         ms.aim_mode = settings.aim_mode;
         ms.aim_speed = settings.aim_speed;
         ms.item_hold = settings.item_hold;
+        ms.cannon_assist = settings.cannon_assist;
         ms.quick_cycle = settings.quick_cycle;
         ms.rom_patched = rom_patched;
         ms.unpaced = ntr::pad::unpaced.load();
@@ -5959,6 +5973,7 @@ int main(int argc, char** argv) {
         settings.aim_mode = ms.aim_mode;
         settings.aim_speed = ms.aim_speed;
         settings.item_hold = ms.item_hold;
+        settings.cannon_assist = ms.cannon_assist;
         settings.quick_cycle = ms.quick_cycle;
         settings.wide = ms.wide;
         if (ms.wide) settings.wide_mode = ms.wide_mode;
@@ -6836,6 +6851,7 @@ int main(int argc, char** argv) {
         shared.aim_mode = settings.aim_mode;
         shared.aim_speed = settings.aim_speed;
         shared.item_hold = settings.item_hold;
+        shared.cannon_assist = settings.cannon_assist;
         shared.quick_cycle = settings.quick_cycle;
         shared.held = (menu_open ? 0u : kb_held | pad_held) | ntr::pad::held.load();
         // (the same, the buttons alone - the keyboard's, the pads', the on-screen pad's, whose stick holds no buttons)
@@ -7100,6 +7116,7 @@ int main(int argc, char** argv) {
         if (const int want = ntr::pad::aim_mode.exchange(-1); want >= 0 && want <= 1) settings.aim_mode = want, changed = true;
         if (const int want = ntr::pad::aim_speed.exchange(-1); want >= 0 && want <= 4) settings.aim_speed = want, changed = true;
         if (const int want = ntr::pad::item_hold.exchange(-1); want >= 0 && want <= 1) settings.item_hold = want, changed = true;
+        if (const int want = ntr::pad::cannon_assist.exchange(-1); want >= 0) settings.cannon_assist = want != 0, changed = true;
         if (const int want = ntr::pad::quick_cycle.exchange(-1); want >= 0) settings.quick_cycle = want != 0, changed = true;
         if (const int want = ntr::pad::pointer_speed.exchange(-1); want >= 0 && want <= 2)
             settings.pointer_speed = want, changed = true;
