@@ -15,6 +15,8 @@ struct FastTravelDestination {
     const char* name = "";
     const char* region = "";
     bool unlocked = false;  // opened in the game by the player: only then can it be chosen
+    const char* label = nullptr;  // its row's text, where that says more than the name
+    const char* row() const { return !unlocked ? "???" : label ? label : name; }
 };
 
 // One game's fast travel. Every call is made on the game thread.

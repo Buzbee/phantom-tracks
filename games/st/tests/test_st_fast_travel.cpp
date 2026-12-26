@@ -233,6 +233,9 @@ static void test_tower() {
     CHECK(none.places.size() == 5 && !none.can && !none.why.empty());
     CHECK(some.can && ntr::travel::usable(some, 0) && ntr::travel::usable(some, 2) && !ntr::travel::usable(some, 3));
     CHECK(ntr::travel::line(some, 1) == "To the door of Floor 4" && ntr::travel::panel_box(some, 1).w == 0);
+    const ntr::travel::View maps = tw::travel_view(0x06, tw::kEntrance, 0x0E);  // (the story's order: a map, then its lift)
+    CHECK(std::string(maps.places[1].row()) == "Floors 4 to 7: Snow rail map" && std::string(some.places[1].row()) == "Floor 4");
+    CHECK(std::string(maps.places[3].row()) == "???" && !maps.places[4].label && ntr::travel::line(maps, 1) == "To the door of Floor 4");
     CHECK(!tw::travel_view(0x1E, tw::kFloors).can && tw::travel_view(0x1E, tw::kStairwell).can);
     CHECK(tw::inside(19) && tw::inside(22) && !tw::inside(4) && !tw::inside(-1));
     CHECK(!tw::go(0x06, tw::kStairwell, 4) && !tw::go(0x06, tw::kFloors, 2) && !tw::go(0, tw::kStairwell, 1) && !tw::go(0x1E, tw::kStairwell, 6) && !gone_to);

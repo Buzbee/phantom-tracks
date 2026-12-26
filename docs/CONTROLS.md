@@ -266,7 +266,8 @@ when you choose a gate, it closes first.
 
 The tab shows what fits the place you are in. In the Temple of the Ocean King it shows the temple's floors, chosen in
 the Entry Hall. In the Tower of Spirits it shows the doors of the stairwell you have reached (Floors 1, 4, 8, 13 and
-18), and takes Link to the one you pick, from the stairwell or the Tower's entrance. Anywhere else on foot it shows the
+18), and takes Link to the one you pick, from the stairwell or the Tower's entrance. A floor whose
+sea chart or rail map Link has says which one. Anywhere else on foot it shows the
 ship's or the train's places in grey, with a line that says where you can use them.
 
 ## Phantom Hourglass: Gongoron

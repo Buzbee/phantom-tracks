@@ -41,6 +41,16 @@ inline const char* floor_name(int map) {
     return map >= 0 && map < int(std::size(kNames)) ? kNames[map] : "?";
 }
 
+// The room's row on the tab once Link has the sea chart its chest holds (the ROM's map files), or null. `items`: the
+// ItemManager's second word of item flags (ph_adventure.hpp, kImFlags + 4).
+// (Short: "Chosen" must fit beside it in a column.)
+inline const char* chart_label(int map, uint32_t items) {
+    if (map == 4 && (items >> 2 & 1)) return "Below B3: Northwestern chart";
+    if (map == 13 && (items >> 3 & 1)) return "Below B9: Southeastern chart";
+    if (map == 17 && (items >> 4 & 1)) return "B13: Northeastern chart";
+    return nullptr;
+}
+
 // The picker's text while Link is in the lobby, empty otherwise ("1F stairs lead to B4").
 std::string picker_text();
 
@@ -54,11 +64,11 @@ inline std::vector<int> picker_choices(const std::map<int, int>& reached) {
 }
 
 // The floors as the Fast Travel tab's rows (fast_travel.hpp), in one box: B1 is place 1.
-inline ntr::travel::View floor_view(const std::vector<int>& choices, int selected) {
+inline ntr::travel::View floor_view(const std::vector<int>& choices, int selected, uint32_t items = 0) {
     ntr::travel::View v;
     for (const int c : choices) {
         const int map = c < 1 ? 1 : c;
-        v.places.push_back({map, floor_name(map), "Temple of the Ocean King", true});
+        v.places.push_back({map, floor_name(map), "Temple of the Ocean King", true, chart_label(map, items)});
     }
     v.can = true;
     v.marked = selected < 2 ? 1 : selected, v.mark = "Chosen";
@@ -68,7 +78,7 @@ inline ntr::travel::View floor_view(const std::vector<int>& choices, int selecte
 // In the hall, with a floor past B1 reached: the tab shows them, and choose() takes a place's id.
 bool choosing();
 bool in_temple();  // in the hall or on a floor: the Fast Travel tab shows the floors, chosen in the hall only
-ntr::travel::View travel_view();
+ntr::travel::View travel_view(uint32_t items);  // (items: chart_label)
 void choose(int map);
 
 // The choice after (dir 1) or before (dir -1) the one selected, around at the ends.

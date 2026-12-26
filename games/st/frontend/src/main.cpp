@@ -2584,7 +2584,7 @@ public:
         const int course = st::warp::current_course();
         showcase_scene_.place = on_train ? std::string("Spirit Train")
                                          : (course >= 0 ? std::string(st::warp::course_label(course)) : "");
-        showcase_.set_travel(st::tower::inside(course) ? st::tower::travel_view(st::tower::lifts(peek), course) : ntr::travel::view(travel_));
+        showcase_.set_travel(st::tower::inside(course) ? st::tower::travel_view(st::tower::lifts(peek), course, st::tower::rail_maps(peek)) : ntr::travel::view(travel_));
         showcase_.open(tab);
         s_.adventure_open = true;
         ntr::pad::overlay_open = true;

@@ -490,7 +490,7 @@ void draw_travel(const Painter& P, const Menu& m) {
         const bool floors = v.marked >= 0;  // (the temple's, no cyclone's)
         if (!floors) P.icon(kPicCyclone, float(b.x + 12), y, d.unlocked);
         if (floors && d.id == v.marked) P.text(float(b.x + b.w - 6), y, v.mark, kGold, 2);
-        P.text(float(b.x + (floors ? 8 : 24)), y, d.unlocked ? d.name : "???", tr::usable(v, i) ? kInk : kDim);
+        P.text(float(b.x + (floors ? 8 : 24)), y, d.row(), tr::usable(v, i) ? kInk : kDim);
         if (!d.unlocked) P.text(float(b.x + b.w - 6), y, "Not found yet", kDim, 2);
         if (i == m.cursor()) P.corners(Box{b.x, b.y, b.w, b.h}, 1);
     }

@@ -18,7 +18,7 @@ View view(const IFastTravelAdapter& game) {
 
 namespace {
 // A list of one region: one box in the middle, its rows in one column, or in two when they do not fit in one.
-constexpr int kColumnRows = 12, kColumnW = 280;
+constexpr int kColumnRows = 12, kColumnW = 288;
 bool one_box(const View& v) {
     for (const auto& p : v.places)
         if (std::strcmp(p.region, v.places[0].region)) return false;
@@ -66,7 +66,7 @@ Box row_box(const View& v, int row) {
     if (!find(v, row, panel, line)) return {};
     const Box p = panel_box(v, panel);
     const int rows = one_box(v) ? rows_in_column(v) : kRowsInPanel;
-    return {p.x + 10 + line / rows * kColumnW, p.y + 23 + line % rows * 18, 268, 17};
+    return {p.x + 10 + line / rows * kColumnW, p.y + 23 + line % rows * 18, one_box(v) ? 276 : 268, 17};
 }
 
 int row_at(const View& v, int x, int y) {

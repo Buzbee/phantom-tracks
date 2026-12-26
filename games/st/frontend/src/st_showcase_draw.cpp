@@ -271,7 +271,7 @@ void draw_travel(const Painter& p, const Menu& m) {
         const tr::Box b = tr::row_box(v, i);
         const ntr::FastTravelDestination& d = v.places[size_t(i)];
         if (i == m.cursor()) p.round(float(b.x), float(b.y), float(b.w), float(b.h), 4, kRowOn);
-        p.text(float(b.x + 8), float(b.y + b.h / 2), 10, d.unlocked ? d.name : "???", tr::usable(v, i) ? kPlainInk : kInkDim);
+        p.text(float(b.x + 8), float(b.y + b.h / 2), 10, d.row(), tr::usable(v, i) ? kPlainInk : kInkDim);
         if (!d.unlocked) p.text(float(b.x + b.w - 8), float(b.y + b.h / 2), 9, v.locked, kInkDim, 2);
     }
     p.text(320, float(tr::kLineY), 11, tr::line(v, m.cursor()), kPlainInk, 1);
@@ -629,7 +629,7 @@ void art_travel(const ArtPainter& P, const Menu& m) {
         const tr::Box b = tr::row_box(v, i);
         const ntr::FastTravelDestination& d = v.places[size_t(i)];
         const float y = float(b.y + b.h / 2);
-        P.text(float(b.x + 10), y, d.unlocked ? d.name : "???", tr::usable(v, i) ? kCream : kDim);
+        P.text(float(b.x + 10), y, d.row(), tr::usable(v, i) ? kCream : kDim);
         if (!d.unlocked) P.text(float(b.x + b.w - 8), y, v.locked, kDim, 2);
         if (i == m.cursor()) P.corners(Box{b.x, b.y, b.w, b.h}, 1);
     }
