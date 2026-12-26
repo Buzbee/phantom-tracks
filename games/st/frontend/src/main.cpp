@@ -1751,7 +1751,7 @@ public:
             const bool look = buttons_on && s_.choice_select.load();
             // (Zelda's icons; the train lever's side; a block's arrows)
             const bool debug = st::pad_debug();
-            st::set_touch_objs((look && debug) || s_.zelda_ok.load() || train_on || (buttons_on && link_free) || cutscene || st::menus::ui_shop_page(touch_mode));
+            st::set_touch_objs((look && debug) || s_.zelda_ok.load() || train_on || (buttons_on && link_free) || cutscene || st::menus::ui_shop_page(touch_mode) || (single_hints_ && s_.single_now.load()));
             const bool lr_ready = link_free && !train && (held & (ntr::KeyL | ntr::KeyR));
             const bool can = look && (link_free || game_bar) && !cutscene && !dialogue && !item && !lr_ready && !aiming &&
                              !seq_busy && !shop_.active && !flute_active;
@@ -3571,6 +3571,15 @@ private:
                                     (train || ((ui == 1 || ui == -2) && !last_cutscene_)) && ui != st::menus::kUiRabbit && !message_.shown && !map_message_.on();
                 const bool map_ok = hud_ok && view.minimap;  // (the minimap setting: F6, the "Hide" key hint)
                 single_hints_ = hud_ok && scene == ntr::SingleScene::Field;
+                // (the equipped item, for the hints to keep clear of: on foot, that corner is something else's on a vehicle)
+                if (!single_hints_ || train) {
+                    corner_item_.reset();
+                } else if (count_game_frame) {
+                    std::vector<ntr::ObjRect> objs;
+                    uint32_t objs_seq = 0;
+                    st::touch_objs(1, objs, objs_seq);
+                    corner_item_.frame(objs);
+                }
                 single_ = ntr::compute_single_views(float(w), float(h), scene, extra, dual_3d_ ? 2 : frame.wide_layer,
                                                     map_ok, false, train);
                 // Unmoved, on the train: the corner minimap clear of the drawn touch controls where there is room
@@ -3730,7 +3739,7 @@ private:
         if (!flute_single) draw_vehicle_zones();  // (Top and peek too: controls without a touch picture)
         if (single && single_hints_)  // (the key hints beside the minimap: "Map", "Hide")
             ntr::draw_mini_hints(*gl_, single_, view.minimap, hint_keys, hint_hits, single_.mini_shown ? hint_fade_.shown() : 1.0f,
-                                  view.minimap_hints);
+                                  view.minimap_hints, corner_item_.rect(v.bottom, layer_wide(1) ? text_extra : 0, touch_moves, touch_move_count));
         if (single && single_.scene == ntr::SingleScene::Peek) {  // (the map peek: the big map over the darkened scene)
             gl_->fill({0, 0, float(w), float(h)}, 0x6E000000u);
             ntr::draw_single_minimap(*gl_, frame, single_.mini, view.subtitles, float(h), 1.0f);
@@ -4588,6 +4597,7 @@ private:
     ntr::Recently title_banner_;     // the title's banner seen lately (the Single layout's title view)
     ntr::SingleMessage message_;     // the other screen's message box, over the field (single_draw.hpp)
     ntr::MessageOverMap map_message_;  // a message over the other screen's map: its words as subtitles
+    ntr::CornerItem corner_item_;    // the equipped item, on foot: the field's key hints are kept clear of it
     bool single_hints_ = false;      // the field's key hints are shown (with the HUD, no message)
     ntr::SingleBoards boards_;       // the menu board and the file select (single_draw.hpp)
     // A selector's highlight: the gold ring in Single (focus_ring.hpp; `rects[0]` is the thing itself), else its frame.
