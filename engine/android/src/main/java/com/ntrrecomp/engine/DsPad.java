@@ -278,6 +278,7 @@ public final class DsPad extends View {
 
     void setGroup(String group, boolean on) {
         prefs.edit().putBoolean("show_" + group, on).apply();
+        if (group.equals("map")) NativeInput.nativeSetMinimap(on);  // (Single: the game draws its own)
         // A switched-off Lid or Top button must not leave the DS closed or the top screen up.
         if (!on && group.equals("lid") && lidClosed) {
             lidClosed = false;
@@ -410,7 +411,12 @@ public final class DsPad extends View {
     // small margin, one or two DS screens the width of the phone).
     private float pictureWidth() { return pictureAcross() * pictureScale(); }
 
-    private float pictureAcross() { return wideMode == 2 ? 448f : wideMode == 1 ? 342f : wideMode == 3 ? 308f : 256f; }
+    // (Both: widescreen makes the two screens together that wide, so each is twice as wide as alone and more:
+    // kBothWideExtra and the others in the games' main.cpp)
+    private float pictureAcross() {
+        if (bothShown && !portrait()) return wideMode == 2 ? 896f : wideMode == 1 ? 682f : wideMode == 3 ? 614f : 256f;
+        return wideMode == 2 ? 448f : wideMode == 1 ? 342f : wideMode == 3 ? 308f : 256f;
+    }
 
     private float pictureScale() { return Math.min(getWidth() / pictureAcross(), getHeight() / (bothShown ? 384f : 192f)); }
 
@@ -592,6 +598,11 @@ public final class DsPad extends View {
             pollScreen();
             final boolean h = NativeInput.nativeMapHidden();
             final int dy = NativeInput.nativeMapOffset();
+            final int told = NativeInput.nativeTakeMinimap();
+            if (told >= 0 && groupOn("map") != (told == 1)) {
+                prefs.edit().putBoolean("show_map", told == 1).apply();
+                invalidate();
+            }
             final boolean f = NativeInput.nativeFluteActive();
             final boolean v = vehicleTouch(NativeInput.nativeVehicleMode());
             final int z = NativeInput.nativeZeldaHud();
@@ -733,7 +744,29 @@ public final class DsPad extends View {
         return false;
     }
 
+    // On the file select (the Single layout) the game's list is under these, and is all taps: a group that covers a part
+    // of it is away as a whole. Never while a control is held.
+    private static final String[] LIST_GROUPS = {"dpad", "face", "shoulders", "startselect"};
+    private int overList;  // (a bit for each of those)
+
+    private int groupsOverList() {
+        int bits = 0;
+        for (Control c : controls)
+            for (int i = 0; i < LIST_GROUPS.length; i++)
+                if (LIST_GROUPS[i].equals(c.group) && visible(c)
+                        && NativeInput.nativeOverFileList(cx(c), cy(c), radius(c) * (c.kind == KIND_SHOULDER ? 1.8f : 1f)))
+                    bits |= 1 << i;
+        return bits;
+    }
+
+    private boolean awayOverList(Control c) {
+        for (int i = 0; i < LIST_GROUPS.length; i++)
+            if ((overList & 1 << i) != 0 && LIST_GROUPS[i].equals(c.group)) return true;
+        return false;
+    }
+
     private boolean away(Control c) {
+        if (overList != 0 && awayOverList(c)) return true;
         if (atSea && !portrait() && !bothShown && ("face".equals(c.group) || "startselect".equals(c.group))
                 && coversShip(c.group)) return true;
         return away && (c.kind == KIND_DPAD || "face".equals(c.group) || "shoulders".equals(c.group));
@@ -745,6 +778,11 @@ public final class DsPad extends View {
         if ((sea != atSea || left != shipLeft) && (!sea || (fingers.size() == 0 && !stick.held()))) {  // (never while a control is held)
             atSea = sea;
             shipLeft = left;
+            invalidate();
+        }
+        final int list = groupsOverList();
+        if (list != overList && (list == 0 || (fingers.size() == 0 && !stick.held()))) {
+            overList = list;
             invalidate();
         }
         final boolean on = hideInMenus() && NativeInput.nativeStylusScreen();
@@ -1617,7 +1655,7 @@ public final class DsPad extends View {
         invalidate();
     }
 
-    /** A controller's L3 tapped: the other screen, as the TOP button (landscape; portrait shows both). */
+    /** A controller's L3 (or the button made the screen swap's) tapped: the other screen, as the TOP button (landscape; portrait shows both). */
     public void swapScreens() {
         if (!portrait()) setScreen(otherScreen());
     }
