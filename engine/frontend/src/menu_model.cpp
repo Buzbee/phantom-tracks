@@ -680,9 +680,9 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
     // (the adventure menu: PH's and ST's USA releases, ph_adventure.hpp and st_showcase.hpp)
     r = toggle(kRowAdventureMenu, "controls.adventure_menu", tr("Adventure menu", "Menú de aventura"),
                s.adventure_menu && !s.europe,
-               tr("The Menu button, Start, Select, V or a controller's D-pad up open one menu with tabs: items, collection, map, "
+               tr("The Menu button, Start, Select, V or a controller's D-pad Left held a moment (Up on the ship or train) open one menu with tabs: items, collection, map, "
                   "chart/rail map, fast travel and save.",
-                  "El botón Menu, Start, Select, V o la cruceta arriba abren un menú con pestañas: objetos, colección, mapa, carta náutica o mapa de vías, viaje rápido y guardado."));
+                  "El botón Menu, Start, Select, V o mantener Izquierda en la cruceta (Arriba en el barco o el tren) abren un menú con pestañas: objetos, colección, mapa, carta náutica o mapa de vías, viaje rápido y guardado."));
     if (s.europe) r.reason = tr("USA release only: off on this Europe ROM.",
                                 "Solo edición EE. UU.: apagado en esta ROM europea.");
     out.push_back(std::move(r));
@@ -762,8 +762,8 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
                             "Mantener: el objeto está listo mientras mantienes L o R. Alternar: un toque lo activa hasta el siguiente.")));
     out.push_back(toggle(kRowQuickCycle, "controls.quick_cycle", tr("D-pad quick-cycle", "Cambio rápido con cruceta"),
                          s.quick_cycle,
-                         tr("On foot, D-pad Left or Right takes the item before or after. D-pad Down (F on a keyboard) opens the item wheel.",
-                            "A pie, Izquierda o Derecha en la cruceta cambian de objeto. Abajo (F en un teclado) abre la rueda de objetos.")));
+                         tr("On foot, a tap on D-pad Left or Right takes the item before or after. Holding Right (F on a keyboard) opens the item wheel.",
+                            "A pie, un toque a Izquierda o Derecha en la cruceta cambia de objeto. Mantener Derecha (F en un teclado) abre la rueda de objetos.")));
     r = choice(kRowPadLayout, "controls.pad_layout", tr("Gamepad layout", "Disposición del mando"),
                {"Nintendo", "Xbox", tr("Custom", "Personalizado")},
                int(pad_layout(s.buttons)),

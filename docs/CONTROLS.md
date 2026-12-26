@@ -83,7 +83,10 @@ keys.
 | X, or Y + B | Spin attack |
 | L or R held | Hold the equipped item ready (see Items) |
 | Start (Enter) | The Adventure menu while it is on (see below); else the game's Menu button, and DS Start |
-| D-pad Up (gamepad), V (keyboard), or a click on the Menu button | The Adventure menu, while it is on (see below) |
+| D-pad Left held a moment (gamepad; Up on the ship or train), V (keyboard), or a click on the Menu button | The Adventure menu, while it is on (see below) |
+| D-pad Right held a moment (gamepad), F (keyboard) | The item wheel (see Items) |
+| D-pad Left or Right, tapped (gamepad) | The item before or after |
+| D-pad Up / D-pad Down (gamepad, on foot) | The Adventure menu's Map / Fast Travel tab |
 | Select, or Select + Up | Collection |
 | Select + Down | Map |
 | Select + Left or Right | The game's other D-pad screens |
@@ -120,10 +123,11 @@ Free camera (off by default, USA only, both games) puts the camera on the right 
 outdoors, 45 degrees either way in temples and other rooms built for the DS's own view. It needs a controller.
 In Spirit Tracks a scene or a conversation shows the game's own view, and the train's camera is not touched.
 The Adventure menu (on by default, USA only; Controls > Adventure menu) replaces the game's Menu: Start (Enter), a
-click or tap on the Menu button, V, or D-pad Up on a gamepad opens one menu with Items, Collection,
+click or tap on the Menu button, V, or D-pad Left held a quarter of a second on a gamepad (Up on the ship and the train) opens one menu with Items, Collection,
 Map, Sea Chart (Rail Map in Spirit Tracks), Fast Travel and Save tabs, and Select or the Menu bar's Collection opens it on Collection. L and R change tabs, the D-pad or the stick moves, A puts an item in hand or
 opens the game's map, chart, Cyclone Slate or save screen, and B, Start, Select, V or the phone's Back closes it.
-On a potion A drinks it, on land. A D-pad Up that is mapped to another DS button does that instead, and does not open the menu.
+On foot D-pad Up opens it on Map and D-pad Down on Fast Travel. What opened it does nothing inside until it is let go.
+On a potion A drinks it, on land. A D-pad direction that is mapped to another DS button does that instead, and does not open the menu.
 In Phantom Hourglass "The game's Collection" on the Collection tab ("Choose a spirit" once there is one) opens the game's
 own screen, where the spirits are chosen. At sea the Sea Chart tab also has Salvage and Fish, once Link has the salvage arm
 or the rod: the same as those buttons in the game's Menu bar.
@@ -215,14 +219,14 @@ game waits while it is open. In Spirit Tracks the Spirit Flute is on it too: tak
 
 | | Open | Choose | Take | Close |
 |---|---|---|---|---|
-| Controller | D-pad Down | D-pad Left / Right, or either stick | A | B, or D-pad Down again |
+| Controller | Hold D-pad Right a moment | D-pad, or either stick | A | B |
 | Keyboard and mouse | F | Left / Right arrows, or point with the mouse | A's key (X), or click | B's key (Z), F again, or click beside the ring |
-| Touch | Hold the game's Items button (Spirit Tracks: its Menu button) | | Tap a picture | Tap beside the ring, or Back |
+| Touch or mouse | Phantom Hourglass: tap the game's Items button (with the Adventure menu off: hold it). Spirit Tracks: hold its Menu button | | Tap a picture | Tap beside the ring, or Back |
 
-Or hold D-pad Down (or F), choose, and let go to take it. Hold and let go with nothing chosen and nothing happens. A
-short tap on the Items or Menu button does what it always did.
+Opened with the D-pad it stays up until A or B. Or hold F, choose, and let go to take it; let go with nothing chosen and nothing happens. A
+short tap on the Menu button does what it always did.
 
-D-pad Left and Right step through the items without the wheel (the "D-pad quick-cycle" setting). The left stick and the
+D-pad Left and Right, tapped, step through the items without the wheel (the "D-pad quick-cycle" setting). The left stick and the
 arrow keys walk and never open it. With another keyboard layout, A and B are the keys you gave them; if you gave F
 another job, F does that and does not open the wheel.
 
