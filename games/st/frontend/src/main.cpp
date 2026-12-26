@@ -148,6 +148,7 @@
 #include "shop_select.hpp"
 #include "menu_select.hpp"
 #include "st_menus.hpp"
+#include "settings_file.hpp"
 #include "vehicle_input.hpp"
 #include "st_actions.hpp"
 #include "item_aim.hpp"
@@ -605,7 +606,7 @@ Settings load_settings(const fs::path& p) {
 void save_settings(const fs::path& p, const Settings& s) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
-    std::ofstream f(p, std::ios::trunc);
+    std::ostringstream f;
     f << "# Spirit Tracks recomp settings\n";
     f << "layout=" << (s.layout == Layout::Top ? "top" : s.layout == Layout::Both ? "both" : s.layout == Layout::Single ? "single" : s.layout == Layout::Auto ? "auto" : "bottom") << "\n";
     f << "fullscreen=" << (s.fullscreen ? 1 : 0) << "\n";
@@ -681,6 +682,7 @@ void save_settings(const fs::path& p, const Settings& s) {
 #endif
     if (s.single_map_place.custom) f << "single_minimap_place=" << ntr::minimap::format(s.single_map_place) << "\n";
     if (s.dev) f << "dev=1\n";  // (developer only: written back only when set)
+    ntr::write_if_changed(p, f.str());
 }
 
 ntr::VideoSettings video_for(const Settings& s) {
@@ -6185,8 +6187,9 @@ int main(int argc, char** argv) {
         if (ms.fullscreen != settings.fullscreen) set_fullscreen(ms.fullscreen);
         ntr::pad::fps = settings.fps;
         ntr::pad::fps_corner = settings.fps_corner;
+        // Kept at once (as in Phantom Hourglass): a program that is ended hard, or that the phone ends, loses nothing.
+        if (!testing) save_settings(settings_path, settings);
         if (lang_changed) {
-            if (!testing) save_settings(settings_path, settings);
             shared.say("Language applies on next launch (not Continue)", 5000);
         }
         if (r == ntr::MenuResult::SaveState && !settings.autosave_card) shared.state_save = settings.slot;

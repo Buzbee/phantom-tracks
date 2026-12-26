@@ -152,6 +152,7 @@
 #include "ph_adventure.hpp"
 #include "ph_adventure_draw.hpp"
 #include "ph_pause.hpp"
+#include "settings_file.hpp"
 #include "vehicle_input.hpp"
 #include "ph_actions.hpp"
 #include "ph_chu_map.hpp"
@@ -644,7 +645,7 @@ Settings load_settings(const fs::path& p) {
 void save_settings(const fs::path& p, const Settings& s) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
-    std::ofstream f(p, std::ios::trunc);
+    std::ostringstream f;
     f << "# Phantom Hourglass recomp settings\n";
     f << "layout=" << (s.layout == Layout::Top ? "top" : s.layout == Layout::Both ? "both" : s.layout == Layout::Single ? "single" : s.layout == Layout::Auto ? "auto" : "bottom") << "\n";
     f << "fullscreen=" << (s.fullscreen ? 1 : 0) << "\n";
@@ -726,6 +727,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     if (s.single_map_place.custom) f << "single_minimap_place=" << ntr::minimap::format(s.single_map_place) << "\n";
     if (s.dev) f << "dev=1\n";  // (developer only: written back only when set by hand)
     if (s.join_screens) f << "join_screens=1\n";  // (a test: written back only when set)
+    ntr::write_if_changed(p, f.str());
 }
 
 ntr::VideoSettings video_for(const Settings& s) {
