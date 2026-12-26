@@ -22,7 +22,7 @@ final class LevelBar extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int level, before;
     private float downX, downY;
-    private boolean dragging;
+    private boolean dragging, passedBy;  // (passedBy: this finger went up or down first, and is not for the bar)
 
     IntConsumer onMove = i -> { }, onKeep = i -> { };
     Runnable onTouched = () -> { };
@@ -74,18 +74,20 @@ final class LevelBar extends View {
                 downX = e.getX();
                 downY = e.getY();
                 before = level;
-                dragging = false;
+                dragging = passedBy = false;
                 onTouched.run();
                 return true;
             case MotionEvent.ACTION_MOVE:
-                if (!dragging && sideways(e.getX() - downX, e.getY() - downY, slop)) {
-                    dragging = true;
-                    getParent().requestDisallowInterceptTouchEvent(true);  // (the list stays where it is from here on)
+                if (!dragging && !passedBy) {
+                    final float dx = e.getX() - downX, dy = e.getY() - downY;
+                    dragging = sideways(dx, dy, slop);
+                    passedBy = !dragging && Math.abs(dy) > slop;  // (also where the list is too short to scroll)
+                    if (dragging) getParent().requestDisallowInterceptTouchEvent(true);  // (the list stays where it is from here on)
                 }
                 if (dragging) moveTo(levelAt(e.getX(), left(), length(), steps));
                 return true;
             case MotionEvent.ACTION_UP:
-                moveTo(levelAt(e.getX(), left(), length(), steps));  // (a tap too)
+                if (!passedBy) moveTo(levelAt(e.getX(), left(), length(), steps));  // (a tap too)
                 performClick();
                 letGo();
                 return true;

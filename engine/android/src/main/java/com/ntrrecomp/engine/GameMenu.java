@@ -825,8 +825,7 @@ final class GameMenu {
         box.addView(bar, new LinearLayout.LayoutParams(0, px(40), 1));
         box.addView(value, new LinearLayout.LayoutParams(px(56), ViewGroup.LayoutParams.WRAP_CONTENT));
         final Item it = row(list, key, null, box, true);
-        final int width = activity.getResources().getDisplayMetrics().widthPixels;
-        box.setLayoutParams(new LinearLayout.LayoutParams(Math.min(px(420), width - px(80)), px(40)));
+        box.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, px(40)));  // (as wide as the text)
         it.value = value;
         final int index = items.size() - 1;
         bar.onTouched = () -> setFocus(index, false);
