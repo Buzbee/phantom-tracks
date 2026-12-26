@@ -261,6 +261,10 @@ inline Rect seam_screen_rect(const Rect& p, float width, const SeamView& v, int 
     return {p.x + (p.w - w) * 0.5f, p.y + 96.0f * (1.0f - y) * px - h * 0.5f, w, h};
 }
 
+// The scenes drawn as the DS's own 256 across, in widescreen too (the menu board, the file select): what goes on the
+// screens there - words, the pointer - and the touches on them have no wide sides, and nothing is moved out to them.
+constexpr bool plain_screens(SingleScene s) { return s == SingleScene::Board || s == SingleScene::FileSelect; }
+
 struct SingleViews {
     SingleScene scene = SingleScene::Field;
     Views views;          // .bottom: the touch screen; .top: the other screen when shown whole
@@ -575,6 +579,22 @@ struct HintHits {
         return HintAction::None;
     }
 };
+
+// A hint with a choice at each end ("< 1F stairs lead to B4 >", the temple hall's floors), any layout: a press on its
+// left half is the one before (-1), on its right half the next (1), elsewhere none (0). A finger's room above and below.
+inline int choice_pill_at(const Rect& pill, float x, float y) {
+    if (pill.w <= 0 || pill.h <= 0) return 0;
+    const float room = pill.h * 0.4f;
+    if (!Rect{pill.x, pill.y - room, pill.w, pill.h + 2 * room}.contains(x, y)) return 0;
+    return x < pill.x + pill.w / 2 ? -1 : 1;
+}
+
+// Whether a round button of the phone's (its middle and reach, window pixels) lies over the game's own list there.
+inline bool button_over(const Rect& list, float x, float y, float reach) {
+    if (list.w <= 0 || list.h <= 0) return false;
+    const float dx = x - std::clamp(x, list.x, list.x + list.w), dy = y - std::clamp(y, list.y, list.y + list.h);
+    return dx * dx + dy * dy < reach * reach;
+}
 
 // The Single minimap itself is a Map press: tapping the corner map swaps to it (the map peek), as the other layouts'
 // minimap does. Only while it is on and shown this frame (its place is kept in dialogue and cutscenes, but nothing is
