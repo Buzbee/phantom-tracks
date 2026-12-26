@@ -91,7 +91,6 @@ MenuState full_state(MenuGame game) {
     s.slot_time[3] = "12-10 09:12";
     s.build = "v1.0.0 (abc1234)";
     s.rom_name = game == MenuGame::SpiritTracks ? "USA (BKIE)" : "USA (AZEE)";
-    s.fps_now = 59.8f;
     s.achievements.total_count = 3;
     s.achievements.unlocked_count = 1;
     for (int i = 0; i < 3; i++) {
@@ -222,7 +221,7 @@ void old_rows_kept() {
                  "game.language", "game.lid",                                  // Language (restart), the DS lid
                  "display.screen", "display.fullscreen", "display.picture",    // Screen, Fullscreen, Picture
                  "display.hd_text", "display.subtitles",                       // HD text, Top text on touch
-                 "display.minimap", "display.minimap_hints", "display.minimap_edit",  // Minimap (F6), its hints, its edit mode
+                 "display.minimap", "display.minimap_hints", "display.vehicle_hints", "display.minimap_edit",  // Minimap (F6), its hints, its edit mode
                  "display.fps",                                                // FPS counter (and its corner)
                  "graphics.renderer", "graphics.resolution", "graphics.textures", "graphics.fixes",
                  "graphics.frame_rate", "graphics.wide",                       // Renderer .. Widescreen
@@ -346,6 +345,7 @@ void choices() {
     // The minimap's hints: on unless turned off, a choice of their own.
     CHECK(s.minimap_hints && choose_row(kRowMinimapHints, 0, s) == MenuResult::Changed && !s.minimap_hints);
     CHECK(choose_row(kRowMinimapHints, 1, s) == MenuResult::Changed && s.minimap_hints);
+    CHECK(s.vehicle_hints && choose_row(kRowVehicleHints, 0, s) == MenuResult::Changed && !s.vehicle_hints);
 
     // The minimap's edit mode: only with the minimap shown and one screen.
     s.minimap = true, s.layout = Layout::Bottom;
@@ -395,6 +395,40 @@ void choices() {
     s.buttons = ntr::xbox_button_map();
     CHECK(choose_row(kRowPadLayout, 0, s) == MenuResult::Changed && s.buttons.pad == ntr::nintendo_button_map().pad);
     CHECK(choose_row(kRowPadLayout, 2, s) == MenuResult::None);
+    {  // The screen swap and the blow: rows of the Gamepad buttons page, bound by a controller's button alone.
+        MenuState d = s;
+        const std::vector<MenuRow> pads = build_rows(d, MenuTab::Controls, MenuPage::PadButtons);
+        CHECK(pads.size() == size_t(ntr::kPadSlots));
+        const MenuRow* swap = row_of(pads, kRowPadBind0 + ntr::kSlotSwap);
+        CHECK(swap && swap->value == "L3" && row_of(pads, kRowPadBind0 + ntr::kSlotBlow)->value == "R3" && pads.back().value == "-");
+        Menu menu;
+        menu.open = true, menu.tab = int(MenuTab::Controls), menu.page = MenuPage::PadButtons;
+        menu.capture = ntr::menu_detail::capture_of(kRowPadBind0 + ntr::kSlotBlow);
+        CHECK(menu.capture > kDsButtons + 2);  // (not Blow, the lid or the Zelda key of the keys page)
+        CHECK(row_of(build_rows(d, MenuTab::Controls, MenuPage::PadButtons, menu.capture), kRowPadBind0 + ntr::kSlotBlow)->value == "Press a button...");
+        CHECK(menu.bind_input(-1, SDL_SCANCODE_P, d) == MenuResult::None && menu.bind_input(ntr::kPadLeftTrigger, 0, d) == MenuResult::None);
+        CHECK(menu.bind_input(SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, 0, d) == MenuResult::Changed && menu.capture == -1);
+        CHECK(d.buttons.blow_pad == ntr::kPadLeftShoulder && d.buttons.pad[ntr::kDsL] == ntr::kPadRightStick);
+        CHECK(row_of(build_rows(d, MenuTab::Controls, MenuPage::Main), kRowPadLayout)->chosen == 2);
+        CHECK(choose_row(kRowPadLayout, 0, d) == MenuResult::Changed && d.buttons.blow_pad == ntr::kPadRightStick);
+        // The mouse cursor's: a back paddle, not A; B cancels while it has none. Its key: on the Keyboard keys page.
+        menu.capture = ntr::menu_detail::capture_of(kRowPadBind0 + ntr::kSlotCursor);
+        const int b_pad = d.buttons.pad[ntr::kDsB], a_pad = d.buttons.pad[ntr::kDsA];
+        CHECK(menu.bind_input(a_pad, 0, d) == MenuResult::None && menu.capture >= 0);
+        CHECK(menu.bind_input(b_pad, 0, d) == MenuResult::None && menu.capture == -1 && d.buttons.cursor_pad == ntr::kPadNone);
+        menu.capture = ntr::menu_detail::capture_of(kRowPadBind0 + ntr::kSlotCursor);
+        CHECK(menu.bind_input(ntr::kPadPaddle1, 0, d) == MenuResult::Changed && d.buttons.cursor_pad == ntr::kPadPaddle1);
+        for (int slot = ntr::kSlotSave; slot < ntr::kPadSlots; slot++) {  // (the same for these; a key is no answer)
+            menu.capture = ntr::menu_detail::capture_of(kRowPadBind0 + slot);
+            CHECK(menu.bind_input(-1, SDL_SCANCODE_P, d) == MenuResult::None && menu.bind_input(a_pad, 0, d) == MenuResult::None && menu.capture >= 0);
+            CHECK(menu.bind_input(b_pad, 0, d) == MenuResult::None && menu.capture == -1);
+            menu.capture = ntr::menu_detail::capture_of(kRowPadBind0 + slot);
+            CHECK(menu.bind_input(ntr::kPadPaddle2, 0, d) == MenuResult::Changed && ntr::slot_of_pad(d.buttons, ntr::kPadPaddle2) == slot);
+        }
+        menu.page = MenuPage::KeyboardKeys, menu.capture = ntr::menu_detail::capture_of(kRowKeyCursor);
+        CHECK(menu.capture != ntr::menu_detail::capture_of(kRowKeyZelda) && menu.bind_input(ntr::kPadWest, 0, d) == MenuResult::None);
+        CHECK(menu.bind_input(-1, SDL_SCANCODE_P, d) == MenuResult::Changed && d.buttons.cursor_key == SDL_SCANCODE_P);
+    }
     ntr::apply_wasd_keys(s.buttons);
     CHECK(choose_row(kRowKeyReset, 0, s) == MenuResult::Changed);
     {
@@ -419,7 +453,7 @@ void choices() {
 // text (both games, Spirit Tracks once it has rules) and Spirit Tracks' warp "Go now".
 void carried_rows() {
     const std::vector<std::string> m = all_manifest();
-    for (const char* k : {"ship.sail_speed", "ship.sea_camera", "ship.fishing_assist", "fight.auto_hourglass", "controls.rumble"}) {
+    for (const char* k : {"ship.sail_speed", "ship.sea_camera", "ship.fishing_assist", "fight.auto_hourglass", "puzzle.auto_solve", "controls.rumble"}) {
         CHECK(has_key(m, "ph", k));
         CHECK(!has_key(m, "st", k));
     }
@@ -524,6 +558,9 @@ void carried_rows() {
     CHECK(choose_row(kRowSeaCam, 1, s) == MenuResult::Changed && s.sea_cam_invert);
     CHECK(find(s, kRowFishing)->chosen == 0 && choose_row(kRowFishing, 1, s) == MenuResult::Changed && s.fishing_assist);
     CHECK(find(s, kRowAutoHourglass)->chosen == 0 && choose_row(kRowAutoHourglass, 1, s) == MenuResult::Changed && s.auto_hourglass);
+    CHECK(!ntr::kAutoPuzzlesDefault);  // (off until the player turns it on; the phone's copy: MenuRowsTest)
+    CHECK(find(s, kRowAutoPuzzles)->chosen == 0 && choose_row(kRowAutoPuzzles, 1, s) == MenuResult::Changed && s.auto_puzzles);
+    CHECK(find(s, kRowAutoPuzzles)->chosen == 1 && choose_row(kRowAutoPuzzles, 0, s) == MenuResult::Changed && !s.auto_puzzles);
     CHECK(find(s, kRowGoron)->chosen == 0 && choose_row(kRowGoron, 1, s) == MenuResult::Changed && s.goron_direct);
     CHECK(choose_row(kRowFreeCam, 1, s) == MenuResult::Changed && s.free_cam);
     CHECK(choose_row(kRowAdventureMenu, 0, s) == MenuResult::Changed && !s.adventure_menu);
@@ -563,20 +600,46 @@ void carried_rows() {
     CHECK(choose_row(kRowSailingCalls, 1, s) == MenuResult::Changed && s.sailing_calls && find(s, kRowSailingCalls)->chosen == 1);
     CHECK(choose_row(kRowSailingCalls, 0, s) == MenuResult::Changed && !s.sailing_calls);
 
-    // Where they are: the ship's beside the ship, the camera, rumble, button names and the prompt in Controls
-    // (the prompt moved out of Display in the menu reorganization: it labels what A will do).
+    // Where they are: the ship's beside the ship, the camera and rumble in Controls; what makes the game easier to play
+    // or to read in Accessibility, both games in the same order, and each row in one tab only.
     {
         auto tab_of = [&](int id) {
             for (int t = 0; t < kMenuTabs; t++)
                 if (row_of(build_rows(s, MenuTab(t), MenuPage::Main), id)) return MenuTab(t);
             return MenuTab::Count;
         };
-        CHECK(tab_of(kRowSailSpeed) == MenuTab::Game && tab_of(kRowSeaCam) == MenuTab::Game &&
-              tab_of(kRowFishing) == MenuTab::Game && tab_of(kRowAutoHourglass) == MenuTab::Game);
+        CHECK(tab_of(kRowSailSpeed) == MenuTab::Game && tab_of(kRowSeaCam) == MenuTab::Game);
         CHECK(tab_of(kRowFreeCam) == MenuTab::Controls && tab_of(kRowRumble) == MenuTab::Controls);
         CHECK(tab_of(kRowAdventureMenu) == MenuTab::Controls);
-        CHECK(tab_of(kRowButtonText) == MenuTab::Controls && tab_of(kRowActionPrompt) == MenuTab::Controls);
         CHECK(tab_of(kRowLid) == MenuTab::Game);
+        {  // (for testing: with the developer rows, below Game speed)
+            MenuState d = s;
+            d.dev.on = true;
+            const std::vector<MenuRow> rows = build_rows(d, MenuTab::Dev, MenuPage::Main);
+            size_t at = 0;
+            while (at < rows.size() && rows[at].id != kRowUnpaced) at++;
+            CHECK(at > 0 && at < rows.size() && rows[at - 1].id == kRowDev0 + ntr::dev::kSpeed);
+            CHECK(choose_row(kRowUnpaced, 1, d) == MenuResult::Changed && d.unpaced);
+        }
+        auto ids = [](const MenuState& m) {
+            std::vector<int> v;
+            for (const MenuRow& r : build_rows(m, MenuTab::Accessibility, MenuPage::Main)) v.push_back(r.id);
+            return v;
+        };
+        const std::vector<int> text{kRowItemHold, kRowHdText, kRowSubtitles, kRowMinimapHints, kRowVehicleHints, kRowButtonText, kRowButtonIcons,
+                                    kRowActionPrompt, kRowPromptStyle};
+        std::vector<int> ph{kRowAutoPuzzles, kRowFishing, kRowAutoHourglass}, st{kRowAutoBlow, kRowAutoDuet};
+        ph.insert(ph.end(), text.begin(), text.end());
+        st.insert(st.end(), text.begin(), text.end());
+        MenuState other = s;
+        other.game = MenuGame::SpiritTracks;
+        other.button_text_rules = true;
+        CHECK(ids(s) == ph && ids(other) == st);
+        for (const MenuState* m : {&s, &other}) {
+            std::set<int> seen;
+            for (int t = 0; t < kMenuTabs; t++)
+                for (const MenuRow& r : build_rows(*m, MenuTab(t), MenuPage::Main)) CHECK(seen.insert(r.id).second);
+        }
     }
 
     // Spirit Tracks: Button names in text only once it has rules; no ship, camera or rumble rows. Phantom Hourglass
@@ -587,7 +650,7 @@ void carried_rows() {
     CHECK(!find(s, kRowButtonText) && find(s, kRowButtonIcons));  // (the prompt and the hints have icons too)
     s.button_text_rules = true;
     CHECK(find(s, kRowButtonText) && find(s, kRowButtonText)->label == "Button names in text");
-    for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFishing), int(kRowAutoHourglass), int(kRowGoron), int(kRowRumble), int(kRowSailingCalls)}) CHECK(!find(s, id));
+    for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFishing), int(kRowAutoHourglass), int(kRowAutoPuzzles), int(kRowGoron), int(kRowRumble), int(kRowSailingCalls)}) CHECK(!find(s, id));
     CHECK(find(s, kRowAdventureMenu) && find(s, kRowAdventureMenu)->label == "Adventure menu");
     CHECK(find(s, kRowFreeCam) && find(s, kRowFreeCam)->label == "Free camera");
 
@@ -795,7 +858,7 @@ void input() {
     keys(m, s, {SDL_SCANCODE_RETURN});
     CHECK(m.capture == first);
     CHECK(keys(m, s, {SDL_SCANCODE_DOWN}) == MenuResult::None && m.capture == first);  // (waiting: keys do nothing)
-    CHECK(m.bind_input(SDL_GAMEPAD_BUTTON_LEFT_STICK, 0, s) == MenuResult::None && m.capture == first);  // (reserved)
+    CHECK(m.bind_input(SDL_GAMEPAD_BUTTON_GUIDE, 0, s) == MenuResult::None && m.capture == first);  // (reserved)
     CHECK(m.bind_input(SDL_GAMEPAD_BUTTON_NORTH, 0, s) == MenuResult::Changed && m.capture == -1);
     CHECK(s.buttons.pad[size_t(first)] == SDL_GAMEPAD_BUTTON_NORTH);
     keys(m, s, {SDL_SCANCODE_RETURN});
@@ -964,7 +1027,7 @@ void mouse() {
                 t.click(x, y, w, h, 1, s);
                 if (t.open) seen.insert(t.tab);
             }
-        CHECK(int(seen.size()) == 8);  // (all, with Dev)
+        CHECK(int(seen.size()) == kMenuTabs);  // (all, with Dev)
         // A click in a corner of the window (beside the panel, unless the panel fills the window) closes it.
         Menu c;
         c.open = true;

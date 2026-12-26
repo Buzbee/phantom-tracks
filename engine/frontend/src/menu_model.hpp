@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "autosave.hpp"
+#include "setting_defaults.hpp"
 #include "achievement_view.hpp"
 #include "button_icons.hpp"
 #include "button_map.hpp"
@@ -61,6 +62,7 @@ struct MenuState {
     int mouse = 0;             // where the mouse may go during play (MouseFrame): 0 free, 1 while drawing, 2 on screen
     bool unpaced = false;      // developer option (testing only): no frame limit; not saved
     int autosave = 0;          // minutes of play between autosaves (kAutosaveMinutes; 0: off)
+    int mouse_cursor = 0;      // the system's cursor over the game (mouse_cursor.hpp): 0 shown, 1 hidden while playing
     bool menu_pause = true;    // the game waits while the menu is open (off: it runs on behind it)
     bool dev_tab = false;      // the DEV tab shown (dev=1 in settings.ini; --dev shows it for one run too)
     bool subtitles = false;    // Top screen dialogue replicated as subtitles on touch screen
@@ -68,6 +70,7 @@ struct MenuState {
     bool single_one_camera = true;  // ...in the Single layout: every two-screen scene (the same row, its own choice)
     bool minimap = true;       // the screen not shown, small in a corner (minimap.hpp); its row also opens its edit mode
     bool minimap_hints = true; // the hints beside it in Single ("Map", "Hide")
+    bool vehicle_hints = true; // the buttons' names beside the ship's or the train's controls
     bool vehicle_reset = false;  // "Reset all buttons and keys" chosen: the train's or the ship's own (vehicle_binds.hpp) too
     ntr::ButtonMap buttons = ntr::default_button_map();  // the pad editor's map (Controls: Gamepad buttons, Keyboard keys)
     // The controller in use: its face buttons' own letters (bottom, right, left, top; SDL_GamepadButtonLabel: 1 A, 2 B,
@@ -95,6 +98,7 @@ struct MenuState {
     bool sea_cam_invert = false;  // the sea camera turns the other way (ph_boat.hpp)
     bool fishing_assist = false;  // A held plays the fish once it is hooked (ph_minigames.hpp)
     bool auto_hourglass = false;  // the last fights' Phantom Sphere drawn by itself (ph_sphere.hpp)
+    bool auto_puzzles = kAutoPuzzlesDefault;  // Auto Puzzle Solve (setting_defaults.hpp)
     bool goron_direct = false;    // Gongoron on buttons (gongoron_ph.hpp)
     bool free_sailing = true;     // Phantom Hourglass: direct free sailing (ph_sailing.hpp; USA only)
     bool sailing_calls = false;   // Linebeck's sailing calls with it on (ph_sea_calls.hpp)
@@ -127,7 +131,6 @@ struct MenuState {
     MenuGame game = MenuGame::PhantomHourglass;
     std::string build;         // the build's label ("v0.4.2 (abc1234)"; "" unknown)
     std::string rom_name;      // the ROM in use ("USA (AZEE)")
-    float fps_now = 0;         // the game's frames a second now
     int latest_slot = 0;       // States: the slot saved last, by its file (1-12, 0: none; slot_time has no year)
 };
 
@@ -158,7 +161,7 @@ enum class MenuResult { None, Changed, Quit, SaveState, LoadState, Continue, Res
                         PulseLid };  // (PulseLid: the menu closes and the DS's lid is shut for a moment)
 
 // The tabs, in the order shown (L / R). Dev only with the developer flag.
-enum class MenuTab { Game, Display, Graphics, Controls, States, Trophies, Dev, Info, Count };
+enum class MenuTab { Game, Display, Graphics, Controls, Accessibility, States, Trophies, Dev, Info, Count };
 constexpr int kMenuTabs = int(MenuTab::Count);
 const char* menu_tab_name(MenuTab t);  // ("GAME", "DISPLAY"...)
 const char* menu_tab_intro(MenuTab t);  // the tab's one line (the help pane's foot)
@@ -187,22 +190,27 @@ enum class Kept { Settings, Session, Nothing, OwnFile };
 enum MenuRowId {
     kRowResume, kRowContinue, kRowReport, kRowQuit, kRowLanguage, kRowMenuPause, kRowClock, kRowShip, kRowTrain, kRowTrainDetent, kRowTrainQueue,
     kRowAutoDuet, kRowAutoBlow, kRowFluteSong, kRowLid,
-    kRowScreen, kRowFullscreen, kRowPicture, kRowHdText, kRowSubtitles, kRowMinimap, kRowMinimapHints, kRowMinimapEdit, kRowFps,
+    kRowScreen, kRowFullscreen, kRowPicture, kRowHdText, kRowSubtitles, kRowMinimap, kRowMinimapHints, kRowVehicleHints, kRowMinimapEdit, kRowFps,
     kRowRenderer, kRowResolution, kRowTextures, kRowFixes, kRowFrameRate, kRowSmoothCuts, kRowWide, kRowCinemaBars, kRowCinemaDof,
     kRowPadMode, kRowPadPlay, kRowStick, kRowPointerSpeed, kRowVirtualStylus, kRowChoiceSelect, kRowStartHold, kRowAimMode, kRowAimSpeed, kRowItemHold,
     kRowPadLayout, kRowPadPage, kRowKeyLayout, kRowKeyPage, kRowBindReset,
-    kRowPadBind0, kRowPadBindLast = kRowPadBind0 + kDsButtons - 1, kRowPadReset,
+    kRowPadBind0, kRowPadBindLast = kRowPadBind0 + kPadSlots - 1, kRowPadReset,
     kRowKeyBind0, kRowKeyBindLast = kRowKeyBind0 + kDsButtons - 1, kRowKeyBlow, kRowKeyLid, kRowKeyReset,
     kRowDev0, kRowDevLast = kRowDev0 + ntr::dev::kRowCount - 1,
-    kRowInfoBuild, kRowInfoRom, kRowInfoFps, kRowInfoButtons, kRowInfoMenu, kRowUnpaced, kRowDevTab,
+    kRowInfoBuild, kRowInfoRom, kRowInfoButtons, kRowInfoMenu, kRowUnpaced, kRowDevTab,
     kRowSailSpeed, kRowSeaCam, kRowFreeSailing, kRowFreeCam, kRowRumble, kRowActionPrompt, kRowButtonText, kRowButtonIcons,
     kRowZeldaMove, kRowKeyZelda, kRowTwoScreen, kRowPromptStyle, kRowAdventureMenu,
     kRowVsync, kRowAutosave,
-    kRowMouse, kRowScreenFilter, kRowFilterStrength, kRowMasterVolume, kRowQuickCycle, kRowFishing, kRowGoron, kRowLockOn, kRowAutoHourglass,
-    kRowVehicleButtons,  // (Controls: an Info row pointing at the launcher's Controller Mapping, F-11)
+    kRowMouse, kRowScreenFilter, kRowFilterStrength, kRowMasterVolume, kRowQuickCycle, kRowFishing, kRowGoron, kRowLockOn, kRowAutoHourglass, kRowAutoPuzzles,
     kRowSailingCalls,
+    kRowMouseCursor, kRowKeyCursor,
     kMenuRowCount
 };
+
+// A gamepad binding row's capture number (menu_detail.hpp's capture_of): the DS button, or kCapturePort on for the
+// screen swap and the blow (button_map.hpp's PadSlot; the numbers between are keys of the keyboard page).
+constexpr int kCapturePort = kDsButtons + 4;
+constexpr int pad_capture(int slot) { return slot < kDsButtons ? slot : slot - kDsButtons + kCapturePort; }
 
 struct MenuRow {
     int id = -1;
