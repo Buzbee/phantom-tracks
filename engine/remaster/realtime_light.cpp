@@ -56,6 +56,18 @@ bool drawn_along(Vec3 a, Vec3 b, Vec3 c, Vec3 travel, bool front, bool back, boo
     return side < 0 ? front : side > 0 && back;
 }
 
+bool is_flat_sheet(const Vec3* v, int n) {
+    if (n < 3) return false;
+    float lo_y = v[0].y, hi_y = v[0].y, span2 = 0;
+    for (int i = 0; i < n; i++) {
+        lo_y = std::min(lo_y, v[i].y);
+        hi_y = std::max(hi_y, v[i].y);
+        const Vec3 e = v[(i + 1) % n] - v[i];
+        span2 = std::max(span2, dot(e, e));
+    }
+    return (hi_y - lo_y) < 0.05f && span2 > 12.0f * 12.0f;
+}
+
 ShadowView snapped_shadow_view(Vec3 focus, Vec3 to_sun, float extent, float depth, int resolution) {
     const Vec3 forward = normalized(to_sun) * -1.0f;
     const Vec3 up0 = std::fabs(forward.y) > 0.95f ? Vec3{0, 0, 1} : Vec3{0, 1, 0};
@@ -74,9 +86,10 @@ float glow_of(const TextureLook& t) {
     const float hi = std::max({t.r, t.g, t.b}), lo = std::min({t.r, t.g, t.b});
     if (hi <= 0) return 0;
     const auto ramp = [](float v, float a, float b) { return std::clamp((v - a) / (b - a), 0.0f, 1.0f); };
-    // (pale yellow is sunlit foam, sand or a rail far more often than a lamp: it must be stronger to count)
+    // (pale yellow is sunlit foam, sand or a rail; pale cyan is sea spray or wake: both must be stronger to count)
     const float yellow = t.b < std::min(t.r, t.g) ? ramp(std::min(t.r, t.g) / hi, 0.91f, 0.95f) : 0;
-    const float from = 0.25f + 0.3f * yellow;
+    const float cyan = t.r < std::min(t.g, t.b) ? ramp(std::min(t.g, t.b) / hi, 0.88f, 0.92f) : 0;
+    const float from = 0.25f + 0.3f * yellow + 0.45f * cyan;
     return ramp(hi, 0.55f, 0.8f) * ramp((hi - lo) / hi, from, from + 0.25f) * ramp(t.soft, 0.1f, 0.3f);
 }
 

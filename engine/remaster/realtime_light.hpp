@@ -42,6 +42,9 @@ bool make_unproject(const float camera[16], const float projection[16], float x_
 // the sides it draws (attribute bits 7 and 6). The games' rooms have ceilings that are only drawn from below; the player
 // looks through them from above, and so must the light.
 bool drawn_along(Vec3 a, Vec3 b, Vec3 c, Vec3 travel, bool front, bool back, bool mirrored);
+// A huge flat horizontal sheet (an ocean horizon plane, a room's base floor) sits at the bottom of the world and casts
+// no real shadow, but where it overlaps an animated wave or terrain mesh it shadows the dips below it.
+bool is_flat_sheet(const Vec3* v, int n);
 
 // ---- the sun's shadow map ------------------------------------------------------------------------------------------
 struct ShadowView {
@@ -62,7 +65,7 @@ struct TextureLook {
 };
 bool fire_coloured(float r, float g, float b);
 // How much a small see-through picture looks like something that glows, 0 to 1: bright and strongly coloured
-// (a flame, a magic light), not white or pale yellow (smoke, sparkles, foam) nor dark.
+// (a flame, a magic light), not white, pale yellow or pale cyan (smoke, sparkles, foam, sea spray) nor dark.
 float glow_of(const TextureLook& t);
 // Whether a solid surface gives light itself (lava, a solid flame), so that no shadow can be seen on it. `lit`: the game
 // lets its own lights shade it; `moves`: its picture slides over it.

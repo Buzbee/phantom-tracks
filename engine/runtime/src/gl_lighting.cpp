@@ -626,9 +626,10 @@ void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, cons
             }
         }
         const bool holes = format != 0 && has_holes(p.texparam);
-        if (!remaster::drawn_along(to_world(u, p.pos[0]), to_world(u, p.pos[1]), to_world(u, p.pos[2]), travel, p.attr >> 7 & 1,
-                                   p.attr >> 6 & 1, mirrored))
-            continue;
+        Vec3 c[4];
+        for (int i = 0; i < p.n; i++) c[i] = to_world(u, p.pos[i]);
+        if (remaster::is_flat_sheet(c, p.n)) continue;
+        if (!remaster::drawn_along(c[0], c[1], c[2], travel, p.attr >> 7 & 1, p.attr >> 6 & 1, mirrored)) continue;
         items.push_back({holes ? (uint64_t(p.texpal) << 32) | (p.texparam & 0x3FFFFFFF) : 0, &p});
     }
     std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.key < b.key; });

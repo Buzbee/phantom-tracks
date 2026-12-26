@@ -114,6 +114,10 @@ static void test_glow() {
     CHECK(glow_of({0.9f, 0.9f, 0.9f, 0.6f}) == 0);       // smoke, foam
     CHECK(glow_of({0.95f, 1.0f, 0.60f, 0.6f}) == 0);     // foam on a sunny beach
     CHECK(glow_of({1.0f, 1.0f, 0.72f, 0.6f}) == 0);      // the edge of a rail
+    CHECK(glow_of({0.38f, 0.91f, 0.97f, 1.0f}) == 0);    // cyan-tinted sea spray / wake
+    CHECK(glow_of({0.66f, 0.91f, 0.97f, 1.0f}) == 0);    // paler sea spray / wake
+    CHECK(glow_of({0.37f, 0.80f, 0.97f, 1.0f}) > 0.9f);  // Spirit Tracks blue warp light
+    CHECK(glow_of({0.0f, 1.0f, 1.0f, 0.6f}) > 0.9f);     // pure bright cyan magic
     CHECK(glow_of({1.0f, 0.99f, 0.05f, 0.6f}) > 0.9f);   // a bright yellow spark
     CHECK(glow_of({0.3f, 0.1f, 0.05f, 0.6f}) == 0);      // dark
     CHECK(glow_of({1.0f, 0.6f, 0.2f, 0.0f}) == 0);       // solid: a painted wall
@@ -180,9 +184,25 @@ static void test_tracker() {
     for (const PointLight& l : t.lights()) CHECK(l.at.x > 57 - 3 * LightTracker::kMax);
 }
 
+static void test_flat_sheet() {
+    // Far-sea horizon sheet: huge and flat horizontal (must not cast shadows on overlapping wave troughs).
+    const Vec3 sea[3] = {{-4.18f, 0.0f, 5.94f}, {13.34f, 0.0f, -32.45f}, {-15.17f, 0.0f, 5.94f}};
+    CHECK(is_flat_sheet(sea, 3));
+    // Near sea wave tile: small (1x1) and tilted.
+    const Vec3 wave[3] = {{-6.17f, -0.08f, 5.93f}, {-6.17f, 0.0f, 4.93f}, {-7.17f, -0.08f, 5.93f}};
+    CHECK(!is_flat_sheet(wave, 3));
+    // A small flat bridge or roof tile still casts shadows.
+    const Vec3 bridge[4] = {{0, 2, 0}, {4, 2, 0}, {4, 2, 4}, {0, 2, 4}};
+    CHECK(!is_flat_sheet(bridge, 4));
+    // A large sloped wall or ramp still casts shadows.
+    const Vec3 wall[3] = {{0, 0, 0}, {20, 0, 0}, {20, 5, 0}};
+    CHECK(!is_flat_sheet(wall, 3));
+}
+
 int main() {
     test_unproject();
     test_sides();
+    test_flat_sheet();
     test_shadow_view();
     test_glow();
     test_burns();
