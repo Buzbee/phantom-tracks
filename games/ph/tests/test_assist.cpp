@@ -4,6 +4,7 @@
 #include <map>
 
 #include "ph_assist.hpp"
+#include "ph_hooks.hpp"
 
 static int failures = 0;
 #define CHECK(cond)                                                                       \
@@ -415,7 +416,23 @@ static void test_main_menu() {
     CHECK(!main_menu(0, false) && !main_menu(2, false) && !main_menu(6, false));  // loading, in the game, a battle
 }
 
+static void test_shout_cry() {
+    ph::ShoutCry s;
+    CHECK(!s.take());
+    s.step(true);
+    CHECK(s.take() && !s.take());  // (once)
+    for (int i = 0; i < 10; i++) s.step(true);
+    CHECK(!s.take());  // (held: not again)
+    s.step(false), s.step(true);
+    CHECK(!s.take());  // (too soon after the first)
+    for (int i = 0; i < ph::ShoutCry::kApart; i++) s.step(false);
+    s.step(true);
+    for (int i = 0; i < ph::ShoutCry::kWait; i++) s.step(true);
+    CHECK(!s.take());  // (the game was not running: dropped)
+}
+
 int main() {
+    test_shout_cry();
     test_main_menu();
     test_sail();
     test_hurt();
