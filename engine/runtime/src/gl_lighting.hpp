@@ -13,6 +13,7 @@
 namespace melonDS {
 class GPU;
 struct FfccLightScene;
+struct FfccLightPoly;
 }
 
 namespace ntr {
@@ -43,23 +44,40 @@ private:
     struct Look {
         remaster::TextureLook look;
         int age = 0;
+        remaster::Vec3 at;       // one polygon with it, and what of the picture was on its corner:
+        int16_t on[2] = {};      // to see whether the picture slides over it
+        unsigned sample = 0;     // (the picture it was last looked at in)
+        int moves = 0;           // (pictures drawn for which that still counts)
+    };
+    struct Glow {  // polygons that give light themselves: no shadow on them
+        uint64_t texture;
+        uint32_t texparam;
+        float color[4];
+        int first, count;
+        bool solid;
     };
     void release();
     bool ensure(int w, int h);
+    void put_glow(const melonDS::FfccLightPoly& p, bool solid);
+    void draw_glows(unsigned depth, const float viewport[4], int w, int h);
     void build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, const remaster::Unproject& u);
-    const remaster::TextureLook& look_of(melonDS::GPU& gpu, uint32_t texparam, uint32_t texpal);
+    Look& look_of(melonDS::GPU& gpu, uint32_t texparam, uint32_t texpal);
 
     bool on_ = false, failed_ = false;
     int steps_ = 0;
     unsigned shadow_program_ = 0, light_program_ = 0, vao_ = 0, empty_vao_ = 0, vbo_ = 0;
     unsigned shadow_tex_ = 0, shadow_fb_ = 0, copy_tex_ = 0, copy_fb_ = 0, fb_ = 0;
+    unsigned glow_program_ = 0, glow_tex_ = 0, glow_fb_ = 0;
     int w_ = 0, h_ = 0;
     std::vector<float> vertices_;
     std::vector<Batch> batches_;
+    std::vector<float> glow_vertices_;  // (clip space, unlike vertices_)
+    std::vector<Glow> glows_;
     std::vector<remaster::GlowSpot> spots_;
     std::unordered_map<uint64_t, Look> looks_;
     remaster::LightTracker tracker_;
     float mean_ = 0;  // the mean depth of the scene, eased
+    unsigned pictures_ = 0;
     int logged_ = 0;
 };
 

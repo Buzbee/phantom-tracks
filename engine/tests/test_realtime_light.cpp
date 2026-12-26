@@ -112,9 +112,26 @@ static void test_glow() {
     CHECK(glow_of({1.0f, 0.6f, 0.2f, 0.6f}) > 0.9f);     // a flame
     CHECK(glow_of({0.3f, 0.5f, 1.0f, 0.6f}) > 0.9f);     // a blue magic light
     CHECK(glow_of({0.9f, 0.9f, 0.9f, 0.6f}) == 0);       // smoke, foam
+    CHECK(glow_of({0.95f, 1.0f, 0.60f, 0.6f}) == 0);     // foam on a sunny beach
+    CHECK(glow_of({1.0f, 1.0f, 0.72f, 0.6f}) == 0);      // the edge of a rail
+    CHECK(glow_of({1.0f, 0.99f, 0.05f, 0.6f}) > 0.9f);   // a bright yellow spark
     CHECK(glow_of({0.3f, 0.1f, 0.05f, 0.6f}) == 0);      // dark
     CHECK(glow_of({1.0f, 0.6f, 0.2f, 0.0f}) == 0);       // solid: a painted wall
     CHECK(glow_of({}) == 0);
+}
+
+static void test_burns() {
+    CHECK(fire_coloured(1.0f, 0.4f, 0.1f));    // lava
+    CHECK(fire_coloured(1.0f, 0.9f, 0.3f));    // the heart of a flame
+    CHECK(!fire_coloured(0.9f, 0.9f, 0.9f));   // white
+    CHECK(!fire_coloured(0.5f, 0.2f, 0.1f));   // brown
+    CHECK(!fire_coloured(0.3f, 0.9f, 0.1f));   // leaves
+    TextureLook lava{0.95f, 0.4f, 0.1f, 0, 0.9f}, crust{0.6f, 0.2f, 0.1f, 0, 0.5f}, stone{0.5f, 0.5f, 0.5f, 0, 0};
+    CHECK(burns(lava, false, false));
+    CHECK(!burns(lava, true, false));   // the game's own light shades it: a red pot, a robe
+    CHECK(burns(crust, false, true));   // half dark, but it flows
+    CHECK(!burns(crust, false, false));
+    CHECK(!burns(stone, false, true));  // a conveyor belt
 }
 
 static void test_tracker() {
@@ -168,6 +185,7 @@ int main() {
     test_sides();
     test_shadow_view();
     test_glow();
+    test_burns();
     test_tracker();
     std::printf(failures ? "%d failed\n" : "ok\n", failures);
     return failures ? 1 : 0;

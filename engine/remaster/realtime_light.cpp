@@ -74,8 +74,15 @@ float glow_of(const TextureLook& t) {
     const float hi = std::max({t.r, t.g, t.b}), lo = std::min({t.r, t.g, t.b});
     if (hi <= 0) return 0;
     const auto ramp = [](float v, float a, float b) { return std::clamp((v - a) / (b - a), 0.0f, 1.0f); };
-    return ramp(hi, 0.55f, 0.8f) * ramp((hi - lo) / hi, 0.25f, 0.5f) * ramp(t.soft, 0.1f, 0.3f);
+    // (pale yellow is sunlit foam, sand or a rail far more often than a lamp: it must be stronger to count)
+    const float yellow = t.b < std::min(t.r, t.g) ? ramp(std::min(t.r, t.g) / hi, 0.91f, 0.95f) : 0;
+    const float from = 0.25f + 0.3f * yellow;
+    return ramp(hi, 0.55f, 0.8f) * ramp((hi - lo) / hi, from, from + 0.25f) * ramp(t.soft, 0.1f, 0.3f);
 }
+
+bool fire_coloured(float r, float g, float b) { return r > 0.75f && g < r && b < 0.45f * r; }
+
+bool burns(const TextureLook& t, bool lit, bool moves) { return !lit && t.vivid > (moves ? 0.35f : 0.7f); }
 
 void LightTracker::update(const std::vector<GlowSpot>& spots, int steps, Vec3 focus, const Unproject* view) {
     if (const Vec3 d = focus - focus_; dot(d, d) > kJump * kJump) lights_.clear();
