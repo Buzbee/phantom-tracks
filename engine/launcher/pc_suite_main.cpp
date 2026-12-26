@@ -835,7 +835,6 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
     const int slot_idx = std::clamp(std::atoi(get("slot", "1").c_str()) - 1, 0, 11);
     const int screen_filter_idx = std::clamp(std::atoi(get("screen_filter", "0").c_str()), 0, 10);
     const int filter_strength_idx = std::clamp((std::atoi(get("filter_strength", "100").c_str()) + 5) / 10, 0, 10);
-    const int master_volume_idx = std::clamp((std::atoi(get("master_volume", "100").c_str()) + 5) / 10, 0, 10);
     static const std::vector<std::string> kPercentSteps = {"0%",  "10%", "20%", "30%", "40%", "50%",
                                                            "60%", "70%", "80%", "90%", "100%"};
     std::vector<std::string> slots;
@@ -881,7 +880,6 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
 
         // Game (4)
         {"Firmware language", {"Auto", "Japanese", "English", "French", "German", "Italian", "Spanish"}, lang_idx, {}, Kind::Stepper, int(Category::Game), "", "language"},
-        {"Master volume", kPercentSteps, master_volume_idx, {}, Kind::Stepper, int(Category::Game), "Overall game audio volume", "master_volume"},
         {"Save state slot", slots, slot_idx, {}, Kind::Stepper, int(Category::Game), "", "slot"},
 
         // Launcher updates live on the Launcher options page, once.
@@ -927,6 +925,18 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
                     {}, Kind::Toggle, int(Category::Game), "Start opens one menu with tabs (USA)", "adventure_menu"});
     opts.push_back({"Free camera", {"Off", "On"}, is_on(get("free_cam", "0")) ? 1 : 0, {}, Kind::Toggle,
                     int(Category::Game), "On foot, the right stick turns the camera (USA)", "free_cam"});
+    // The volumes, together (the in-game menu's AUDIO).
+    const auto volume = [&](const char* label, const char* key, const char* what) {
+        opts.push_back({label, kPercentSteps, std::clamp((std::atoi(get(key, "100").c_str()) + 5) / 10, 0, 10), {},
+                        Kind::Stepper, int(Category::Game), what, key});
+    };
+    volume("Master volume", "master_volume", "Overall game audio volume");
+    opts.back().section = "AUDIO";
+    volume("Music volume", "music_volume", "The songs only");
+    volume("Sound effects volume", "sfx_volume", "Effects, voices, menus, short tunes, the Spirit Flute");
+    volume("Low health beep volume", "beep_volume", "The beep while you have few hearts left");
+    opts.push_back({"Mute in the background", {"Off", "On"}, is_on(get("mute_background", "0")) ? 1 : 0, {}, Kind::Toggle,
+                    int(Category::Game), "No sound while you use another program", "mute_background"});
     // Accessibility (3): the in-game tab's rows and order.
     if (game_id.empty() || game_id == "ph") {
         opts.push_back({"Auto Puzzle Solve", {"Off", "On"}, is_on(get("auto_puzzles", ntr::kAutoPuzzlesDefault ? "1" : "0")) ? 1 : 0,
@@ -1011,7 +1021,8 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
         }
         case Category::Game: {
             std::vector<std::pair<std::string, std::string>> defs = {
-                {"language", "auto"}, {"master_volume", "100"}, {"slot", "1"},
+                {"language", "auto"}, {"master_volume", "100"}, {"music_volume", "100"}, {"sfx_volume", "100"},
+                {"beep_volume", "100"}, {"mute_background", "0"}, {"slot", "1"},
                 {"join_screens", "0"},  // (a test without a row: this turns it off where it was left on)
                 {"adventure_menu", "1"}, {"free_cam", "0"},
             };
@@ -1075,6 +1086,10 @@ void build_launch_args(std::vector<std::string>& args, const std::map<std::strin
         args.push_back("--volume");
         args.push_back(mv->second);
     }
+    for (const auto& [key, arg] : {std::pair{"music_volume", "--music-volume"}, std::pair{"sfx_volume", "--sfx-volume"},
+                                   std::pair{"beep_volume", "--beep-volume"},
+                                   std::pair{"mute_background", "--mute-background"}})
+        if (auto v = cfg.find(key); v != cfg.end() && !v->second.empty()) args.push_back(arg), args.push_back(v->second);
     it = cfg.find("fixes");
     if (it != cfg.end() && !it->second.empty()) {
         args.push_back("--fixes");
@@ -2070,7 +2085,7 @@ int main(int argc, char* argv[]) {
             } else if (key == "slot") {
                 ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, settings_scope, "slot",
                                                  std::to_string(std::clamp(chosen + 1, 1, 12)));
-            } else if (key == "filter_strength" || key == "master_volume") {
+            } else if (key == "filter_strength" || key.ends_with("_volume")) {
                 ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, settings_scope, key,
                                                  std::to_string(std::clamp(chosen, 0, 10) * 10));
             } else if (!key.empty()) {

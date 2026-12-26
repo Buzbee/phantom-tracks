@@ -514,6 +514,15 @@ void carried_rows() {
     }
     CHECK(choose_row(kRowAutosave, 2, s) == MenuResult::Changed && s.autosave == 10 && find(s, kRowAutosave)->chosen == 2);
     CHECK(choose_row(kRowAutosave, 0, s) == MenuResult::Changed && s.autosave == 0);
+    // The volumes: each its own, all under one heading, and one row that puts them back.
+    CHECK(find(s, kRowMasterVolume)->section != "" && find(s, kRowMusicVolume)->chosen == 10);
+    CHECK(choose_row(kRowMusicVolume, 0, s) == MenuResult::Changed && s.music_volume == 0 && s.sfx_volume == 100);
+    CHECK(choose_row(kRowSfxVolume, 5, s) == MenuResult::Changed && s.sfx_volume == 50 && s.beep_volume == 100);
+    CHECK(choose_row(kRowBeepVolume, 2, s) == MenuResult::Changed && s.beep_volume == 20 && s.master_volume == 100);
+    CHECK(choose_row(kRowMuteBackground, 1, s) == MenuResult::Changed && s.mute_background);
+    CHECK(find(s, kRowSfxVolume)->chosen == 5 && find(s, kRowBeepVolume)->chosen == 2);
+    CHECK(choose_row(kRowAudioReset, 0, s) == MenuResult::Changed && s.music_volume == 100 && s.sfx_volume == 100 &&
+          s.beep_volume == 100 && s.master_volume == 100 && !s.mute_background);
 
     // VSync: a PC row, off until it is turned on.
     {

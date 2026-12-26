@@ -107,6 +107,7 @@ struct Option {
     std::string key;   // optional identifier for main.cpp
     std::string value; // (Text) what is typed, handed back with Action::Changed
     std::string help;  // (Text) shown under the field, a line break between its lines
+    std::string section;  // a heading above this row
 };
 
 struct View {

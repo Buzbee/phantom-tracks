@@ -1083,6 +1083,19 @@ final class GameMenu {
                     prefs.edit().putInt("master_volume", pct).apply();
                     NativeInput.nativeSetMasterVolume(pct);
                 });
+        for (String key : ScopedPrefs.MIX_KEYS)
+            choiceRow(list, "game." + key, null, ScopedPrefs.PERCENT_NAMES, ScopedPrefs.volumeIndex(prefs, key), null, i -> {
+                prefs.edit().putInt(key, i * 10).apply();
+                ScopedPrefs.sendMixVolumes(prefs);
+            });
+        actionRow(list, "game.audio_reset", null, null, false, () -> {
+            final SharedPreferences.Editor e = prefs.edit().putInt("master_volume", 100);
+            for (String key : ScopedPrefs.MIX_KEYS) e.putInt(key, 100);
+            e.apply();
+            NativeInput.nativeSetMasterVolume(100);
+            ScopedPrefs.sendMixVolumes(prefs);
+            rebuild("game.audio_reset");
+        });
 
         if (ph) {
             toggleRow(list, "ship.controls", null, prefs.getBoolean("ship_controls", true), on -> {

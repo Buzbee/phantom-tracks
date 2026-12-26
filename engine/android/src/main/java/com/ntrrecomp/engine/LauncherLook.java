@@ -1088,14 +1088,6 @@ final class LauncherLook {
                 ScopedPrefs.putString(a, registry, settingsScope, "language", langValues[(li + 1) % langValues.length]);
                 host.onRefresh();
             });
-            final int mvi = ScopedPrefs.masterVolumeIndex(sp);
-            stepperRow(rows, "Master volume", (mvi * 10) + "%", accent, () -> {
-                ScopedPrefs.putInt(a, registry, settingsScope, "master_volume", ((mvi + 10) % 11) * 10);
-                host.onRefresh();
-            }, () -> {
-                ScopedPrefs.putInt(a, registry, settingsScope, "master_volume", ((mvi + 1) % 11) * 10);
-                host.onRefresh();
-            });
             final boolean showPh = !registry.isSuite() ? cfg.boatControls
                     : (settingsScope == 0 || registry.games().get(
                             Math.max(0, Math.min(registry.games().size() - 1, settingsScope - 1))).boatControls);
@@ -1150,6 +1142,14 @@ final class LauncherLook {
                     host.onRefresh();
                 });
             }
+            // The volumes, together (the in-game menu's AUDIO).
+            final TextView audio = text("AUDIO", 11, MUTED, true);
+            audio.setPadding(0, dp(12), 0, dp(2));
+            rows.addView(audio);
+            volumeRow(rows, sp, "Master volume", "master_volume", accent);
+            volumeRow(rows, sp, "Music volume", "music_volume", accent);
+            volumeRow(rows, sp, "Sound effects volume", "sfx_volume", accent);
+            volumeRow(rows, sp, "Low health beep volume", "beep_volume", accent);
             if (cfg.achievementsHandler != null) {
                 final File achFile = new File(filesDir(), "saves/achievements.txt");
                 actionRow(rows, "Achievements", cfg.achievementsHandler.menuLabel(achFile, false), "View", accent,
@@ -1649,6 +1649,17 @@ final class LauncherLook {
         final TextView next = chipView(">", false, accent, onNext);
         row.addView(next, new LinearLayout.LayoutParams(dp(34), dp(32)));
         parent.addView(row);
+    }
+
+    private void volumeRow(LinearLayout parent, SharedPreferences sp, String label, String key, int accent) {
+        final int i = ScopedPrefs.volumeIndex(sp, key);
+        stepperRow(parent, label, (i * 10) + "%", accent, () -> {
+            ScopedPrefs.putInt(a, registry, settingsScope, key, ((i + 10) % 11) * 10);
+            if (activeHost != null) activeHost.onRefresh();
+        }, () -> {
+            ScopedPrefs.putInt(a, registry, settingsScope, key, ((i + 1) % 11) * 10);
+            if (activeHost != null) activeHost.onRefresh();
+        });
     }
 
     private interface BoolCb { void onChanged(boolean v); }

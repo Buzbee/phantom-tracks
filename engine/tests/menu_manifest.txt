@@ -10,6 +10,11 @@ ph GAME main game.autosave choice Autosave
 ph GAME main game.clock stepper DS clock
 ph GAME main game.menu_pause toggle Pause in this menu
 ph GAME main game.master_volume choice Master volume
+ph GAME main game.music_volume choice Music volume
+ph GAME main game.sfx_volume choice Sound effects volume
+ph GAME main game.beep_volume choice Low health beep volume
+ph GAME main game.mute_background toggle Mute in the background
+ph GAME main game.audio_reset action Restore audio defaults
 ph GAME main ship.controls toggle Ship controller controls
 ph GAME main ship.sail_speed choice Sailing speed
 ph GAME main ship.sea_camera choice Sea camera
@@ -131,6 +136,11 @@ st GAME main game.autosave choice Autosave
 st GAME main game.clock stepper DS clock
 st GAME main game.menu_pause toggle Pause in this menu
 st GAME main game.master_volume choice Master volume
+st GAME main game.music_volume choice Music volume
+st GAME main game.sfx_volume choice Sound effects volume
+st GAME main game.beep_volume choice Low health beep volume
+st GAME main game.mute_background toggle Mute in the background
+st GAME main game.audio_reset action Restore audio defaults
 st GAME main train.controls toggle Train button controls
 st GAME main train.detent toggle Stop before reverse
 st GAME main train.queue toggle Choose switch ahead

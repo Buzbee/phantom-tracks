@@ -109,6 +109,14 @@ final class MenuRows {
                         + "live (the game still gets no buttons).", false, BOTH_GAMES, "");
         add("game.master_volume", GAME, "AUDIO", "Master volume", CHOICE,
                 "Overall game audio level (0% mutes sound; 100% is the DS's own level).");
+        add("game.music_volume", GAME, "", "Music volume", CHOICE,
+                "The songs only. Under Master volume; 100% is the game's own level.");
+        add("game.sfx_volume", GAME, "", "Sound effects volume", CHOICE,
+                "Everything that is not a song: effects, voices, menus, the train, the Spirit Flute with its duets, wind "
+                        + "and sea, and the short tunes when you find or solve something.");
+        add("game.beep_volume", GAME, "", "Low health beep volume", CHOICE,
+                "The beep while you have few hearts left. Sound effects volume does not change it.");
+        add("game.audio_reset", GAME, "", "Restore audio defaults", ACTION, "The four volumes back to 100%.");
         add("ship.controls", GAME, MAIN, "SHIP", "Ship controller controls", TOGGLE,
                 "At sea the buttons under Ship buttons (Controls, Gamepad buttons) go and stop, jump, fire the cannon "
                         + "and open the sea chart; the triggers go and stop too, the left stick moves the crosshair, the "
@@ -412,6 +420,7 @@ final class MenuRows {
     static final String[][] PC_ONLY = {
             {"game.continue", "the phone continues from its start screen (Continue there)"},
             {"graphics.vsync", "Android shows whole pictures whatever the game asks: there is no tearing to stop"},
+            {"game.mute_background", "a phone game stops when another app is in front"},
             {"controls.mouse", "a phone has a touchscreen, not a mouse"},
             {"display.fullscreen", "a phone game is always full screen"},
             {"display.minimap_edit", "the phone moves the minimap with a finger, or with Move and resize controls (Touch controls)"},

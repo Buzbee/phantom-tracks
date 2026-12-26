@@ -16,6 +16,7 @@ add_library(ntr_runtime STATIC
   src/sched.cpp
   src/sched_owner.cpp
   src/sched_shadow.cpp
+  src/sound_groups.cpp
   src/spi.cpp
   src/spi_shadow.cpp)
 target_include_directories(ntr_runtime PUBLIC include PRIVATE src)

@@ -237,6 +237,31 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                                 "Nivel general del audio del juego (0% silencia el sonido; 100% es el nivel de la DS)."));
         vol.section = tr("AUDIO", "AUDIO");
         out.push_back(std::move(vol));
+        const auto level = [&](int id, const char* key, std::string label, int percent, std::string help) {
+            out.push_back(choice(id, key, std::move(label), kPercentSteps, std::clamp((percent + 5) / 10, 0, 10), std::move(help)));
+        };
+        level(kRowMusicVolume, "game.music_volume", tr("Music volume", "Volumen de la música"), s.music_volume,
+              tr("The songs only. Under Master volume; 100% is the game's own level.",
+                 "Solo las canciones. Bajo el volumen general; 100% es el nivel del juego."));
+        level(kRowSfxVolume, "game.sfx_volume", tr("Sound effects volume", "Volumen de los efectos"), s.sfx_volume,
+              ph ? tr("Everything that is not a song: effects, voices, menus, wind and sea, and the short tunes when you "
+                      "find or solve something.",
+                      "Todo lo que no es una canción: efectos, voces, menús, viento y mar, y las melodías cortas al "
+                      "encontrar o resolver algo.")
+                 : tr("Everything that is not a song: effects, voices, menus, the train, the Spirit Flute with its duets, "
+                      "and the short tunes when you find or solve something.",
+                      "Todo lo que no es una canción: efectos, voces, menús, el tren, la flauta con sus dúos, y las "
+                      "melodías cortas al encontrar o resolver algo."));
+        level(kRowBeepVolume, "game.beep_volume", tr("Low health beep volume", "Volumen del aviso de vida"), s.beep_volume,
+              tr("The beep while you have few hearts left. Sound effects volume does not change it.",
+                 "El pitido cuando te quedan pocos corazones. El volumen de los efectos no lo cambia."));
+        out.push_back(toggle(kRowMuteBackground, "game.mute_background",
+                             tr("Mute in the background", "Silenciar en segundo plano"), s.mute_background,
+                             tr("No sound while you use another program.", "Sin sonido mientras usas otro programa.")));
+        out.push_back(action(kRowAudioReset, "game.audio_reset", tr("Restore audio defaults", "Restablecer el audio"),
+                             tr("Restore", "Restablecer"),
+                             tr("The four volumes back to 100%, and sound in the background.",
+                                "Los cuatro volúmenes al 100%, y sonido en segundo plano.")));
     }
     if (ph) {
         MenuRow r = toggle(kRowShip, "ship.controls", tr("Ship controller controls", "Controles del barco con mando"),
@@ -1300,6 +1325,14 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             break;
         case kRowMasterVolume:
             s.master_volume = std::clamp(c, 0, 10) * 10;
+            break;
+        case kRowMusicVolume: s.music_volume = std::clamp(c, 0, 10) * 10; break;
+        case kRowSfxVolume: s.sfx_volume = std::clamp(c, 0, 10) * 10; break;
+        case kRowBeepVolume: s.beep_volume = std::clamp(c, 0, 10) * 10; break;
+        case kRowMuteBackground: s.mute_background = c == 1; break;
+        case kRowAudioReset:
+            s.master_volume = s.music_volume = s.sfx_volume = s.beep_volume = 100;
+            s.mute_background = false;
             break;
         case kRowPadMode: s.pad_mode = std::clamp(c, 0, 2); break;
         case kRowPadPlay:

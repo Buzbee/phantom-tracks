@@ -41,11 +41,27 @@ final class ScopedPrefs {
     }
 
     static int getMasterVolume(SharedPreferences p) {
-        return Math.max(0, Math.min(100, p.getInt("master_volume", 100)));
+        return getVolume(p, "master_volume");
+    }
+
+    /** The volumes under the master volume, in the order of NativeInput.nativeSetMixVolumes. */
+    static final String[] MIX_KEYS = {"music_volume", "sfx_volume", "beep_volume"};
+    static final String[] MIX_ARGS = {"--music-volume", "--sfx-volume", "--beep-volume"};
+
+    static int getVolume(SharedPreferences p, String key) {
+        return Math.max(0, Math.min(100, p.getInt(key, 100)));
+    }
+
+    static int volumeIndex(SharedPreferences p, String key) {
+        return Math.max(0, Math.min(10, (getVolume(p, key) + 5) / 10));
+    }
+
+    static void sendMixVolumes(SharedPreferences p) {
+        NativeInput.nativeSetMixVolumes(getVolume(p, MIX_KEYS[0]), getVolume(p, MIX_KEYS[1]), getVolume(p, MIX_KEYS[2]));
     }
 
     static int masterVolumeIndex(SharedPreferences p) {
-        return Math.max(0, Math.min(10, (getMasterVolume(p) + 5) / 10));
+        return volumeIndex(p, "master_volume");
     }
 
     static int getCinemaBars(SharedPreferences p) {
@@ -247,6 +263,7 @@ final class ScopedPrefs {
             if (scope <= 0) {
                 putString(ctx, registry, 0, "language", "auto");
                 putInt(ctx, registry, 0, "master_volume", 100);
+                for (String key : MIX_KEYS) putInt(ctx, registry, 0, key, 100);
                 putInt(ctx, registry, 0, "sail_speed", 0);
                 putBoolean(ctx, registry, 0, "sea_cam_invert", false);
                 putBoolean(ctx, registry, 0, "goron_direct", false);
@@ -260,6 +277,7 @@ final class ScopedPrefs {
                 final SharedPreferences.Editor e = prefsForScope(ctx, registry, scope).edit();
                 e.putString("language", sh.getString("language", "auto"));
                 e.putInt("master_volume", getMasterVolume(sh));
+                for (String key : MIX_KEYS) e.putInt(key, getVolume(sh, key));
                 e.putBoolean("free_cam", sh.getBoolean("free_cam", false));  // (both games)
                 e.putBoolean("adventure_menu", sh.getBoolean("adventure_menu", true));  // (both games)
                 if (games.get(idx).boatControls) {

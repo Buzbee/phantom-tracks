@@ -26,6 +26,7 @@ constexpr float kSidebarW = 220.0f;
 constexpr float kCatW = 156.0f;
 constexpr float kFooterH = 52.0f;
 constexpr float kRowH = 44.0f;
+constexpr float kSectionH = 28.0f;  // a heading between settings rows
 
 // Midnight slate palette
 constexpr uint32_t kBg = 0x0B0F17;
@@ -718,6 +719,7 @@ std::vector<Window::Stop> Window::layout(const View& view) const {
             if (view.suite_settings && opt.category != category_) continue;
             if (!view.suite_settings && category_ == 1) continue;  // standalone Game files tab
 
+            if (!opt.section.empty()) ry += kSectionH;
             if (opt.kind == Option::Kind::Toggle) {
                 const SDL_FRect tog{card_x + card_w - 68.0f, ry + 9.0f, 48.0f, 26.0f};
                 if (in_view(tog)) {
@@ -2388,6 +2390,10 @@ void Window::draw_settings(const View& view, const std::vector<Stop>& stops, uin
         if (view.suite_settings && opt.category != category_) continue;
         if (!view.suite_settings && category_ == 1) continue;
 
+        if (!opt.section.empty()) {
+            text(card_x + 20.0f, ry + 10.0f, opt.section, kSmall, kDim);
+            ry += kSectionH;
+        }
         text(card_x + 20.0f, ry + (opt.sublabel.empty() ? 11.0f : 5.0f), opt.label, kBody, kText);
         if (!opt.sublabel.empty()) {
             text(card_x + 20.0f, ry + 24.0f, fit(opt.sublabel, kSmall, ctrl_x - card_x - 32.0f), kSmall, kMuted);
