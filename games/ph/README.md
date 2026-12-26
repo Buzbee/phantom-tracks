@@ -201,7 +201,7 @@ M (hold) = blow into the microphone, N (hold) = shout into it (a blow and a shou
 
 Tab/F2 switch screens, F11 fullscreen, \` (hold) fast-forward. Gamepads work too.
 
-**Gamepad (PC and Android):** see Features for Link's moves, the pointer and Item aiming (right stick, RT, LT). Start taps the game's Menu button (on the touch screen), Select + Start (either first) opens or closes the menu, L3 swaps the screen shown (hold it to show or hide the minimap), R3 blows into the microphone, L3 + R3 together shout into it. In the menu: D-pad, A to choose, B to close, L / R for the settings' categories (Display, Graphics, Game, Dev), Select for the next page.
+**Gamepad (PC and Android):** see Features for Link's moves, the pointer and Item aiming (right stick, RT, LT). Start taps the game's Menu button (on the touch screen), Select + Start (either first) opens or closes the menu, L3 swaps the screen shown (hold it to show or hide the minimap), R3 blows into the microphone, L3 + R3 together shout into it (L3 and R3 can be changed: Controls, Gamepad buttons). In the menu: D-pad, A to choose, B to close, L / R for the settings' categories (Display, Graphics, Game, Dev), Select for the next page.
 
 **Android:** touch is the stylus. The small buttons are the menu (≡), TOP (top screen), ⟳ (portrait), MAP (the minimap), MIC (a shout), BLOW (a blow) and
 LID (a tap closes and opens the DS, held it stays shut; the menu's Game page has the same).
@@ -209,7 +209,8 @@ The menu has the renderer, save states and "Move and resize controls".
 
 **Temple of the Ocean King checkpoints:** every floor Link walks down to is remembered (in `temple_floors.txt`, in
 the data folder). Once he has been past B1, the Entry Hall (before 1F) shows *1F stairs lead to B1* with your L and R
-buttons at the top of the screen: L steps through the floors reached (B1, then the deeper ones), R steps back. Then go down to 1F as usual, where
+buttons at the top of the screen: L steps through the floors reached (B1, then the deeper ones), R steps back. By touch or with the mouse, press the right half of the line for the next floor and
+its left half for the one before (a phone shows an arrow at each end). Then go down to 1F as usual, where
 the sand timer starts, and 1F's stairs down lead to the floor picked instead of B1. Link arrives as if he had come
 down that floor's own stairs: the floor starts fresh, and keys from floors above are not carried down. In the hall, L and
 R only choose the floor; everything else goes to the game. The floors are kept for every save file alike.
