@@ -127,7 +127,7 @@ void cannon_targets(const Peek& peek, const Matrices& cam, int wide_extra, std::
         if (!in_ram(prof)) continue;
         const uint32_t kind = peek(prof + 0x20), type = half_at(peek, a + 0x6C);
         const bool rabbit = kind == id("RB1T");
-        if (!rabbit && ((peek(prof + 0x14) >> 16 & 0xFF) != 2 || kind == id("TRSP") || kind == id("SPID"))) continue;
+        if (!rabbit && ((peek(prof + 0x14) >> 16 & 0xFF) != 2 || kind == id("TRSP") || kind == id("SPID") || kind == id("TBRD"))) continue;  // (TBRD: the white birds by the track)
         if ((kind == id("PCTG") || kind == id("STTG")) && type == 2) continue;  // (a balloon or a sign with a Goron's face)
         if (kind == id("SPTG") && std::abs(int(int16_t(half_at(peek, a + 0x68)))) > 0x3000) continue;  // (a board, its Goron side)
         const float x = q12(peek(a + 4)), y = q12(peek(a + 8)), z = q12(peek(a + 12));
