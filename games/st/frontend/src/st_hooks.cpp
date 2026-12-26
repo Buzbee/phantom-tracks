@@ -2,6 +2,7 @@
 #include "st_hooks.hpp"
 #include "game.hpp"
 #include "st_text.hpp"
+#include "text_speed.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -143,6 +144,27 @@ extern "C" void st_dsprot_detect_not(NtrCpu* c) {
     const uint32_t callback = c->r[0];
     if (callback) ntr_call(c, callback);
     c->r[0] = 1;
+}
+
+// Faster text (engine text_speed.hpp): the step that types a message, run again in the same frame for its next letters.
+// ov000 0x020686B8 (`after`; Europe 0x020686D8): it writes the character at `this` +0xC and moves on. What it returns
+// goes back to the caller, so the last call's stays in r0.
+extern "C" void st_text_step(NtrCpu* c, const uint32_t* args) {
+    static bool again = false;
+    const int more = ntr::text_speed::g_setting.load(std::memory_order_relaxed);
+    const uint32_t self = args[0];
+    if (again || more <= 0 || self < 0x02000000u || self >= 0x02400000u) return;
+    const uint32_t step = A == &kUsa ? 0x020686B8u : 0x020686D8u;
+    const auto peek16 = [c](uint32_t a) { return ntr_rd16(c, a); };
+    again = true;
+    // (the next one a plain letter, and the one after it: the last before a break or a code keeps the game's pace)
+    for (int k = 0; k < more && ntr::text_speed::plain_ahead(ntr_rd32(c, self + 0xCu), 2, peek16); k++) {
+        const uint32_t r14 = c->r[14];
+        for (int i = 0; i < 4; i++) c->r[i] = args[i];
+        ntr_call(c, step);
+        c->r[14] = r14;
+    }
+    again = false;
 }
 
 namespace {
@@ -399,6 +421,7 @@ void* find_hook(const char* name) {
         {"st_warp_scene_request", reinterpret_cast<void*>(&st_warp_scene_request)},
         {"st_warp_scene_load", reinterpret_cast<void*>(&st_warp_scene_load)},
         {"st_warp_adv_update", reinterpret_cast<void*>(&st_warp_adv_update)},
+        {"st_text_step", reinterpret_cast<void*>(&st_text_step)},
         {"st_bmg_entry", reinterpret_cast<void*>(&st_bmg_entry)},
         {"ntr_nitro_save_context", reinterpret_cast<void*>(&ntr_nitro_save_context)},
         {"ntr_nitro_load_context", reinterpret_cast<void*>(&ntr_nitro_load_context)},

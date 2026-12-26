@@ -101,6 +101,12 @@ final class MenuRows {
         add("game.menu_pause", GAME, MAIN, "", "Pause in this menu", TOGGLE,
                 "The game waits while this menu is open. Off: it keeps running behind the menu, so a change shows "
                         + "live (the game still gets no buttons).", false, BOTH_GAMES, "");
+        add("game.text_speed", GAME, MAIN, "", "Text speed", CHOICE,
+                "How fast the game types its messages. Normal is as on the DS; pauses and page ends always are.", false,
+                BOTH_GAMES, "");
+        add("game.dizziness", GAME, MAIN, "", "Dizziness", TOGGLE,
+                "As on the DS: many rolls or spin attacks in a row leave Link dazed. Off: he never gets dizzy.", false,
+                BOTH_GAMES, "");
         add("game.master_volume", GAME, "AUDIO", "Master volume", CHOICE,
                 "Overall game audio level (0% mutes sound; 100% is the DS's own level).");
         add("ship.controls", GAME, MAIN, "SHIP", "Ship controller controls", TOGGLE,

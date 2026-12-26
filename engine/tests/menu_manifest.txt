@@ -9,6 +9,8 @@ ph GAME main game.language choice Language
 ph GAME main game.autosave choice Autosave
 ph GAME main game.clock stepper DS clock
 ph GAME main game.menu_pause toggle Pause in this menu
+ph GAME main game.text_speed choice Text speed
+ph GAME main game.dizziness toggle Dizziness
 ph GAME main game.master_volume choice Master volume
 ph GAME main ship.controls toggle Ship controller controls
 ph GAME main ship.sail_speed choice Sailing speed
@@ -122,6 +124,8 @@ st GAME main game.language choice Language
 st GAME main game.autosave choice Autosave
 st GAME main game.clock stepper DS clock
 st GAME main game.menu_pause toggle Pause in this menu
+st GAME main game.text_speed choice Text speed
+st GAME main game.dizziness toggle Dizziness
 st GAME main game.master_volume choice Master volume
 st GAME main train.controls toggle Train button controls
 st GAME main train.detent toggle Stop before reverse

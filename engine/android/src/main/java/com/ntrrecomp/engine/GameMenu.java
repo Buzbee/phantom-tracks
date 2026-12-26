@@ -1066,6 +1066,15 @@ final class GameMenu {
             prefs.edit().putBoolean("menu_pause", on).apply();
             NativeInput.nativeSetMenuHold(on);  // (the menu is open: at once)
         });
+        choiceRow(list, "game.text_speed", null, new String[] {"Normal", "Fast", "Faster"}, prefs.getInt("text_speed", 0),
+                null, i -> {
+                    prefs.edit().putInt("text_speed", i).apply();
+                    NativeInput.nativeSetTextSpeed(i);
+                });
+        toggleRow(list, "game.dizziness", null, prefs.getBoolean("dizziness", true), on -> {
+            prefs.edit().putBoolean("dizziness", on).apply();
+            NativeInput.nativeSetDizziness(on);
+        });
 
         choiceRow(list, "game.master_volume", null, ScopedPrefs.PERCENT_NAMES, ScopedPrefs.masterVolumeIndex(prefs),
                 null, i -> {

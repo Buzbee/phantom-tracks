@@ -63,3 +63,6 @@ main 020296e0 instead ph_text_draw_char        # NNS_G2dCharCanvasDrawChar
 main 0203e1b0 before  ph_text_obj_draw         # UnkStruct_0203dae0::Draw
 ov000 020d1324 instead ph_text_sea_draw =e92d4078  # a message over the sea chart: its bubble and words
 main 020249dc before  ph_text_oam_flush        # NNS_G2dApplyOamManagerToProxy
+
+# Faster text (engine/frontend/src/text_speed.hpp; LinkFarore's PH-PC-Recomp and ST-PC-Recomp): the step that types a message.
+main 0203b264 after   ph_text_step             # UnkStruct_020397f8::vfunc_18

@@ -222,6 +222,14 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                             "shows live (the game still gets no buttons).",
                             "El juego espera mientras este menú está abierto. No: sigue corriendo detrás del menú, "
                             "para ver cambios en vivo (el juego no recibe botones).")));
+    out.push_back(choice(kRowTextSpeed, "game.text_speed", tr("Text speed", "Velocidad del texto"),
+                         {tr("Normal", "Normal"), tr("Fast", "Rápida"), tr("Faster", "Más rápida")},
+                         std::clamp(s.text_speed, 0, 2),
+                         tr("How fast the game types its messages. Normal is as on the DS; pauses and page ends always are.",
+                            "Con qué rapidez escribe el juego sus mensajes. Normal es como en la DS; las pausas y los finales de página siempre lo son.")));
+    out.push_back(toggle(kRowDizziness, "game.dizziness", tr("Dizziness", "Mareo"), s.dizziness,
+                         tr("As on the DS: many rolls or spin attacks in a row leave Link dazed. Off: he never gets dizzy.",
+                            "Como en la DS: muchas volteretas o ataques giratorios seguidos marean a Link. No: nunca se marea.")));
     {
         static const std::vector<std::string> kPercentSteps = {"0%",  "10%", "20%", "30%", "40%", "50%",
                                                                "60%", "70%", "80%", "90%", "100%"};
@@ -1246,6 +1254,8 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowUnpaced: s.unpaced = c == 1; break;
         case kRowAutosave: s.autosave = kAutosaveMinutes[std::clamp(c, 0, 4)]; break;
         case kRowMenuPause: s.menu_pause = c == 1; break;
+        case kRowTextSpeed: s.text_speed = std::clamp(c, 0, 2); break;
+        case kRowDizziness: s.dizziness = c == 1; break;
         case kRowClock:
             if (c == 0) s.clock = (clock_hour(s) + 23) % 24;
             else if (c == 2) s.clock = (clock_hour(s) + 1) % 24;

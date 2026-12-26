@@ -62,6 +62,8 @@ struct MenuState {
     bool unpaced = false;      // developer option (testing only): no frame limit; not saved
     int autosave = 0;          // minutes of play between autosaves (kAutosaveMinutes; 0: off)
     bool menu_pause = true;    // the game waits while the menu is open (off: it runs on behind it)
+    int text_speed = 0;        // Text speed: 0 as on the DS, 1 Fast, 2 Faster (text_speed.hpp)
+    bool dizziness = true;     // Dizziness: rolls or spins in a row leave Link dazed, as on the DS
     bool dev_tab = false;      // the DEV tab shown (dev=1 in settings.ini; --dev shows it for one run too)
     bool subtitles = false;    // Top screen dialogue replicated as subtitles on touch screen
     bool one_camera = false;   // a boss fight over both screens as one picture ("Two-screen scenes": single_screen.hpp)
@@ -198,7 +200,7 @@ enum MenuRowId {
     kRowSailSpeed, kRowSeaCam, kRowFreeSailing, kRowFreeCam, kRowRumble, kRowActionPrompt, kRowButtonText, kRowButtonIcons,
     kRowZeldaMove, kRowKeyZelda, kRowTwoScreen, kRowPromptStyle, kRowAdventureMenu,
     kRowVsync, kRowAutosave,
-    kRowMouse, kRowScreenFilter, kRowFilterStrength, kRowMasterVolume, kRowQuickCycle, kRowFishing, kRowGoron, kRowLockOn, kRowAutoHourglass,
+    kRowMouse, kRowScreenFilter, kRowFilterStrength, kRowMasterVolume, kRowTextSpeed, kRowDizziness, kRowQuickCycle, kRowFishing, kRowGoron, kRowLockOn, kRowAutoHourglass,
     kRowVehicleButtons,  // (Controls: an Info row pointing at the launcher's Controller Mapping, F-11)
     kRowSailingCalls,
     kMenuRowCount
