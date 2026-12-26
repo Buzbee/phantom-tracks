@@ -58,10 +58,11 @@ struct Box {
     bool contains(int px, int py) const { return px >= x && py >= y && px < x + w && py < y + h; }
 };
 // The tab on the menu's canvas (640 x 360, both games): four panels, a region each, and a row for each place.
+// A list of one region has one box instead, with a second column when its rows do not fit in one.
 constexpr int kPanels = 4, kRowsInPanel = 5;
 constexpr int kTitleY = 14;  // (the middle of a panel's title, from its top)
 constexpr int kLineY = 307;  // the middle of the line under the panels
-Box panel_box(const View& v, int panel);     // (a list of one region has its panel in the middle; the unused ones have no size)
+Box panel_box(const View& v, int panel);     // (a list of one region: one box in the middle, the others have no size)
 int panel_of(const View& v, int row);          // the panel a place is in, or -1
 const char* panel_title(const View& v, int panel);
 Box row_box(const View& v, int row);

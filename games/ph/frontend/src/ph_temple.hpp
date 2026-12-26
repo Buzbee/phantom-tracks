@@ -53,15 +53,12 @@ inline std::vector<int> picker_choices(const std::map<int, int>& reached) {
     return choices;
 }
 
-// The floors as the Fast Travel tab's rows (fast_travel.hpp), three or four storeys to a panel: B1 is place 1.
-inline const char* floor_group(int map) {
-    return map <= 4 ? "B1 to B3" : map <= 9 ? "B4 to B6" : map <= 13 ? "B7 to B9" : "B10 to B13";
-}
+// The floors as the Fast Travel tab's rows (fast_travel.hpp), in one box: B1 is place 1.
 inline ntr::travel::View floor_view(const std::vector<int>& choices, int selected) {
     ntr::travel::View v;
     for (const int c : choices) {
         const int map = c < 1 ? 1 : c;
-        v.places.push_back({map, floor_name(map), floor_group(map), true});
+        v.places.push_back({map, floor_name(map), "Temple of the Ocean King", true});
     }
     v.can = true;
     v.marked = selected < 2 ? 1 : selected, v.mark = "Chosen";
