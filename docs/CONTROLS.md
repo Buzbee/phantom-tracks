@@ -126,7 +126,7 @@ The Adventure menu (on by default, USA only; Controls > Adventure menu) replaces
 click or tap on the Menu button, V, or D-pad Left held a quarter of a second on a gamepad (Up on the ship and the train) opens one menu with Items, Collection,
 Map, Sea Chart (Rail Map in Spirit Tracks), Fast Travel and Save tabs, and Select or the Menu bar's Collection opens it on Collection. L and R change tabs, the D-pad or the stick moves, A puts an item in hand or
 opens the game's map, chart, Cyclone Slate or save screen, and B, Start, Select, V or the phone's Back closes it.
-On foot D-pad Up opens it on Map and D-pad Down on Fast Travel. What opened it does nothing inside until it is let go.
+It opens on Items the first time, then on the tab used last. On foot D-pad Up opens it on Map and D-pad Down on Fast Travel. What opened it does nothing inside until it is let go.
 On a potion A drinks it, on land. A D-pad direction that is mapped to another DS button does that instead, and does not open the menu.
 In Phantom Hourglass "The game's Collection" on the Collection tab ("Choose a spirit" once there is one) opens the game's
 own screen, where the spirits are chosen. At sea the Sea Chart tab also has Salvage and Fish, once Link has the salvage arm
