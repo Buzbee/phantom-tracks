@@ -18,15 +18,16 @@ final class MenuRows {
     static final boolean AUTO_PUZZLES_DEFAULT = false;
 
     // The tabs, in the order shown (L / R), as on PC. DEV only for a developer.
-    static final String[] TABS = {"GAME", "DISPLAY", "GRAPHICS", "CONTROLS", "ACCESSIBILITY", "STATES", "TROPHIES", "DEV",
-            "INFO"};
-    static final int GAME = 0, DISPLAY = 1, GRAPHICS = 2, CONTROLS = 3, ACCESSIBILITY = 4, STATES = 5, TROPHIES = 6,
-            DEV = 7, INFO = 8;
+    static final String[] TABS = {"GAME", "DISPLAY", "GRAPHICS", "AUDIO", "CONTROLS", "ACCESSIBILITY", "STATES", "TROPHIES",
+            "DEV", "INFO"};
+    static final int GAME = 0, DISPLAY = 1, GRAPHICS = 2, AUDIO = 3, CONTROLS = 4, ACCESSIBILITY = 5, STATES = 6,
+            TROPHIES = 7, DEV = 8, INFO = 9;
     /** Each tab's line at the foot of the help (as on PC). */
     static final String[] TAB_INTROS = {
             "Play, language and this session.",
             "How the two screens fill your display.",
             "How the game is drawn.",
+            "How loud the game is, and which part of it.",
             "Buttons, sticks and the pointer.",
             "Help in the game, and text that is easier to read.",
             "Twelve states of your own, apart from the game's saves.",
@@ -42,7 +43,7 @@ final class MenuRows {
     static final int BOTH_GAMES = 0, PH = 1, ST = 2;
 
     // The kinds, as on PC.
-    static final String TOGGLE = "toggle", CHOICE = "choice", ACTION = "action", BUTTONS = "buttons",
+    static final String TOGGLE = "toggle", CHOICE = "choice", SLIDER = "slider", ACTION = "action", BUTTONS = "buttons",
             STEPPER = "stepper", CAPTURE = "capture", PAGE = "page", INFO_ROW = "info";
 
     static final class Row {
@@ -107,16 +108,6 @@ final class MenuRows {
         add("game.menu_pause", GAME, MAIN, "", "Pause in this menu", TOGGLE,
                 "The game waits while this menu is open. Off: it keeps running behind the menu, so a change shows "
                         + "live (the game still gets no buttons).", false, BOTH_GAMES, "");
-        add("game.master_volume", GAME, "AUDIO", "Master volume", CHOICE,
-                "Overall game audio level (0% mutes sound; 100% is the DS's own level).");
-        add("game.music_volume", GAME, "", "Music volume", CHOICE,
-                "The songs only. Under Master volume; 100% is the game's own level.");
-        add("game.sfx_volume", GAME, "", "Sound effects volume", CHOICE,
-                "Everything that is not a song: effects, voices, menus, the train, the Spirit Flute with its duets, wind "
-                        + "and sea, and the short tunes when you find or solve something.");
-        add("game.beep_volume", GAME, "", "Low health beep volume", CHOICE,
-                "The beep while you have few hearts left. Sound effects volume does not change it.");
-        add("game.audio_reset", GAME, "", "Restore audio defaults", ACTION, "The four volumes back to 100%.");
         add("ship.controls", GAME, MAIN, "SHIP", "Ship controller controls", TOGGLE,
                 "At sea the buttons under Ship buttons (Controls, Gamepad buttons) go and stop, jump, fire the cannon "
                         + "and open the sea chart; the triggers go and stop too, the left stick moves the crosshair, the "
@@ -217,6 +208,18 @@ final class MenuRows {
                         + "Edge Smoothing, or DS Colour.", false, BOTH_GAMES, "");
         add("graphics.filter_strength", GRAPHICS, MAIN, "", "Filter strength", CHOICE,
                 "How strong the screen filter effect is (0% turns the effect off).", false, BOTH_GAMES, "");
+
+        // ---- AUDIO
+        add("game.master_volume", AUDIO, "VOLUME", "Master volume", SLIDER,
+                "Overall game audio level (0% mutes sound; 100% is the DS's own level).");
+        add("game.music_volume", AUDIO, "", "Music volume", SLIDER,
+                "The songs only. Under Master volume; 100% is the game's own level.");
+        add("game.sfx_volume", AUDIO, "", "Sound effects volume", SLIDER,
+                "Everything that is not a song: effects, voices, menus, the train, the Spirit Flute with its duets, wind "
+                        + "and sea, and the short tunes when you find or solve something.");
+        add("game.beep_volume", AUDIO, "", "Low health beep volume", SLIDER,
+                "The beep while you have few hearts left. Sound effects volume does not change it.");
+        add("game.audio_reset", AUDIO, "", "Restore audio defaults", ACTION, "The four volumes back to 100%.");
 
         // ---- CONTROLS
         add("controls.mode", CONTROLS, "INPUT", "Input mode", CHOICE,

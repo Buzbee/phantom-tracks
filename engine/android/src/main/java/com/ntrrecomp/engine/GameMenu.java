@@ -572,6 +572,7 @@ final class GameMenu {
             case MenuRows.GAME: gameTab(list); break;
             case MenuRows.DISPLAY: displayTab(list); break;
             case MenuRows.GRAPHICS: graphicsTab(list); break;
+            case MenuRows.AUDIO: audioTab(list); break;
             case MenuRows.CONTROLS:
                 if (page.equals(MenuRows.PAD)) padPage(list);
                 else if (page.equals(MenuRows.TOUCH)) touchPage(list);
@@ -809,6 +810,34 @@ final class GameMenu {
         left.setVisibility(nextChoice(sel, -1, names.length, enabled) >= 0 ? View.VISIBLE : View.INVISIBLE);
         right.setVisibility(nextChoice(sel, +1, names.length, enabled) >= 0 ? View.VISIBLE : View.INVISIBLE);
         it.view.setContentDescription(it.label + ", " + names[sel]);
+        return it;
+    }
+
+    /** A level: its bar and its number under the label. Left / Right step it, a finger drags it or taps on it. */
+    private Item sliderRow(LinearLayout list, String key, int level, OnChoice move, OnChoice keep) {
+        final LinearLayout box = new LinearLayout(activity);
+        box.setGravity(Gravity.CENTER_VERTICAL);
+        final TextView value = text(ScopedPrefs.PERCENT_NAMES[level], 15, TEXT);
+        value.setTypeface(Typeface.DEFAULT_BOLD);
+        value.setGravity(Gravity.END);
+        final LevelBar bar = new LevelBar(activity, ScopedPrefs.PERCENT_NAMES.length, level, accent, EDGE, TEXT, px(1));
+        bar.setFocusable(false);  // (the menu's own focus)
+        box.addView(bar, new LinearLayout.LayoutParams(0, px(40), 1));
+        box.addView(value, new LinearLayout.LayoutParams(px(56), ViewGroup.LayoutParams.WRAP_CONTENT));
+        final Item it = row(list, key, null, box, true);
+        final int width = activity.getResources().getDisplayMetrics().widthPixels;
+        box.setLayoutParams(new LinearLayout.LayoutParams(Math.min(px(420), width - px(80)), px(40)));
+        it.value = value;
+        final int index = items.size() - 1;
+        bar.onTouched = () -> setFocus(index, false);
+        bar.onMove = i -> {
+            value.setText(ScopedPrefs.PERCENT_NAMES[i]);
+            it.view.setContentDescription(it.label + ", " + ScopedPrefs.PERCENT_NAMES[i]);
+            move.pick(i);
+        };
+        bar.onKeep = keep::pick;
+        it.step = bar::step;
+        it.view.setContentDescription(it.label + ", " + ScopedPrefs.PERCENT_NAMES[level]);
         return it;
     }
 
@@ -1075,26 +1104,6 @@ final class GameMenu {
         toggleRow(list, "game.menu_pause", null, menuPause(), on -> {
             prefs.edit().putBoolean("menu_pause", on).apply();
             NativeInput.nativeSetMenuHold(on);  // (the menu is open: at once)
-        });
-
-        choiceRow(list, "game.master_volume", null, ScopedPrefs.PERCENT_NAMES, ScopedPrefs.masterVolumeIndex(prefs),
-                null, i -> {
-                    final int pct = i * 10;
-                    prefs.edit().putInt("master_volume", pct).apply();
-                    NativeInput.nativeSetMasterVolume(pct);
-                });
-        for (String key : ScopedPrefs.MIX_KEYS)
-            choiceRow(list, "game." + key, null, ScopedPrefs.PERCENT_NAMES, ScopedPrefs.volumeIndex(prefs, key), null, i -> {
-                prefs.edit().putInt(key, i * 10).apply();
-                ScopedPrefs.sendMixVolumes(prefs);
-            });
-        actionRow(list, "game.audio_reset", null, null, false, () -> {
-            final SharedPreferences.Editor e = prefs.edit().putInt("master_volume", 100);
-            for (String key : ScopedPrefs.MIX_KEYS) e.putInt(key, 100);
-            e.apply();
-            NativeInput.nativeSetMasterVolume(100);
-            ScopedPrefs.sendMixVolumes(prefs);
-            rebuild("game.audio_reset");
         });
 
         if (ph) {
@@ -1369,6 +1378,31 @@ final class GameMenu {
     }
 
     // ---- CONTROLS ---------------------------------------------------------------------------------------------------
+
+    /** Everything about sound. A level is heard as its bar moves, and kept when it is let go. */
+    private void audioTab(LinearLayout list) {
+        sliderRow(list, "game.master_volume", ScopedPrefs.masterVolumeIndex(prefs),
+                i -> NativeInput.nativeSetMasterVolume(i * 10),
+                i -> prefs.edit().putInt("master_volume", i * 10).apply());
+        final int[] mix = new int[ScopedPrefs.MIX_KEYS.length];
+        for (int k = 0; k < mix.length; k++) mix[k] = ScopedPrefs.getVolume(prefs, ScopedPrefs.MIX_KEYS[k]);
+        for (int k = 0; k < mix.length; k++) {
+            final int at = k;
+            final String key = ScopedPrefs.MIX_KEYS[k];
+            sliderRow(list, "game." + key, ScopedPrefs.volumeIndex(prefs, key), i -> {
+                mix[at] = i * 10;
+                NativeInput.nativeSetMixVolumes(mix[0], mix[1], mix[2]);
+            }, i -> prefs.edit().putInt(key, i * 10).apply());
+        }
+        actionRow(list, "game.audio_reset", null, null, false, () -> {
+            final SharedPreferences.Editor e = prefs.edit().putInt("master_volume", 100);
+            for (String key : ScopedPrefs.MIX_KEYS) e.putInt(key, 100);
+            e.apply();
+            NativeInput.nativeSetMasterVolume(100);
+            ScopedPrefs.sendMixVolumes(prefs);
+            rebuild("game.audio_reset");
+        });
+    }
 
     private void controlsTab(LinearLayout list) {
         choiceRow(list, "controls.mode", null, new String[] {"Auto", "Controller", "Touch"}, prefs.getInt("pad_mode", 0),

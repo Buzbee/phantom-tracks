@@ -66,6 +66,7 @@ const char* kind_name(RowKind k) {
     switch (k) {
         case RowKind::Toggle: return "toggle";
         case RowKind::Choice: return "choice";
+        case RowKind::Slider: return "slider";
         case RowKind::Action: return "action";
         case RowKind::Buttons: return "buttons";
         case RowKind::Stepper: return "stepper";
@@ -186,7 +187,7 @@ void rows_complete() {
                         if (!keys.count(r.key)) std::fprintf(stderr, "  (key %s)\n", r.key);
                         if (r.focusable()) CHECK(!r.help.empty());
                         if (r.kind == RowKind::Toggle) CHECK(r.chosen == 0 || r.chosen == 1);
-                        if (r.kind == RowKind::Choice) {
+                        if (r.kind == RowKind::Choice || r.kind == RowKind::Slider) {
                             CHECK(r.choices.size() >= 2);
                             CHECK(r.chosen >= -1 && r.chosen < int(r.choices.size()));
                             CHECK(r.enabled.empty() || r.enabled.size() == r.choices.size());
@@ -621,6 +622,8 @@ void carried_rows() {
         CHECK(tab_of(kRowFreeCam) == MenuTab::Controls && tab_of(kRowRumble) == MenuTab::Controls);
         CHECK(tab_of(kRowAdventureMenu) == MenuTab::Controls);
         CHECK(tab_of(kRowLid) == MenuTab::Game);
+        for (int id : {kRowMasterVolume, kRowMusicVolume, kRowSfxVolume, kRowBeepVolume, kRowMuteBackground, kRowAudioReset})
+            CHECK(tab_of(id) == MenuTab::Audio);
         {  // (for testing: with the developer rows, below Game speed)
             MenuState d = s;
             d.dev.on = true;
@@ -1067,7 +1070,8 @@ struct MenuLayoutTest {
             const MenuRow& r = g.rows_data[i];
             const float end = b.band.x + kLabelInset * g.u + ui_text_width(kLabelPx * g.u, r.label) +
                               (r.badge.empty() ? 0 : ui_text_width(kBadgePx * g.u, r.badge) + 24 * g.u);
-            const float value = b.left.w > 0 ? b.left.x : b.value.x;
+            const float value = b.track.w > 0 ? b.track.x : b.left.w > 0 ? b.left.x : b.value.x;
+            if (b.track.w > 0) CHECK(b.track.x + b.track.w < b.value.x && inside(b.track, b.band));
             if (b.value.w > 0 && b.lines.empty()) CHECK(end <= value + 1 && inside(b.value, b.band));
             for (const Rect& c : b.chips) CHECK(inside(c, b.band));
             if (int(i) == g.focus) CHECK(b.visible);
@@ -1089,6 +1093,62 @@ struct MenuLayoutTest {
         if (failures != before)
             std::fprintf(stderr, "  (tab %s page %d focus %d, %.0f x %.0f, %s)\n", menu_tab_name(m.current()), int(m.page), m.focus, w, h,
                          m.pad_hints ? "gamepad" : "keyboard");
+    }
+
+    // Every tab's whole name in its tab, at the window shapes people have, in both languages.
+    static void tabs_fit() {
+        using namespace menu_detail;
+        const float sizes[][2] = {{1024, 768}, {1280, 800}, {1280, 720}, {1680, 720}, {960, 720}, {2400, 1080}};
+        for (bool es : {false, true}) {
+            set_ui_spanish(es);
+            for (const auto& wh : sizes)
+                for (bool pad : {true, false}) {
+                    MenuState s;
+                    Menu m;
+                    m.open = true, m.pad_hints = pad;
+                    const Menu::Geometry g = m.geometry(s, wh[0], wh[1]);
+                    CHECK(g.tabs.size() == size_t(kMenuTabs) - 1);
+                    for (size_t i = 0; i < g.tabs.size(); i++) {
+                        const float w = ui_text_width(15 * g.u, menu_tab_name(MenuTab(g.tab_ids[i])));
+                        if (w > g.tabs[i].w - 12 * g.u)
+                            std::fprintf(stderr, "tab %s: %.0f in %.0f at %.0f x %.0f\n", menu_tab_name(MenuTab(g.tab_ids[i])), w, g.tabs[i].w, wh[0], wh[1]), failures++;
+                    }
+                }
+        }
+        set_ui_spanish(false);
+    }
+
+    // The sliders: a click on the bar sets it, the mouse drags it from there wherever it goes, the list stays still and no
+    // other row is chosen, and letting go is told once. A click beside the bar only chooses the row.
+    static void sliders_by_mouse() {
+        const float sizes[][2] = {{1024, 768}, {1280, 800}, {1280, 720}, {1680, 720}, {640, 360}, {800, 1280}};
+        for (const auto& wh : sizes) {
+            const float w = wh[0], h = wh[1];
+            for (int id : {int(kRowMasterVolume), int(kRowMusicVolume), int(kRowSfxVolume), int(kRowBeepVolume)}) {
+                MenuState s = full_state(MenuGame::SpiritTracks);
+                Menu m;
+                m.open = true, m.tab = int(MenuTab::Audio);
+                size_t i = 0;
+                while (m.rows(s)[i].id != id) i++;
+                m.focus = int(i);  // (scrolled into view; then the mouse alone)
+                const auto at = [&] { return m.geometry(s, w, h).boxes[i]; };
+                const auto level = [&] { return m.rows(s)[i].chosen; };
+                const auto b = at();
+                const float y = b.track.y + b.track.h / 2;
+                CHECK(b.track.w > 0 && level() == 10);
+                CHECK(m.click(b.track.x + b.track.w / 2, y, w, h, 1, s) == MenuResult::Changed && level() == 5 && m.slider == id);
+                CHECK(m.drag(b.track.x + b.track.w * 0.52f, w, h, s) == MenuResult::None);  // (not a step yet)
+                CHECK(m.drag(-50, w, h, s) == MenuResult::Changed && level() == 0);
+                m.hover(b.band.x + 5, b.band.y - b.band.h, w, h, 1, s);
+                m.wheel(-1, s);
+                CHECK(m.focus == int(i) && at().band.y == b.band.y);
+                CHECK(m.drag(w * 2, w, h, s) == MenuResult::Changed && level() == 10);
+                CHECK(m.release() && !m.release() && m.drag(0, w, h, s) == MenuResult::None && level() == 10);
+                CHECK(m.click(b.band.x + 60, y, w, h, 1, s) == MenuResult::None && level() == 10 && m.slider < 0 && m.focus == int(i));
+                CHECK(m.key(SDL_SCANCODE_LEFT, s) == MenuResult::Changed && level() == 9);
+                CHECK(m.key(SDL_SCANCODE_RETURN, s) == MenuResult::None && m.popup < 0 && level() == 9);
+            }
+        }
     }
 
     // The mouse on Continue: a click on it asks, and Cancel or a click beside the question loads nothing.
@@ -1336,6 +1396,7 @@ void spanish_ui() {
     CHECK(std::string(menu_tab_name(MenuTab::Game)) == "JUEGO");
     CHECK(std::string(menu_tab_name(MenuTab::Display)) == "PANTALLA");
     CHECK(std::string(menu_tab_name(MenuTab::Graphics)) == "GRÁFICOS");
+    CHECK(std::string(menu_tab_name(MenuTab::Audio)) == "AUDIO");
     CHECK(std::string(menu_tab_name(MenuTab::Controls)) == "CONTROLES");
     CHECK(std::string(menu_tab_name(MenuTab::States)) == "GUARDADOS");
     CHECK(std::string(menu_tab_name(MenuTab::Trophies)) == "TROFEOS");
@@ -1343,7 +1404,7 @@ void spanish_ui() {
     for (MenuGame g : {MenuGame::PhantomHourglass, MenuGame::SpiritTracks}) {
         MenuState s;
         s.game = g;
-        for (MenuTab t : {MenuTab::Game, MenuTab::Display, MenuTab::Graphics, MenuTab::Controls, MenuTab::Info}) {
+        for (MenuTab t : {MenuTab::Game, MenuTab::Display, MenuTab::Graphics, MenuTab::Audio, MenuTab::Controls, MenuTab::Info}) {
             const auto rows = build_rows(s, t, MenuPage::Main, -1);
             CHECK(!rows.empty());
             for (const MenuRow& r : rows) {
@@ -1391,6 +1452,8 @@ int main(int argc, char** argv) {
     mouse();
     MenuLayoutTest::run();
     MenuLayoutTest::continue_by_mouse();
+    MenuLayoutTest::sliders_by_mouse();
+    MenuLayoutTest::tabs_fit();
     fuzz();
     button_words();
     crisp_letters();

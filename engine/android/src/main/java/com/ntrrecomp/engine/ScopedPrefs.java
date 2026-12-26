@@ -216,6 +216,16 @@ final class ScopedPrefs {
                 e.remove("interpolate");
                 e.apply();
             }
+        } else if (category == LauncherLook.CAT_AUDIO) { // Audio
+            if (scope <= 0) {
+                putInt(ctx, registry, 0, "master_volume", 100);
+                for (String key : MIX_KEYS) putInt(ctx, registry, 0, key, 100);
+            } else {
+                final SharedPreferences.Editor e = prefsForScope(ctx, registry, scope).edit();
+                e.putInt("master_volume", getMasterVolume(sh));
+                for (String key : MIX_KEYS) e.putInt(key, getVolume(sh, key));
+                e.apply();
+            }
         } else if (category == LauncherLook.CAT_CONTROLS) { // Controls
             final String defPad = PadMap.parse(null).toString();
             if (scope <= 0) {
@@ -264,8 +274,6 @@ final class ScopedPrefs {
         } else if (category == LauncherLook.CAT_GAME) { // Game
             if (scope <= 0) {
                 putString(ctx, registry, 0, "language", "auto");
-                putInt(ctx, registry, 0, "master_volume", 100);
-                for (String key : MIX_KEYS) putInt(ctx, registry, 0, key, 100);
                 putInt(ctx, registry, 0, "sail_speed", 0);
                 putBoolean(ctx, registry, 0, "sea_cam_invert", false);
                 putBoolean(ctx, registry, 0, "goron_direct", false);
@@ -278,8 +286,6 @@ final class ScopedPrefs {
                 final int idx = Math.max(0, Math.min(games.size() - 1, scope - 1));
                 final SharedPreferences.Editor e = prefsForScope(ctx, registry, scope).edit();
                 e.putString("language", sh.getString("language", "auto"));
-                e.putInt("master_volume", getMasterVolume(sh));
-                for (String key : MIX_KEYS) e.putInt(key, getVolume(sh, key));
                 e.putBoolean("free_cam", sh.getBoolean("free_cam", false));  // (both games)
                 e.putBoolean("adventure_menu", sh.getBoolean("adventure_menu", true));  // (both games)
                 if (games.get(idx).boatControls) {

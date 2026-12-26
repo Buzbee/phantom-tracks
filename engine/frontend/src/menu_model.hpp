@@ -163,7 +163,7 @@ enum class MenuResult { None, Changed, Quit, SaveState, LoadState, Continue, Res
                         PulseLid };  // (PulseLid: the menu closes and the DS's lid is shut for a moment)
 
 // The tabs, in the order shown (L / R). Dev only with the developer flag.
-enum class MenuTab { Game, Display, Graphics, Controls, Accessibility, States, Trophies, Dev, Info, Count };
+enum class MenuTab { Game, Display, Graphics, Audio, Controls, Accessibility, States, Trophies, Dev, Info, Count };
 constexpr int kMenuTabs = int(MenuTab::Count);
 const char* menu_tab_name(MenuTab t);  // ("GAME", "DISPLAY"...)
 const char* menu_tab_intro(MenuTab t);  // the tab's one line (the help pane's foot)
@@ -176,6 +176,7 @@ enum class MenuPage { Main, PadButtons, KeyboardKeys };
 enum class RowKind {
     Toggle,   // Off / On: a switch (Left / Right set it, A flips it)
     Choice,   // one of a list: a value chip (Left / Right step it, A opens the list)
+    Slider,   // a level: a bar and its number (Left / Right step it, the mouse drags it)
     Action,   // A does it (a verb at the right when focused)
     Buttons,  // a few actions side by side (developer rows): Left / Right pick one, A does it
     Stepper,  // a staged pick (a song, a test state): Left / Right change the pick only, A does its action
