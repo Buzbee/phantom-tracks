@@ -437,6 +437,7 @@ struct Settings {
     bool smooth_cuts = false;  // smooth camera cuts within the same place (0.7 s move)
     int cinema_bars = 0;  // black bars: 0 off, 1 in cutscenes, 2 always (Runtime::set_cinema)
     int cinema_dof = 0;   // depth of field (OpenGL renderer): 0 off, 1 in cutscenes, 2 always
+    bool rt_light = false;  // real-time lighting (OpenGL renderer; Runtime::set_lighting). Prototype: no menu row yet
     int screen_filter = 0;     // post-processing screen filter (ScreenFilter, screen_filter.hpp)
     int filter_strength = 100; // screen filter intensity percent (0..100)
     int master_volume = 100;   // host master audio volume percent (0..100)
@@ -541,6 +542,8 @@ Settings load_settings(const fs::path& p) {
             s.smooth_cuts = v == "1" || v == "true";
         } else if (k == "cinema_bars") {
             s.cinema_bars = std::clamp(std::atoi(v.c_str()), 0, 2);
+        } else if (k == "rt_light") {
+            s.rt_light = v == "1";
         } else if (k == "cinema_dof") {
             s.cinema_dof = std::clamp(std::atoi(v.c_str()), 0, 2);
         } else if (k == "screen_filter") {
@@ -642,6 +645,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "smooth_cuts=" << (s.smooth_cuts ? 1 : 0) << "\n";
     f << "cinema_bars=" << s.cinema_bars << "\n";
     f << "cinema_dof=" << s.cinema_dof << "\n";
+    if (s.rt_light) f << "rt_light=1\n";
     f << "screen_filter=" << s.screen_filter << "\n";
     f << "filter_strength=" << s.filter_strength << "\n";
     f << "master_volume=" << s.master_volume << "\n";
@@ -3298,6 +3302,8 @@ private:
             display_hz_ = rt_->video().display_rate ? kDisplayHz[std::clamp(view.frame_rate, 0, 5)] : 0;
             const int bars = view.gpu ? std::clamp(view.cinema_bars, 0, 2) : 0;
             const int dof = (view.gpu && !view.compute) ? std::clamp(view.cinema_dof, 0, 2) : 0;
+            const bool light = view.rt_light && view.gpu && !view.compute;
+            if (light != light_sent_) rt_->set_lighting(light_sent_ = light);
             if (bars != cinema_sent_[0] || dof != cinema_sent_[1]) {
                 cinema_sent_ = {bars, dof};
                 rt_->set_cinema(bars, dof);
@@ -4406,6 +4412,7 @@ private:
     ntr::SwapWatch swap_watch_;  // (and whether waiting for it holds the game up)
     double display_hz_ = 0;  // 3D at the display's rate: 120, 144, 165 or 240 pictures a second (0: off, or 60)
     std::array<int, 2> cinema_sent_{0, 0};
+    bool light_sent_ = false;
     int audio_sent_ = 100;
     std::chrono::steady_clock::time_point next_sub_{};  // the next picture between frames (present_between)
 
@@ -5647,6 +5654,7 @@ int main(int argc, char** argv) {
     int smooth_cuts_arg = -1;  // -1 unset, 0 off, 1 on
     uint64_t gx_dump_arg = 0;
     std::string renderer_arg, textures_arg, frame_rate_arg, cinema_arg, screen_filter_arg;
+    bool lighting_arg = false;
     int scale_arg = 0, fixes_arg = -1, language_arg = -2, filter_strength_arg = -1, master_volume_arg = -1;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
@@ -5688,6 +5696,7 @@ int main(int argc, char** argv) {
         else if (a == "--no-smooth-cuts") smooth_cuts_arg = 0;
         else if (a == "--frame-rate" && has) frame_rate_arg = argv[++i];
         else if (a == "--cinema" && has) cinema_arg = argv[++i];
+        else if (a == "--lighting") lighting_arg = true;
         else if (a == "--screen-filter" && has) screen_filter_arg = argv[++i];
         else if (a == "--filter-strength" && has) filter_strength_arg = std::atoi(argv[++i]);
         else if (a == "--volume" && has) master_volume_arg = std::atoi(argv[++i]);
@@ -5891,6 +5900,7 @@ int main(int argc, char** argv) {
     else if (frame_rate_arg == "165" || frame_rate_arg == "4") settings.frame_rate = 4;
     else if (frame_rate_arg == "240" || frame_rate_arg == "5") settings.frame_rate = 5;
     settings.interp = settings.frame_rate > 0;
+    if (lighting_arg) settings.rt_light = true;
     if (!cinema_arg.empty()) {
         const size_t colon = cinema_arg.find(':');
         settings.cinema_bars = std::clamp(std::atoi(cinema_arg.substr(0, colon).c_str()), 0, 2);

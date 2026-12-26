@@ -106,6 +106,25 @@ ffcc_patch(gpu3d_src GPU3D.cpp "    Polygon* poly = &CurPolygonRAM[NumPolygons++
   "    Polygon* poly = &CurPolygonRAM[NumPolygons++];\n    {   // ffcc patch: the union's key\n        const ptrdiff_t ffcc_at = poly - &PolygonRAM[0];\n        bool ffcc_cut = nverts != ffcc_n0;\n        for (int i = 0; i < nverts; i++) ffcc_cut = ffcc_cut || clippedvertices[i].Clipped;\n        if (ffcc_at >= 0 && ffcc_at < 4096) ffcc_poly_key[ffcc_at] = ffcc_key, ffcc_poly_clipped[ffcc_at] = ffcc_cut ? 1 : 0;\n    }\n")
 ffcc_patch(gpu3d_src GPU3D.cpp "        if (FlushRequest)\n        {\n            CurRAMBank = CurRAMBank?0:1;\n"
   "        if (FlushRequest)\n        {\n            if (ffcc_seam_build_half >= 0) ffcc_seam_build_half ^= 1; // ffcc patch: the union (the other screen's list next)\n            CurRAMBank = CurRAMBank?0:1;\n")
+# Real-time lighting (runtime/include/ntr/light_capture.h): the scene's polygons before culling and clipping, its camera
+# and its projection, kept while FfccLightCapture is set (ffcc_light_capture.inc); each stored polygon says whose it is.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/ffcc_light_capture.inc)
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/ffcc_light_capture.inc ffcc_light_capture_body)
+string(REPLACE "\r\n" "\n" ffcc_light_capture_body "${ffcc_light_capture_body}")
+ffcc_patch(gpu3d_src GPU3D.cpp "bool FfccGxReplaying = false;\n"
+  "bool FfccGxReplaying = false;\n${ffcc_light_capture_body}")
+ffcc_patch(gpu3d_src GPU3D.cpp "#include <algorithm>\n"
+  "#include <algorithm>\n#include \"ntr/light_capture.h\"\n")
+ffcc_patch(gpu3d_src GPU3D.cpp "void GPU3D::SubmitPolygon() noexcept\n{\n"
+  "void GPU3D::SubmitPolygon() noexcept\n{\n    if (FfccLightCapture && !ffcc_subdividing) ffcc_light_poly(TempVertexBuffer, PolygonMode & 0x1 ? 4 : 3, ProjMatrix, Viewport, FFCC_WIDE_ACTIVE ? FfccWideExtra : 0, CurPolygonAttr, TexParam, TexPalette); // ffcc patch\n")
+ffcc_patch(gpu3d_src GPU3D.cpp "    poly->Attr = CurPolygonAttr;\n"
+  "    poly->Attr = (CurPolygonAttr & ~kLightAttrMask) | ffcc_light_tag(); // ffcc patch\n")
+foreach(n 4x4 4x3)
+  ffcc_patch(gpu3d_src GPU3D.cpp "MatrixLoad${n}(PosMatrix, (s32*)ExecParams);\n"
+    "MatrixLoad${n}(PosMatrix, (s32*)ExecParams);\n                        if (FfccLightCapture) ffcc_light_camera(PosMatrix); // ffcc patch\n")
+endforeach()
+ffcc_patch(gpu3d_src GPU3D.cpp "        if (FlushRequest)\n        {\n            if (ffcc_seam_build_half >= 0)"
+  "        if (FlushRequest)\n        {\n            ffcc_light_flush(); // ffcc patch\n            if (ffcc_seam_build_half >= 0)")
 ffcc_write_patched(gpu3d_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D.cpp)
 
 # GPU3D_OpenGL.cpp: with FfccWideExtra set, the 3D texture is (256 + 2 * extra) pixels wide (a widescreen picture; the
@@ -153,9 +172,9 @@ ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "    glDrawElements(GL_LINES, numindice
 # Post-3D hook for cinema bars and depth of field (engine/runtime/src/gl_cinema.cpp): runs before engine A composites 3D
 # with 2D, so dialogue text and the HUD stay sharp on top.
 ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "void GLRenderer3D::RenderFrame()\n{\n"
-  "extern bool FfccSeamSkip3D; // ffcc patch\nvoid (*FfccPost3DHook)(void*, unsigned, unsigned, int, int, int) = nullptr; // ffcc patch\nvoid* FfccPost3DContext = nullptr; // ffcc patch\nvoid GLRenderer3D::RenderFrame()\n{\n    if (FfccSeamSkip3D) return; // ffcc patch: the seam camera shows the other screen's view\n")
+  "extern bool FfccSeamSkip3D; // ffcc patch\nbool (*FfccLightTexture)(void* renderer, u32 texparam, u32 texpal, unsigned* texture, u32* layer) = nullptr; // ffcc patch (runtime/include/ntr/light_capture.h)\nvoid* FfccLightRenderer = nullptr;\nvoid (*FfccPost3DHook)(void*, unsigned, unsigned, int, int, int) = nullptr; // ffcc patch\nvoid* FfccPost3DContext = nullptr; // ffcc patch\nvoid GLRenderer3D::RenderFrame()\n{\n    if (FfccSeamSkip3D) return; // ffcc patch: the seam camera shows the other screen's view\n")
 ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "        RenderSceneChunk(0, 192);\n    }\n}\n"
-  "        RenderSceneChunk(0, 192);\n    }\n    FfccDofBackTex = DepthBufferTex, FfccDofAlphaTex = FfccDofDepthFresh ? FfccDofAlphaTexOwn : 0; // ffcc patch\n    if (FfccPost3DHook) FfccPost3DHook(FfccPost3DContext, ColorBufferTex, FfccDofDepthFresh ? FfccDofDepthTex : DepthBufferTex, ScreenW, ScreenH, ScaleFactor); // ffcc patch\n    FfccDofDepthFresh = false; // ffcc patch\n}\n")
+  "        RenderSceneChunk(0, 192);\n    }\n    FfccLightRenderer = this; FfccLightTexture = [](void* r, u32 param, u32 pal, unsigned* tex, u32* layer) { GLuint id = 0; u32* last = nullptr; static_cast<GLRenderer3D*>(r)->Texcache.GetTexture(param, pal, id, *layer, last); *tex = id; return id != 0; }; // ffcc patch\n    FfccDofBackTex = DepthBufferTex, FfccDofAlphaTex = FfccDofDepthFresh ? FfccDofAlphaTexOwn : 0; // ffcc patch\n    if (FfccPost3DHook) FfccPost3DHook(FfccPost3DContext, ColorBufferTex, FfccDofDepthFresh ? FfccDofDepthTex : DepthBufferTex, ScreenW, ScreenH, ScaleFactor); // ffcc patch\n    FfccDofDepthFresh = false; // ffcc patch\n}\n")
 # Translucent depth pass for DOF (enabled by FfccTranslucentDepth, set by gl_cinema.cpp): records the frontmost
 # translucent polygon's depth and alpha (skipping shadow masks/shadows, faint alpha < 2/31, and screen-wide veils > 25%)
 # so smoke/steam blurs by alpha between its own depth and what is behind it. Uses GLES 3.0-safe calls.

@@ -29,6 +29,8 @@
 #include "spi_shadow.hpp"
 
 namespace melonDS {
+// GPU3D_OpenGL.cpp: during the 3D hook, the depth texture without the translucent polygons.
+extern unsigned FfccDofBackTex;
 extern int FfccComputeOutputWidth;
 extern int FfccDrawnScreenSwap;
 extern s32 FfccMaxIterationCycles;  // (NDS.cpp: the NextTarget cap, option sync_cycles)
@@ -328,7 +330,7 @@ RuntimeImpl::~RuntimeImpl() {
     sched_shadow_.reset();
     spi_shadow_.reset();
     spi_native_.reset();
-    melonDS::FfccPost3DHook = nullptr;  // (cinema_ goes with this object)
+    melonDS::FfccPost3DHook = nullptr;  // (cinema_ and lighting_ go with this object)
     melonDS::FfccPost3DContext = nullptr;
     if (melonDS::FfccAudioContext == &audio_gain_) {
         melonDS::FfccAudioTickHook = nullptr;
@@ -666,6 +668,7 @@ void RuntimeImpl::end_frame() {
         frame.wide_layer = drawn_swap ? 0 : 1;
         frame.hud_absent = melonDS::FfccHudSeen;
         // (Bars and blur coming in or going out: the 3D is drawn again with them even if the scene did not change.)
+        if (lighting_) lighting_->frame();
         if (cinema_ && cinema_->frame(melonDS::FfccHudSeen > 20)) n.GPU.GPU3D.RenderFrameIdentical = false;
         if (melonDS::FfccHudEdges) {
             frame.hud_moves = std::clamp(melonDS::FfccHudMovedCount, 0, 32);
@@ -1454,6 +1457,7 @@ void RuntimeImpl::apply_video(VideoSettings s) {
     video_ = s;
     video_applied_ = true;
     if (cinema_) cinema_->forget();
+    if (lighting_) lighting_->forget();
     log("video: %s renderer, %dx (%dx%d per screen)%s\n", renderer_name(s.renderer), s.scale,
         (256 + 2 * s.wide_extra) * s.scale, 192 * s.scale,
         s.display_rate  ? ", 3D interpolated to the display's refresh rate"
@@ -1468,6 +1472,7 @@ void RuntimeImpl::restart_video() {
     if (video_applied_ && dynamic_cast<melonDS::GLRenderer*>(&nds->GetRenderer())) {
         layer_jobs_.reset(true);
         if (cinema_) cinema_->forget();
+        if (lighting_) lighting_->forget();
         return;
     }
     video_applied_ = false;
@@ -1478,13 +1483,29 @@ void RuntimeImpl::set_cinema(int bars, int depth_of_field) {
     if (!cinema_) {
         if (!bars && !depth_of_field) return;
         cinema_ = std::make_unique<GlCinema>();
-        melonDS::FfccPost3DContext = cinema_.get();
-        melonDS::FfccPost3DHook = [](void* self, unsigned color, unsigned depth, int w, int h, int scale) {
-            static_cast<GlCinema*>(self)->post(color, depth, w, h, scale);
-        };
+        hook_post3d();
     }
     cinema_->bars_mode = bars;
     cinema_->dof_mode = depth_of_field;
+}
+
+void RuntimeImpl::set_lighting(bool on) {
+    if (!lighting_) {
+        if (!on) return;
+        lighting_ = std::make_unique<GlLighting>();
+        hook_post3d();
+    }
+    if (lighting_->set(on)) nds->GPU.GPU3D.RenderFrameIdentical = false;
+}
+
+void RuntimeImpl::hook_post3d() {
+    melonDS::FfccPost3DContext = this;
+    melonDS::FfccPost3DHook = [](void* self, unsigned color, unsigned depth, int w, int h, int scale) {
+        auto* rt = static_cast<RuntimeImpl*>(self);
+        // (the depth with the translucent polygons is the blur's: light falls on what is behind them)
+        if (rt->lighting_) rt->lighting_->post(rt->nds->GPU, color, depth ? melonDS::FfccDofBackTex : 0, w, h);
+        if (rt->cinema_) rt->cinema_->post(color, depth, w, h, scale);
+    };
 }
 
 unsigned RuntimeImpl::render_between(double x) {
