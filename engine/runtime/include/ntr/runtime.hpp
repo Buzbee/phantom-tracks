@@ -343,6 +343,10 @@ public:
     // and magic. Off by default; nothing is done while it is off.
     virtual void set_lighting(bool on) { (void)on; }
     virtual void set_lighting_indoors(bool indoors) { (void)indoors; }
+    // Contact shadows (ambient occlusion) and glow (bloom) on the 3D picture (before 2D; OpenGL renderer only):
+    // 0 Off (default), 1 Soft, 2 Strong.
+    virtual void set_contact_shadows(int mode) { (void)mode; }
+    virtual void set_glow(int mode) { (void)mode; }
     // Host-only audio gain sliders (0..100%, thread-safe from main/UI thread; smoothed over ~10 ms in SPU mix).
     virtual void set_audio_gains(int master_percent, int music_percent, int sfx_percent, int beep_percent) {
         (void)master_percent;

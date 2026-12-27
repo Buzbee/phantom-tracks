@@ -72,8 +72,18 @@ final class ScopedPrefs {
         return Math.max(0, Math.min(2, p.getInt("cinema_dof", 0)));
     }
 
+    static final String[] DEPTH_GLOW_NAMES = {"Off", "Soft", "Strong"};
+
     static boolean getRtLight(SharedPreferences p) {
         return p.getBoolean("rt_light", false);
+    }
+
+    static int getContactShadows(SharedPreferences p) {
+        return Math.max(0, Math.min(2, p.getInt("contact_shadows", 0)));
+    }
+
+    static int getGlow(SharedPreferences p) {
+        return Math.max(0, Math.min(2, p.getInt("glow", 0)));
     }
 
     static int getPromptStyle(SharedPreferences p) {

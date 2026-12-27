@@ -157,6 +157,8 @@ public:
     void set_cinema(int bars, int depth_of_field) override;
     void set_lighting(bool on) override;
     void set_lighting_indoors(bool indoors) override;
+    void set_contact_shadows(int mode) override;
+    void set_glow(int mode) override;
     void hook_post3d();  // the 3D picture goes through lighting_, then cinema_
     void set_audio_gains(int master_percent, int music_percent, int sfx_percent, int beep_percent) override {
         audio_gain_.set_gains({master_percent, music_percent, sfx_percent, beep_percent});
