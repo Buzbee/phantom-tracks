@@ -347,4 +347,12 @@ LightVec3 clamp_lifted_to_ground(LightVec3 orig, LightVec3 lifted, LightVec3 gro
     return {cap(orig.x, lifted.x, ground.x), cap(orig.y, lifted.y, ground.y), cap(orig.z, lifted.z, ground.z)};
 }
 
+float combine_shadow_and_ao(float sun_shade, float sun_strength, float ao, float ao_strength, float own, float fog) {
+    const float mask = std::max(0.0f, 1.0f - own) * std::max(0.0f, 1.0f - fog);
+    const float sun_term = std::clamp(sun_shade, 0.0f, 1.0f) * std::max(0.0f, sun_strength) * mask;
+    const float ao_term = std::clamp(1.0f - ao, 0.0f, 1.0f) * std::max(0.0f, ao_strength) * mask;
+    // Max-blend prevents double-darkening where the real-time sun shadow already falls.
+    return std::clamp(std::max(sun_term, ao_term), 0.0f, 1.0f);
+}
+
 }  // namespace ntr::remaster

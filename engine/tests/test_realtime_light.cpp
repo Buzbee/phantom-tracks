@@ -344,6 +344,20 @@ static void test_blizzard_shadow_lift_cap() {
     CHECK(near_to(kept, orig));
 }
 
+static void test_combine_shadow_and_ao() {
+    // Sunlit pixel with AO: AO darkens it.
+    CHECK(near_to(combine_shadow_and_ao(0.0f, 1.0f, 0.4f, 0.5f, 0.0f, 0.0f), 0.3f));
+    // Already in full sun shadow: AO does not double-darken beyond the sun shadow.
+    CHECK(near_to(combine_shadow_and_ao(1.0f, 0.8f, 0.4f, 0.5f, 0.0f, 0.0f), 0.8f));
+    // Lighting off (sun_shade = 0): AO works on its own.
+    CHECK(near_to(combine_shadow_and_ao(0.0f, 0.0f, 0.2f, 0.75f, 0.0f, 0.0f), 0.6f));
+    // Self-lit surface (own = 1) or full fog (fog = 1): no darkening.
+    CHECK(near_to(combine_shadow_and_ao(0.5f, 1.0f, 0.2f, 0.75f, 1.0f, 0.0f), 0.0f));
+    CHECK(near_to(combine_shadow_and_ao(0.5f, 1.0f, 0.2f, 0.75f, 0.0f, 1.0f), 0.0f));
+    // Partial fog fades AO proportionally.
+    CHECK(near_to(combine_shadow_and_ao(0.0f, 0.0f, 0.0f, 0.8f, 0.0f, 0.5f), 0.4f));
+}
+
 int main() {
     test_unproject();
     test_sides();
@@ -351,6 +365,7 @@ int main() {
     test_fog_density();
     test_blob_shadow();
     test_blizzard_shadow_lift_cap();
+    test_combine_shadow_and_ao();
     test_indoors_and_sun_style();
     test_shadow_view();
     test_glow();

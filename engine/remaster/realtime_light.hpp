@@ -100,6 +100,10 @@ LightVec3 lift_shadow_with_fog(LightVec3 color, float alpha, float remove_blob, 
 // (e.g. Spirit Tracks' blizzard) never causes the inverse blend to overshoot into white patches.
 LightVec3 clamp_lifted_to_ground(LightVec3 orig, LightVec3 lifted, LightVec3 ground);
 
+// Combines real-time sun shadow (0..1) and contact shadow occlusion (ao in 0..1, 1 = unoccluded) without double-darkening
+// where the sun shadow already falls. Fades out with fog and vanishes on self-lit surfaces (`own`).
+float combine_shadow_and_ao(float sun_shade, float sun_strength, float ao, float ao_strength, float own, float fog);
+
 // DS hardware fog density (0..1) at world depth `w` (in 0..4096), matching GPU3D's fog table lookup.
 float ds_fog_density(float w, uint32_t fog_offset, uint32_t fog_shift, const uint8_t table[34]);
 

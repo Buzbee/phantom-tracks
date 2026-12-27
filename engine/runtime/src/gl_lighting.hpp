@@ -29,6 +29,9 @@ public:
     // Off by default. While off nothing is captured or drawn. True when it changed (the 3D must be drawn again).
     bool set(bool on);
     bool on() const { return on_; }
+    bool set_ao(int mode);  // 0 = Off, 1 = Soft, 2 = Strong
+    int ao() const { return ao_mode_; }
+    bool any_on() const { return on_ || ao_mode_ > 0; }
     void set_indoors(bool indoors) { indoors_.store(indoors, std::memory_order_relaxed); }
     void frame();  // once per emulated frame
 
@@ -62,15 +65,18 @@ private:
     bool ensure(int w, int h);
     void put_glow(const melonDS::FfccLightPoly& p, int kind);
     void draw_glows(unsigned depth, const float viewport[4], int w, int h);
+    void draw_ao(unsigned depth, const remaster::Unproject& u, const float viewport[4], float near_w, int w, int h);
     void build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, const remaster::Unproject& u, float floor_y,
-               remaster::LightVec3 to_sun, bool indoors);
+               remaster::LightVec3 to_sun, bool indoors, bool need_shadows);
     Look& look_of(melonDS::GPU& gpu, uint32_t texparam, uint32_t texpal);
 
     bool on_ = false, failed_ = false;
+    int ao_mode_ = 0;
     std::atomic<bool> indoors_{false};
     unsigned shadow_program_ = 0, light_program_ = 0, vao_ = 0, empty_vao_ = 0, vbo_ = 0;
     unsigned shadow_tex_ = 0, shadow_fb_ = 0, copy_tex_ = 0, copy_fb_ = 0, fb_ = 0;
     unsigned glow_program_ = 0, glow_tex_ = 0, glow_fb_ = 0;
+    unsigned ao_program_ = 0, ao_blur_program_ = 0, ao_tex_[2] = {}, ao_fb_ = 0;
     int w_ = 0, h_ = 0;
     std::vector<float> vertices_;
     std::vector<Batch> batches_;
