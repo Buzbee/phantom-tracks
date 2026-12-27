@@ -272,6 +272,9 @@ static void test_indoors_and_sun_style() {
     CHECK(is_indoors_ph("ship", 1) && !is_indoors_ph("ship", 0) && !is_indoors_ph("sea", 0));
     CHECK(is_indoors_st("d_flame", 0) && is_indoors_st("b_flame", 0) && !is_indoors_st("b_last2", 0));
     CHECK(is_indoors_st("f_htown", 1) && !is_indoors_st("f_htown", 0));
+    CHECK(!is_indoors_st("f_htown", 255) && !is_indoors_st("f_snow", 255) && !is_indoors_st("f_flame", 255));
+    CHECK(is_indoors_st("f_passenger", 255) && is_indoors_st("d_flame", 255));
+    CHECK(!is_indoors_st(nullptr, -1) && !is_indoors_st("f_htown", -1) && !is_indoors_ph(nullptr, -1));
     CHECK(is_indoors_st("f_passenger", 0) && !is_indoors_st("t_area0", 0));
     CHECK(!is_indoors_st("f_flame", 2) && is_indoors_st("f_flame", 1));
     // Smooth indoor transition within the same scene (no sudden jump).

@@ -112,6 +112,9 @@ bool is_indoors_st(const char* scene, int room) {
         if (std::strcmp(scene, "f_passenger") == 0 || std::strcmp(scene, "f_pirate") == 0 ||
             std::strcmp(scene, "f_trnnpc") == 0)
             return true;
+        // 0xFF (255) in EntranceInfo.room means "the scene's default room" (e.g. arriving at a town/station by train),
+        // which is the outdoor room for all non-train-car f_* scenes (room 2 in f_flame, room 0 in the rest).
+        if (room == 255 || room < 0) return false;
         if (std::strcmp(scene, "f_flame") == 0) return room != 2 && room != 3;
         return room != 0;
     }
