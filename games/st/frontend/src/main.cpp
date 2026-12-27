@@ -3584,11 +3584,16 @@ private:
                                                     map_ok, false, train);
                 // Unmoved, on the train: the corner minimap clear of the drawn touch controls where there is room
                 // (touch_zones.hpp). A place the player dragged or resized to wins, below. Not the map peek's big map.
-                if (train && scene == ntr::SingleScene::Field && !view.single_map_place.custom && single_.mini.w > 0) {
+                if (train && scene == ntr::SingleScene::Field && single_.mini.w > 0) {
                     ntr::VehicleDraw d;
                     if (s_.vtouch.drawn(d)) {
-                        single_.mini = ntr::minimap_clear_of_controls(single_.mini, d.layout, single_.picture);
-                        if (single_.mini.w <= 0) single_.mini_shown = false;
+                        const ntr::Rect clear = ntr::minimap_clear_of_controls(single_.mini, d.layout, single_.picture);
+                        if (!view.single_map_place.custom) {
+                            single_.mini = single_.mini_home = clear;
+                            if (clear.w <= 0) single_.mini_shown = false;
+                        } else if (clear.w > 0) {
+                            single_.mini_home = clear;  // (the hidden map's key hints)
+                        }
                     }
                 }
                 // Dragged before: where the player put it, not the scene corner (minimap.hpp, PlacedMap).
