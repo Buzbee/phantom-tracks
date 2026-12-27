@@ -143,6 +143,10 @@ static void test_burns() {
     CHECK(!burns({0.8f, 0.7f, 0.9f, 0, 0.0f, 0.35f}, true, false));   // lit purple surface still takes shadows
     CHECK(magic_coloured(0.80f, 0.60f, 0.95f));
     CHECK(!magic_coloured(0.50f, 0.50f, 0.50f));
+    CHECK(is_bright_window(0.95f, 0.95f, 0.95f, false, true));   // Zauz's white window indoors
+    CHECK(!is_bright_window(0.95f, 0.95f, 0.95f, true, true));   // lit white wall still takes shadows
+    CHECK(!is_bright_window(0.95f, 0.95f, 0.95f, false, false)); // outdoor snow still takes shadows
+    CHECK(!is_bright_window(0.60f, 0.60f, 0.60f, false, true));  // grey wall indoors still takes shadows
 }
 
 static void test_tracker() {

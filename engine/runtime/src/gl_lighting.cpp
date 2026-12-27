@@ -576,7 +576,7 @@ void GlLighting::draw_glows(unsigned depth, const float viewport[4], int w, int 
 
 // The scene's shadow casters as triangles in the world, by texture, and its glowing polygons.
 void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, const Unproject& u, float floor_y,
-                       LightVec3 to_sun) {
+                       LightVec3 to_sun, bool indoors) {
     vertices_.clear();
     batches_.clear();
     spots_.clear();
@@ -625,9 +625,14 @@ void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, cons
             spots_.push_back({mid, side, glow, {seen.r, seen.g, seen.b}});
             continue;
         }
+        const bool lit = (p.attr & 15) != 0;
         if (format != 0) {
             Look& l = look_of(gpu, p.texparam, p.texpal);
-            if (l.look.vivid > 0.2f || l.look.magic > 0.2f) {
+            const float er = l.look.r * float(p.color[0]) / 31, eg = l.look.g * float(p.color[1]) / 31,
+                        eb = l.look.b * float(p.color[2]) / 31;
+            if (remaster::is_bright_window(er, eg, eb, lit, indoors)) {
+                put_glow(p, 1);
+            } else if (l.look.vivid > 0.2f || l.look.magic > 0.2f) {
                 const LightVec3 at = to_world(u, p.pos[0]), off = at - l.at;
                 if (remaster::dot(off, off) < 1e-3f) {
                     if (l.on[0] != p.tex[0][0] || l.on[1] != p.tex[0][1]) l.moves = 120;
@@ -637,13 +642,15 @@ void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, cons
                 if (remaster::dot(off, off) < 1e-3f || l.sample != pictures_) l.on[0] = p.tex[0][0], l.on[1] = p.tex[0][1];
                 if (l.sample != pictures_ && l.moves > 0) l.moves--;
                 l.sample = pictures_;
-                const bool lit = p.attr & 15, own = remaster::burns(l.look, lit, l.moves > 0);
+                const bool own = remaster::burns(l.look, lit, l.moves > 0);
                 if (tell)
                     log("lighting: warm: format %d %08x, %.2f %.2f %.2f vivid %.2f, corner %d %d %d, %s%s%s\n", format, p.texparam,
                         double(l.look.r), double(l.look.g), double(l.look.b), double(l.look.vivid), p.color[0], p.color[1], p.color[2],
                         lit ? "lit " : "", l.moves ? "moves " : "", own ? "burns" : "");
                 if (own) put_glow(p, 1);
             }
+        } else if (remaster::is_bright_window(float(p.color[0]) / 31, float(p.color[1]) / 31, float(p.color[2]) / 31, lit, indoors)) {
+            put_glow(p, 1);
         }
         const bool holes = format != 0 && has_holes(p.texparam);
         LightVec3 c[4];
@@ -715,7 +722,7 @@ void GlLighting::post(melonDS::GPU& gpu, unsigned color, unsigned depth, int w, 
     float indoors = want_indoors ? 1.0f : 0.0f;
     // Update sun style first from current scene's indoor blend, then build shadow casters along that sun direction.
     const remaster::SunStyle pre_style = remaster::sun_style(indoors);
-    build(gpu, s, u, floor_y, pre_style.to_sun);
+    build(gpu, s, u, floor_y, pre_style.to_sun, want_indoors);
     const float mean = scenes_.update(raw_mean, u, spots_, lights, want_indoors, &indoors);
     const remaster::SunStyle style = remaster::sun_style(indoors);
     const LightVec3 focus = u(0, 0, mean);

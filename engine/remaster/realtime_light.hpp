@@ -86,6 +86,9 @@ float glow_of(const TextureLook& t);
 // Whether a solid surface gives light itself (lava, a solid flame, a glowing sanctuary tile), so that no shadow can be
 // seen on it. `lit`: the game lets its own lights shade it; `moves`: its picture slides over it.
 bool burns(const TextureLook& t, bool lit, bool moves);
+// Whether an unlit solid surface indoors is a bright white light source or window (e.g. Zauz's window), so it stays
+// as bright as with lighting off instead of turning grey under shadow.
+bool is_bright_window(float r, float g, float b, bool lit, bool indoors);
 // Whether a see-through polygon is a game's round blob shadow under a character or enemy: dark, soft-alpha (radial
 // gradient), roughly horizontal, and character-sized (not vertical smoke, not a huge floor sheet, not a bright effect).
 bool is_blob_shadow(const LightVec3* v, int n, const TextureLook& seen);

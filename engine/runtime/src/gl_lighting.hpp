@@ -63,7 +63,7 @@ private:
     void put_glow(const melonDS::FfccLightPoly& p, int kind);
     void draw_glows(unsigned depth, const float viewport[4], int w, int h);
     void build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, const remaster::Unproject& u, float floor_y,
-               remaster::LightVec3 to_sun);
+               remaster::LightVec3 to_sun, bool indoors);
     Look& look_of(melonDS::GPU& gpu, uint32_t texparam, uint32_t texpal);
 
     bool on_ = false, failed_ = false;

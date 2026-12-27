@@ -138,6 +138,10 @@ bool burns(const TextureLook& t, bool lit, bool moves) {
     return t.vivid > (moves ? 0.35f : 0.7f) || t.magic > 0.25f;
 }
 
+bool is_bright_window(float r, float g, float b, bool lit, bool indoors) {
+    return indoors && !lit && std::min({r, g, b}) >= 0.85f;
+}
+
 bool is_blob_shadow(const LightVec3* v, int n, const TextureLook& seen) {
     if (n < 3) return false;
     if (seen.soft < 0.35f) return false;
