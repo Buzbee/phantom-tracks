@@ -332,6 +332,11 @@ add_executable(test_st_shop test_st_shop.cpp ${NTR_GAME_DIR}/frontend/src/st_pro
 target_include_directories(test_st_shop PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME st_shop COMMAND test_st_shop)
 
+# The microphone started again once it has stopped for good (st_mic.hpp).
+add_executable(test_st_mic test_st_mic.cpp)
+target_include_directories(test_st_mic PRIVATE ${NTR_GAME_DIR}/frontend/src)
+add_test(NAME st_mic COMMAND test_st_mic)
+
 # Push blocks by controller (frontend/src/st_block.hpp): the arrows (live or greyed), the stick's arrow, the spots to
 # let go from, the hold.
 add_executable(test_st_block test_st_block.cpp)

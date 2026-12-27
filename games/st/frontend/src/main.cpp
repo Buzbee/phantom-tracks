@@ -3604,8 +3604,8 @@ private:
                 single_ = ntr::compute_single_views(float(w), float(h), scene, extra, dual_3d_ ? 2 : frame.wide_layer,
                                                     map_ok, false, train);
                 // Unmoved, on the train: the corner minimap clear of the drawn touch controls where there is room
-                // (touch_zones.hpp). A place the player dragged or resized to wins, below.
-                if (train && !view.single_map_place.custom && single_.mini.w > 0) {
+                // (touch_zones.hpp). A place the player dragged or resized to wins, below. Not the map peek's big map.
+                if (train && scene == ntr::SingleScene::Field && !view.single_map_place.custom && single_.mini.w > 0) {
                     ntr::VehicleDraw d;
                     if (s_.vtouch.drawn(d)) {
                         single_.mini = ntr::minimap_clear_of_controls(single_.mini, d.layout, single_.picture);
@@ -3613,8 +3613,7 @@ private:
                     }
                 }
                 // Dragged before: where the player put it, not the scene corner (minimap.hpp, PlacedMap).
-                single_.mini = ntr::PlacedMap::rect(view.single_map_place, single_.mini, float(w), float(h),
-                                                    ntr::kSingleMapAspect);
+                ntr::place_single_minimap(single_, view.single_map_place, float(w), float(h));
                 v = single_.views;
             } else if (shown == Layout::Auto) {
                 v = ntr::auto_views(float(w), float(h), s_.auto_view(), false, extra, dual_3d_ ? 2 : frame.wide_layer);
@@ -7346,7 +7345,7 @@ int main(int argc, char** argv) {
                                key_bit(play, SDL_SCANCODE_N) == 0 &&
                                play.lid_key != SDL_SCANCODE_N && play.cursor_key != SDL_SCANCODE_N && keys[SDL_SCANCODE_N];
         shared.blow = key_blow || pad_blow;
-        shared.blow_sample = key_blow || ntr::pad::blow_sample.load();
+        shared.blow_sample = key_blow || pad_blow || ntr::pad::blow_sample.load();
         shared.shout = key_shout || pad_shout || ntr::pad::blow.load();
         int pipe = ntr::pad::flute_pipe.load();
         if (pipe < 0 && shared.flute_active.load() && !menu_open) {
