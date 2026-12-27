@@ -333,11 +333,22 @@ std::vector<std::pair<size_t, size_t>> align(const std::vector<Chunk>& a, const 
             return true;
         });
     };
-    const auto apart = [&](const Chunk& x, const Chunk& y) {
+    // (Each asked at most once a chunk: every pair asks, and looking goes through all of the model.)
+    std::vector<int8_t> taken(m, -1), stayed(n, -1);  // by b's chunk, by a's: -1 not asked yet
+    const auto taken_before = [&](size_t j) {
+        if (taken[j] < 0) taken[j] = stands_there(stand_a, a, b[j]);
+        return taken[j] != 0;
+    };
+    const auto stays_after = [&](size_t i) {
+        if (stayed[i] < 0) stayed[i] = stands_there(stand_b, b, a[i]);
+        return stayed[i] != 0;
+    };
+    const auto apart = [&](size_t i, size_t j) {
+        const Chunk &x = a[i], &y = b[j];
         if (!x.placed || !y.placed) return false;
         const double d = world_distance(x, y);
         if (d <= kStandsStill || chunk_dist(x, y) == 0) return false;
-        if (d <= kMaxStep && x.model == y.model && (stands_there(stand_a, a, y) || stands_there(stand_b, b, x))) return true;
+        if (d <= kMaxStep && x.model == y.model && (taken_before(j) || stays_after(i))) return true;
         return d > kMaxStep + 0.001 ||
                (x.model != y.model && (models_b.count(x.key ^ x.model) || models_a.count(y.key ^ y.model)));
     };
@@ -368,7 +379,7 @@ std::vector<std::pair<size_t, size_t>> align(const std::vector<Chunk>& a, const 
     }
 
     const auto match_weight = [&](size_t i, size_t j) -> uint32_t {
-        if (a[i].key != b[j].key || apart(a[i], b[j])) return 0;
+        if (a[i].key != b[j].key || apart(i, j)) return 0;
         const uint32_t entries = std::max<uint32_t>(1u, uint32_t(b[j].entries));
         if (!(cnt_a[a[i].key] > 1 || cnt_b[a[i].key] > 1) || !a[i].has_pose || !b[j].has_pose) return entries << 11;
         const int64_t d = chunk_dist(a[i], b[j]);
