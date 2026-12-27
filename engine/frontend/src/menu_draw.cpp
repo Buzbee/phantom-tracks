@@ -172,6 +172,16 @@ void toggle(GlPresenter& gl, const ntr::Rect& b, bool on, bool usable, uint32_t 
                !usable ? kDisabled : on ? acc : kMuted, 2);
 }
 
+// A slider: its bar, full as far as the level, the knob on it, the level in words after it.
+void slider_bar(GlPresenter& gl, const ntr::Rect& track, const ntr::Rect& value, const MenuRow& r, bool on, uint32_t acc, float u) {
+    const float a = r.usable() ? 1.0f : 0.45f, part = float(std::max(r.chosen, 0)) / float(std::max<size_t>(r.choices.size(), 2) - 1);
+    const float cy = track.y + track.h / 2, kx = track.x + track.w * part, knob = 9 * u;
+    gl.round_rect(track, track.h / 2, dim(kSwitchOff, a));
+    if (part > 0) gl.round_rect({track.x, track.y, std::max(track.h, track.w * part), track.h}, track.h / 2, dim(acc, a));
+    gl.round_rect({kx - knob, cy - knob, 2 * knob, 2 * knob}, knob, dim(on ? kBrass : 0xFFFFFFFF, a));
+    gl.ui_text(value.x + value.w, value.y + value.h / 2, 15 * u, r.chosen >= 0 ? r.choices[size_t(r.chosen)] : "-", r.usable() ? kText : kDisabled, 2);
+}
+
 // A trophy's picture in `box` (square): the player's icon if there is one (its locked look, or faded), at a whole
 // number of times its own size where that nearly fills the box; else a plain medal of our own, with its number.
 void trophy_picture(GlPresenter& gl, const MenuArt& a, const AchievementView& av, const ntr::Rect& box, float u) {
@@ -493,6 +503,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
             if (!r.badge.empty()) badge(gl, r.badge, lx + ui_text_width(kLabelPx * u, r.label) + 10 * u, cy, u);
             switch (r.kind) {
                 case RowKind::Toggle: toggle(gl, b.value, r.chosen == 1, usable, acc, u); break;
+                case RowKind::Slider: slider_bar(gl, b.track, b.value, r, on, acc, u); break;
                 case RowKind::Choice:
                 case RowKind::Stepper: {
                     const std::string v = r.kind == RowKind::Stepper ? r.value

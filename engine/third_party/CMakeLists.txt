@@ -45,7 +45,7 @@ ffcc_patch(gpu3d_src GPU3D.cpp "void GPU3D::CheckFIFODMA() noexcept\n{\n"
 ffcc_patch(gpu3d_src GPU3D.cpp "void GPU3D::VBlank() noexcept\n{\n"
   "void GPU3D::VBlank() noexcept\n{\n    const bool ffcc_flushed = GeometryEnabled && RenderingEnabled && FlushRequest; // ffcc patch\n    if (!FfccGxReplaying) // ffcc patch: a replayed scene (interpolation, runtime/src/gx_stream.cpp) is not a new scene\n    {\n    if (ffcc_wide_scene > 0 && ffcc_flushed) ffcc_wide_scene--; // ffcc patch: counts scenes, not VBlanks, so a stall (a load) does not end it\n    if (ffcc_ortho_verts > 16 && ffcc_persp_verts == 0) ffcc_wide_block = 30; else if (ffcc_wide_block > 0) ffcc_wide_block--;\n    ffcc_ortho_verts = ffcc_persp_verts = 0;\n    }\n    if (ffcc_seam_k >= 0) ffcc_seam_vp_tail = 2; else if (ffcc_seam_vp_tail > 0) ffcc_seam_vp_tail--; // ffcc patch: the seam camera's viewport (FFCC_WIDE_VIEW), and back after it\n    if ((FfccWideFollowScene || ffcc_seam_vp_tail > 0) && Viewport[1] == 191 && Viewport[3] == 0 && Viewport[2] - Viewport[0] == 255) // ffcc patch: (at any x, and with widescreen off too: it may be left from another layout or width, at 213 with both screens) a full-screen viewport set once per scene (Spirit Tracks) or restored by a save state follows the scene, each frame (FfccWideFollowScene: the game asks for it)\n    {\n        if (FFCC_WIDE_VIEW) { Viewport[0] = 0; Viewport[2] = 255; Viewport[4] = 256 + 2 * FfccWideExtra; }\n        else { Viewport[0] = FfccWideExtra; Viewport[2] = 255 + FfccWideExtra; Viewport[4] = 256; }\n    }\n")
 ffcc_patch(gpu3d_src GPU3D.cpp "            FlushRequest = 0;\n        }\n    }\n}\n"
-  "            if (ffcc_flushed && !FfccGxReplaying) // ph patch: door-closing iris circle bounds\n            {\n                const bool ph_iris = ph_iris_now[0] < ph_iris_now[1] && (ph_iris_fill || (ph_iris_now[0] <= 0 && ph_iris_now[1] >= 256));\n                FfccIris[0] = ph_iris ? ph_iris_now[0] : 0; FfccIris[1] = ph_iris ? ph_iris_now[1] : 0;\n                ph_iris_now[0] = 1; ph_iris_now[1] = 0; ph_iris_fill = false;\n            }\n            FlushRequest = 0;\n        }\n    }\n    if (FfccGxVBlankHook && !FfccGxReplaying) FfccGxVBlankHook(FfccGxCommandHookContext, ffcc_flushed); // ffcc patch\n}\n")
+  "            if (ffcc_flushed) // ph patch: door-closing iris circle bounds\n            {\n                const bool ph_iris = ph_iris_now[0] < ph_iris_now[1] && (ph_iris_fill || (ph_iris_now[0] <= 0 && ph_iris_now[1] >= 256));\n                const bool ph_shut = ph_iris_now[0] > ph_iris_now[1] && ph_iris_fill == 31; // the circle has closed: no circle, all black\n                FfccIris[0] = ph_iris ? ph_iris_now[0] : 0; FfccIris[1] = ph_iris ? ph_iris_now[1] : ph_shut ? 256 : 0;\n                ph_iris_now[0] = 1; ph_iris_now[1] = 0; ph_iris_fill = 0;\n            }\n            FlushRequest = 0;\n        }\n    }\n    if (FfccGxVBlankHook && !FfccGxReplaying) FfccGxVBlankHook(FfccGxCommandHookContext, ffcc_flushed); // ffcc patch\n}\n")
 ffcc_patch(gpu3d_src GPU3D.cpp "            Viewport[4] = (Viewport[2] - Viewport[0] + 1) & 0x1FF;          // width\n"
   "            Viewport[4] = (Viewport[2] - Viewport[0] + 1) & 0x1FF;          // width\n            if (FfccWideExtra && Viewport[2] >= Viewport[0]) // ffcc patch: a widened scene fills the wide texture, any other (the title or an inset viewport) sits in its middle\n            {\n                if (FFCC_WIDE_VIEW && Viewport[0] <= 16 && Viewport[2] >= 240)\n                {\n                    Viewport[0] = 0; Viewport[2] = 255; Viewport[4] = 256 + 2 * FfccWideExtra;\n                }\n                else\n                {\n                    Viewport[0] += FfccWideExtra; Viewport[2] += FfccWideExtra;\n                }\n            }\n")
 # Widescreen: the projection stays 4:3 in game RAM and the geometry engine squeezes X by 256 / (256 + 2 * FfccWideExtra)
@@ -54,11 +54,13 @@ ffcc_patch(gpu3d_src GPU3D.cpp "            Viewport[4] = (Viewport[2] - Viewpor
 # Flat sheets over the whole screen are not squeezed: corners on the screen's edges (fades), or beyond both by the same
 # small amount, in the middle (Spirit Tracks's blizzard: a sheet of 1.1 screens, w = 0x100).
 # For the door-closing circle (w = 0x80), FfccIris records its horizontal bounds in DS pixels so the compositor can
-# fill black outside it on the widescreen sides.
+# fill black outside it on the widescreen sides. Once it has closed there is no circle, only one black quad over the 256
+# columns: black at the sides too, though that quad alone counts as a flat scene (ffcc_wide_block). What is behind the
+# scene showed there, a light band at each side for a frame or two.
 ffcc_patch(gpu3d_src GPU3D.cpp "bool FfccGxReplaying = false;\n"
-  "bool FfccGxReplaying = false;\nint FfccIris[2] = {0, 0}; // ph patch: where the picture of a door's closing circle is, left and right, in DS pixels (none: equal)\nstatic int ph_iris_now[2] = {1, 0}; // (none yet)\nstatic bool ph_iris_fill = false; // the game fills in black beside it\nstatic s32 ph_squeeze(s32 x) // ph patch: to the nearest\n{\n    const s64 d = 256 + 2 * FfccWideExtra, n = (s64)x * 256;\n    return (s32)((n + (n < 0 ? -d : d) / 2) / d);\n}\n")
+  "bool FfccGxReplaying = false;\nint FfccIris[2] = {0, 0}; // ph patch: where the picture of a door's closing circle is, left and right, in DS pixels (none: equal)\nint FfccIrisNow[3] = {1, 0, 0}; // that of the scene being built (none yet), and whether the game fills in black beside it\nstatic int (&ph_iris_now)[3] = FfccIrisNow, &ph_iris_fill = FfccIrisNow[2];\nstatic s32 ph_squeeze(s32 x) // ph patch: to the nearest\n{\n    const s64 d = 256 + 2 * FfccWideExtra, n = (s64)x * 256;\n    return (s32)((n + (n < 0 ? -d : d) / 2) / d);\n}\n")
 ffcc_patch(gpu3d_src GPU3D.cpp "    vertextrans->Position[3] = (vertex[0]*ClipMatrix[3] + vertex[1]*ClipMatrix[7] + vertex[2]*ClipMatrix[11] + vertex[3]*ClipMatrix[15]) >> 12;\n"
-  "    vertextrans->Position[3] = (vertex[0]*ClipMatrix[3] + vertex[1]*ClipMatrix[7] + vertex[2]*ClipMatrix[11] + vertex[3]*ClipMatrix[15]) >> 12;\n    if (FfccWideExtra) // ffcc patch, ph patch\n    {\n        const bool flat = ProjMatrix[3] == 0 && ProjMatrix[7] == 0 && ProjMatrix[11] == 0 && ProjMatrix[15] > 0;\n        if (!FfccGxReplaying) (flat ? ffcc_ortho_verts : ffcc_persp_verts)++;\n        const s32 ffcc_x = std::abs(vertextrans->Position[0]), ffcc_y = std::abs(vertextrans->Position[1]);\n        const bool ffcc_over = ProjMatrix[15] != 0x80 && ClipMatrix[12] == 0 && ClipMatrix[13] == 0 && ffcc_x > vertextrans->Position[3] && ffcc_x <= vertextrans->Position[3] + vertextrans->Position[3] / 8 && std::abs(ffcc_x - ffcc_y) <= 1; // (a corner of a sheet in the middle, a little larger than the screen)\n        if (FFCC_WIDE_ACTIVE && (!flat || ProjMatrix[15] == 0x1000 || ffcc_seam_k >= 0 || (!ffcc_over && (ffcc_x != vertextrans->Position[3] || (ProjMatrix[15] != 0x80 && ffcc_y != vertextrans->Position[3])))))\n            vertextrans->Position[0] = ph_squeeze(vertextrans->Position[0]);\n        if (FFCC_WIDE_ACTIVE && !FfccGxReplaying && flat && ProjMatrix[15] == 0x80 && (TexParam >> 26 & 7) == 0) ph_iris_fill = true;\n        if (FFCC_WIDE_ACTIVE && !FfccGxReplaying && flat && ProjMatrix[15] == 0x80 && (TexParam >> 26 & 7) != 0 && (TexParam & 0x000F0000) == 0x000F0000 && vertextrans->Position[3] > 0)\n        {\n            const int at = (int)((s64)vertextrans->Position[0] * (128 + FfccWideExtra) / vertextrans->Position[3]) + 128; // in DS pixels\n            if (ph_iris_now[0] > ph_iris_now[1]) ph_iris_now[0] = ph_iris_now[1] = at;\n            ph_iris_now[0] = std::min(ph_iris_now[0], at);\n            ph_iris_now[1] = std::max(ph_iris_now[1], at);\n        }\n    }\n")
+  "    vertextrans->Position[3] = (vertex[0]*ClipMatrix[3] + vertex[1]*ClipMatrix[7] + vertex[2]*ClipMatrix[11] + vertex[3]*ClipMatrix[15]) >> 12;\n    if (FfccWideExtra) // ffcc patch, ph patch\n    {\n        const bool flat = ProjMatrix[3] == 0 && ProjMatrix[7] == 0 && ProjMatrix[11] == 0 && ProjMatrix[15] > 0;\n        if (!FfccGxReplaying) (flat ? ffcc_ortho_verts : ffcc_persp_verts)++;\n        const s32 ffcc_x = std::abs(vertextrans->Position[0]), ffcc_y = std::abs(vertextrans->Position[1]);\n        const bool ffcc_over = ProjMatrix[15] != 0x80 && ClipMatrix[12] == 0 && ClipMatrix[13] == 0 && ffcc_x > vertextrans->Position[3] && ffcc_x <= vertextrans->Position[3] + vertextrans->Position[3] / 8 && std::abs(ffcc_x - ffcc_y) <= 1; // (a corner of a sheet in the middle, a little larger than the screen)\n        if (FFCC_WIDE_ACTIVE && (!flat || ProjMatrix[15] == 0x1000 || ffcc_seam_k >= 0 || (!ffcc_over && (ffcc_x != vertextrans->Position[3] || (ProjMatrix[15] != 0x80 && ffcc_y != vertextrans->Position[3])))))\n            vertextrans->Position[0] = ph_squeeze(vertextrans->Position[0]);\n        if (flat && ProjMatrix[15] == 0x80 && (TexParam >> 26 & 7) == 0) // (in a scene kept 4:3 too: that quad alone makes one)\n        {\n            // (bits 1-4: a corner of the 256x192 picture, in opaque black; bit 5: anything else)\n            const s32 w = vertextrans->Position[3], x = vertextrans->Position[0], y = vertextrans->Position[1];\n            const bool corner = std::abs(x) == w && std::abs(y) == w && !(VertexColor[0] | VertexColor[1] | VertexColor[2]) && (CurPolygonAttr >> 16 & 31) == 31;\n            ph_iris_fill |= 1 | (corner ? 2 << ((x > 0 ? 1 : 0) + (y > 0 ? 2 : 0)) : 32);\n        }\n        if (FFCC_WIDE_ACTIVE && flat && ProjMatrix[15] == 0x80 && (TexParam >> 26 & 7) != 0 && (TexParam & 0x000F0000) == 0x000F0000 && vertextrans->Position[3] > 0)\n        {\n            const int at = (int)((s64)vertextrans->Position[0] * (128 + FfccWideExtra) / vertextrans->Position[3]) + 128; // in DS pixels\n            if (ph_iris_now[0] > ph_iris_now[1]) ph_iris_now[0] = ph_iris_now[1] = at;\n            ph_iris_now[0] = std::min(ph_iris_now[0], at);\n            ph_iris_now[1] = std::max(ph_iris_now[1], at);\n        }\n    }\n")
 ffcc_patch(gpu3d_src GPU3D.cpp "        cube[i].Position[0] = ((s64)x*ClipMatrix[0] + (s64)y*ClipMatrix[4] + (s64)z*ClipMatrix[8] + (s64)0x1000*ClipMatrix[12]) >> 12;\n"
   "        cube[i].Position[0] = ((s64)x*ClipMatrix[0] + (s64)y*ClipMatrix[4] + (s64)z*ClipMatrix[8] + (s64)0x1000*ClipMatrix[12]) >> 12;\n        if (FfccWideExtra && FFCC_WIDE_ACTIVE) cube[i].Position[0] = ph_squeeze(cube[i].Position[0]); // ph patch\n")
 # The vertices' X positions wrap at 9 bits (13 for the hi-res ones): a picture wider than 511 pixels needs more.
@@ -147,9 +149,53 @@ extern int FfccWideExtra; // ffcc patch
 ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "                    Texcache.GetTexture(texparam, texpal, curtexid, curtexlayer, halp);
                     curtexlayer |= 0xFFFF0000;
 "
-"                    bool ffccsmooth = false; // ffcc patch: texture filters
+"                    u8 ffccsmooth = 0; // ffcc patch: texture filters
                     Texcache.GetTexture(texparam, texpal, curtexid, curtexlayer, halp, &ffccsmooth);
-                    curtexlayer |= 0xFFFF0000 | (ffccsmooth ? 0x4000 : 0);
+                    ffccseams = (ffccsmooth & 1) ? ffccsmooth >> 1 : 0;
+                    curtexlayer |= 0xFFFF0000 | ((ffccsmooth & 1) ? 0x4000 : 0);
+")
+# Smoothed textures whose opposite edges do not meet (TexCacheEntry::FfccSmooth, bits 1 and 2) on a polygon that shows one
+# copy of them: bits 13 (across) and 12 (down) of the layer word tell the shader not to blend the far edge in. The DS
+# repeats textures by default, so the smoothing drew a thin line of the far edge's colours along such a polygon's side
+# (the middle of a stair, floor tiles laid mirrored, the top of a bush). The copy shown is moved to 0 for the shader's sake.
+ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "    u32 curtexlayer = (u32)-1;
+
+    for (int i = 0; i < npolys; i++)
+" "    u32 curtexlayer = (u32)-1;
+    u32 ffccseams = 0; // ffcc patch: the current texture's edges that do not meet (1 across, 2 down)
+
+    for (int i = 0; i < npolys; i++)
+")
+ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "        rp->EdgeIndicesOffset = eidx;
+        rp->NumEdgeIndices = 0;
+" "        if (ffccseams && (curtexlayer >> 16) == 0xFFFF && curtexlayer != (u32)-1) // ffcc patch
+        {
+            u32* const ffccv = &VertexBuffer[0] + vidx_first * 7;
+            for (int axis = 0; axis < 2; axis++)
+            {
+                // (repeated, not mirrored nor clamped)
+                if (!(ffccseams & (1 << axis)) || !(rp->TexRepeat & (1 << axis)) || (rp->TexRepeat & (4 << axis))) continue;
+                const int size = (axis ? TextureHeight(texparam) : TextureWidth(texparam)) * 16;
+                int lo = 0x7FFFFFFF, hi = -0x7FFFFFFF;
+                for (u32 v = 0; v < vidx - vidx_first; v++)
+                {
+                    const int c = (s16)(ffccv[v * 7 + 3] >> (axis * 16));
+                    lo = std::min(lo, c), hi = std::max(hi, c);
+                }
+                const int copy = (lo + hi) >= 0 ? (lo + hi) / 2 / size : -((-(lo + hi) / 2 + size - 1) / size);
+                if (lo < copy * size - 8 || hi > (copy + 1) * size + 8) continue; // (half a texel over is still one copy)
+                for (u32 v = 0; v < vidx - vidx_first; v++)
+                {
+                    u32& c = ffccv[v * 7 + 3];
+                    const u32 moved = (u16)((s16)(c >> (axis * 16)) - copy * size);
+                    c = axis ? (c & 0xFFFF) | (moved << 16) : (c & 0xFFFF0000) | moved;
+                    ffccv[v * 7 + 5] |= axis ? 0x1000 : 0x2000;
+                }
+            }
+        }
+
+        rp->EdgeIndicesOffset = eidx;
+        rp->NumEdgeIndices = 0;
 ")
 # The seams fix (better polygons) gives a polygon a centre vertex, whose texture coordinates are floats and often negative
 # (a texture that repeats). melonDS converts them straight to u16, which C++ leaves undefined below 0: x86 builds keep the
@@ -261,7 +307,7 @@ ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "void GLRenderer2D::SetScaleFactor(int 
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "    glUseProgram(SpriteShader);\n\n    glDisable(GL_DEPTH_TEST);\n"
   "    glUseProgram(SpriteShader);\n    glUniform1i(glGetUniformLocation(SpriteShader, \"uExtra\"), (ScreenW / ScaleFactor - 256) / 2); // ffcc patch\n\n    glDisable(GL_DEPTH_TEST);\n")
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "    glUseProgram(CompositorShader);\n\n    glBindBufferBase(GL_UNIFORM_BUFFER, 20, LayerConfigUBO);\n"
-  "    glUseProgram(CompositorShader);\n    glUniform1i(glGetUniformLocation(CompositorShader, \"uExtra\"), (ScreenW / ScaleFactor - 256) / 2); // ffcc patch\n    glUniform1i(glGetUniformLocation(CompositorShader, \"uVeil\"), GPU2D.Num == 0 && FfccWideExtra && ph_veil); // ph patch\n    glUniform1i(glGetUniformLocation(CompositorShader, \"uVeilEven\"), GPU2D.Num == 0 && FfccVeilEven && ph_veil); // ph patch\n    glUniform1i(glGetUniformLocation(CompositorShader, \"uWideScene\"), GPU2D.Num == 0 && FfccWideExtra && ffcc_wide_scene > 0 && ffcc_wide_block == 0 && ffcc_seam_k < 0); // ph patch\n    glUniform2i(glGetUniformLocation(CompositorShader, \"uIris\"), GPU2D.Num == 0 ? FfccIris[0] : 0, GPU2D.Num == 0 ? FfccIris[1] : 0); // ph patch\n    glUniform4fv(glGetUniformLocation(CompositorShader, \"uTextHud\"), 1, ffcc_text_hud);\n    glUniform4fv(glGetUniformLocation(CompositorShader, \"uTextRect\"), 1, GPU2D.Num == 0 ? ffcc_text_rect : ffcc_text_none);\n\n    glBindBufferBase(GL_UNIFORM_BUFFER, 20, LayerConfigUBO);\n")
+  "    glUseProgram(CompositorShader);\n    glUniform1i(glGetUniformLocation(CompositorShader, \"uExtra\"), (ScreenW / ScaleFactor - 256) / 2); // ffcc patch\n    glUniform1i(glGetUniformLocation(CompositorShader, \"uVeil\"), GPU2D.Num == 0 && FfccWideExtra && ph_veil); // ph patch\n    glUniform1i(glGetUniformLocation(CompositorShader, \"uVeilEven\"), GPU2D.Num == 0 && FfccVeilEven && ph_veil); // ph patch\n    glUniform1i(glGetUniformLocation(CompositorShader, \"uWideScene\"), GPU2D.Num == 0 && FfccWideExtra && ffcc_seam_k < 0 && ((ffcc_wide_scene > 0 && ffcc_wide_block == 0) || (FfccIris[0] == 0 && FfccIris[1] == 256 && (GPU2D.DispCnt & (1<<3))))); // ph patch (or a closed circle)\n    glUniform2i(glGetUniformLocation(CompositorShader, \"uIris\"), GPU2D.Num == 0 ? FfccIris[0] : 0, GPU2D.Num == 0 ? FfccIris[1] : 0); // ph patch\n    glUniform4fv(glGetUniformLocation(CompositorShader, \"uTextHud\"), 1, ffcc_text_hud);\n    glUniform4fv(glGetUniformLocation(CompositorShader, \"uTextRect\"), 1, GPU2D.Num == 0 ? ffcc_text_rect : ffcc_text_none);\n\n    glBindBufferBase(GL_UNIFORM_BUFFER, 20, LayerConfigUBO);\n")
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "u16* vtxbuf = SpriteVtxData;\n    int vtxnum = 0;\n"
   "u16* vtxbuf = SpriteVtxData;\n    int vtxnum = 0;\n    // ffcc patch: the HUD of engine A. A cluster of touching sprites at the left or right edge of the screen is scaled\n    // (FfccHudScale %) about the screen's corner, and with FfccHudEdges moved out to the edge of the wide picture.\n    {\n        float hud[128][4];\n        for (int i = 0; i < 128; i++) { hud[i][0] = hud[i][1] = hud[i][2] = 0; hud[i][3] = 1; }\n        if (GPU2D.Num == 0 && !window) ffcc_text_rect[0] = ffcc_text_rect[2] = 0;\n        if (GPU2D.Num == 0 && !window && (FfccHudEdges || FfccHudScale != 100))\n        {\n            const int n = NumSprites;\n            int x0[128], y0[128], x1[128], y1[128], par[128];\n            bool ok[128];\n            for (int i = 0; i < n; i++)\n            {\n                auto& sp = SpriteConfig.uOAM[i];\n                par[i] = i;\n                x0[i] = sp.Position[0]; y0[i] = sp.Position[1] & 0xFF;  // (melonDS keeps the wrapped copy: -92 is 164)\n                if (y0[i] >= 224) y0[i] -= 256;\n                x1[i] = x0[i] + sp.BoundSize[0]; y1[i] = y0[i] + sp.BoundSize[1];\n                ok[i] = sp.OBJMode != 2 && x1[i] > 0 && x0[i] < 256 && y1[i] > 0 && y0[i] < 192;\n            }\n            auto find = [&](int a) { while (par[a] != a) a = par[a] = par[par[a]]; return a; };\n            for (int i = 0; i < n; i++)\n                for (int j = i + 1; j < n; j++)\n                    if (ok[i] && ok[j] && x0[i] <= x1[j] + 1 && x0[j] <= x1[i] + 1 && y0[i] <= y1[j] + 1 && y0[j] <= y1[i] + 1)\n                        par[find(j)] = find(i);\n            int cx0[128], cy0[128], cx1[128], cy1[128];\n            for (int i = 0; i < n; i++) { cx0[i] = cy0[i] = 1 << 20; cx1[i] = cy1[i] = -(1 << 20); }\n            for (int i = 0; i < n; i++)\n            {\n                if (!ok[i]) continue;\n                const int r = find(i);\n                cx0[r] = std::min(cx0[r], x0[i]); cy0[r] = std::min(cy0[r], y0[i]);\n                cx1[r] = std::max(cx1[r], x1[i]); cy1[r] = std::max(cy1[r], y1[i]);\n            }\n            const float scale = FfccHudScale / 100.0f;\n            for (int i = 0; i < n; i++)\n            {\n                if (!ok[i]) continue;\n                const int r = find(i);\n                if (cx1[r] - cx0[r] > 150 || cy1[r] - cy0[r] > 110) continue;\n                const bool left = cx0[r] <= 4, right = cx1[r] >= 252;\n                if (left == right) continue;\n                const bool top = cy0[r] <= 24, bottom = !top && cy1[r] >= 168;\n                hud[i][0] = left ? 0.0f : 256.0f;\n                hud[i][1] = top ? 0.0f : bottom ? 192.0f : (cy0[r] + cy1[r]) * 0.5f;\n                hud[i][2] = FfccHudEdges ? (left ? (float)(ffcc_column_in(cy0[r], cx1[r]) - FfccWideExtra) : (float)FfccWideExtra) : 0.0f;\n                hud[i][3] = scale;\n                // The item icon is up: the pickup text is beside it. (The HUD cluster is 145 pixels wide, a dialog's speaker\n                // portrait, also at the bottom left, only 64: its text must stay where the dialog put it.)\n                if (left && bottom && cy0[r] < 152 && cx1[r] - cx0[r] >= 100)\n                {\n                    ffcc_text_hud[0] = 0; ffcc_text_hud[1] = 192; ffcc_text_hud[2] = hud[i][2]; ffcc_text_hud[3] = scale;\n                    ffcc_text_rect[0] = 0; ffcc_text_rect[1] = (float)cy0[r]; ffcc_text_rect[2] = 200; ffcc_text_rect[3] = 162;\n                }\n            }\n        }\n        glUniform4fv(glGetUniformLocation(SpriteShader, \"uHud\"), 128, &hud[0][0]);\n    }\n")
 # The HUD clusters moved out to the wide picture's edges this frame (engine A), so the frontend can map a touch on one
@@ -634,6 +680,17 @@ file(READ ${MS}/SPU.cpp spu_src)
 string(REPLACE "\r\n" "\n" spu_src "${spu_src}")
 # SPU.cpp: host-only master and per-channel gain scaling (audio_gain.hpp) plus event batching (spu_batch).
 # Guest mixer left/right (and SPU Capture) are never modified so guest state stays exact.
+ffcc_patch(spu_src SPU.cpp "namespace melonDS\n{\n" "#include \"ntr/recorded_mix.hpp\" // ffcc patch (audio_gain)\n\nnamespace melonDS\n{\n")
+# What the console records of its own mix, a second time with the volumes in it (ntr/recorded_mix.hpp).
+foreach(side 0 1)
+  if(side EQUAL 0)
+    set(ffcc_heard ffcc_hleft)
+  else()
+    set(ffcc_heard ffcc_hright)
+  endif()
+  ffcc_patch(spu_src SPU.cpp "            Capture[${side}].Run(spucycles, val);\n"
+    "            const s32 ffcc_at = Capture[${side}].Pos; // ffcc patch (audio_gain)\n            const u32 ffcc_was = Capture[${side}].Timer;\n            Capture[${side}].Run(spucycles, val);\n            if (ffcc_per_ch && !(Capture[${side}].Cnt & 0x08) && ((ffcc_was + spucycles) >> 16))\n                ntr::recorded_mix.record(${side}, Capture[${side}].DstAddr, Capture[${side}].Length >> 1, u32(ffcc_at) >> 1, val, ${ffcc_heard} >> 8);\n")
+endforeach()
 ffcc_patch(spu_src SPU.cpp "void SPU::Mix(u32 spucycles)\n{\n" [=[
 int FfccSpuBatch = 1; // ffcc patch (spu_batch)
 static bool FfccSpuInner = false;
@@ -688,7 +745,9 @@ ffcc_patch(spu_src SPU.cpp [=[
         }
 ]=] [=[
     s32 ffcc_hleft = 0, ffcc_hright = 0; // ffcc patch (audio_gain)
-    const bool ffcc_per_ch = FfccAudioPerChannel;
+    const bool ffcc_per_ch = ntr::recorded_mix.wanted(FfccAudioPerChannel);
+    if (ffcc_per_ch && !FfccAudioPerChannel)
+        for (u32& ffcc_gain : FfccAudioChannelGainQ16) ffcc_gain = 65536u;
     if (Cnt & (1<<15))
     {
         if (FfccAudioKeyOnHook)
@@ -698,6 +757,19 @@ ffcc_patch(spu_src SPU.cpp [=[
         s32 ch1 = Channels[1].DoRun(spucycles);
         s32 ch2 = Channels[2].DoRun(spucycles);
         s32 ch3 = Channels[3].DoRun(spucycles);
+        // A channel that plays what the console records has every sound in it; any other has its own volume.
+        const auto ffcc_heard = [&](int side, s32 sample)
+        {
+            const SPUChannel& chan = Channels[1 + side * 2];
+            const SPUCaptureUnit& rec = Capture[side];
+            if (!ffcc_per_ch) return sample;
+            if (!(rec.Cnt & 0x80) || (rec.Cnt & 0x08) || !(chan.Cnt & (1<<31)) || ((chan.Cnt >> 29) & 3) != 1 || chan.SrcAddr != rec.DstAddr)
+                return FfccScaleAudio(sample, FfccAudioChannelGainQ16[1 + side * 2]);
+            if (chan.Pos < 0) return sample;
+            return sample + (ntr::recorded_mix.correction(side, chan.SrcAddr, u32(chan.Pos), chan.CurSample, (Cnt & (side ? 0x0C00 : 0x0300)) != 0) << chan.VolumeShift) * s32(chan.Volume);
+        };
+        s32 ffcc_ch1 = ffcc_heard(0, ch1);
+        s32 ffcc_ch3 = ffcc_heard(1, ch3);
 
         // TODO: addition from capture registers
         Channels[0].PanOutput(ch0, left, right);
@@ -711,12 +783,12 @@ ffcc_patch(spu_src SPU.cpp [=[
         if (!(Cnt & (1<<12)))
         {
             Channels[1].PanOutput(ch1, left, right);
-            if (ffcc_per_ch) Channels[1].PanOutput(FfccScaleAudio(ch1, FfccAudioChannelGainQ16[1]), ffcc_hleft, ffcc_hright);
+            if (ffcc_per_ch) Channels[1].PanOutput(ffcc_ch1, ffcc_hleft, ffcc_hright);
         }
         if (!(Cnt & (1<<13)))
         {
             Channels[3].PanOutput(ch3, left, right);
-            if (ffcc_per_ch) Channels[3].PanOutput(FfccScaleAudio(ch3, FfccAudioChannelGainQ16[3]), ffcc_hleft, ffcc_hright);
+            if (ffcc_per_ch) Channels[3].PanOutput(ffcc_ch3, ffcc_hleft, ffcc_hright);
         }
 
         for (int i = 4; i < 16; i++)
@@ -781,8 +853,6 @@ ffcc_patch(spu_src SPU.cpp [=[
             break;
         }
 ]=] [=[
-        s32 ffcc_ch1 = ffcc_per_ch ? FfccScaleAudio(ch1, FfccAudioChannelGainQ16[1]) : ch1;
-        s32 ffcc_ch3 = ffcc_per_ch ? FfccScaleAudio(ch3, FfccAudioChannelGainQ16[3]) : ch3;
         switch (Cnt & 0x0300)
         {
         case 0x0000: // left mixer
@@ -998,7 +1068,7 @@ set(melonDS_HOMEPAGE_URL "https://melonds.kuribo64.net")
 file(READ ${MS}/GPU3D_Texcache.h texcache_h)
 string(REPLACE "\r\n" "\n" texcache_h "${texcache_h}")
 ffcc_patch(texcache_h GPU3D_Texcache.h "#include \"xxhash/xxhash.h\"\n"
-  "#include \"xxhash/xxhash.h\"\n#include \"texfilter.h\" // ffcc patch: texture filters\n")
+  "#include <cstdlib>\n#include \"xxhash/xxhash.h\"\n#include \"texfilter.h\" // ffcc patch: texture filters\n")
 # A change of filter empties the cache (the next frame decodes every texture again) and reports a change, so a still
 # scene (RenderFrameIdentical) is drawn again. The frame count feeds the animated-texture check.
 ffcc_patch(texcache_h GPU3D_Texcache.h "    bool Update(u8& clrBitmapDirty)
@@ -1030,7 +1100,7 @@ ffcc_patch(texcache_h GPU3D_Texcache.h "                FreeTextures[entry.Width
 # GetTexture: smooth (optional) says whether the texture is to be drawn smoothed.
 ffcc_patch(texcache_h GPU3D_Texcache.h "    void GetTexture(u32 texParam, u32 palBase, TexHandleT& textureHandle, u32& layer, u32*& helper)
     {
-" "    void GetTexture(u32 texParam, u32 palBase, TexHandleT& textureHandle, u32& layer, u32*& helper, bool* smooth = nullptr) // ffcc patch
+" "    void GetTexture(u32 texParam, u32 palBase, TexHandleT& textureHandle, u32& layer, u32*& helper, u8* smooth = nullptr) // ffcc patch
     {
 ")
 ffcc_patch(texcache_h GPU3D_Texcache.h "            helper = &it->second.LastVariant;
@@ -1051,6 +1121,7 @@ ffcc_patch(texcache_h GPU3D_Texcache.h "        auto& texArrays = TexArrays[widt
         const int ffccMode = TexLoader.FfccFilter();
         const int ffccK = texfilter_scale(ffccMode);
         entry.FfccSmooth = ffccMode == TF_SMOOTH;
+        const u8 ffccSeams = ffccMode ? FfccSeams(DecodingBuffer, width, height) : 0;
         if (ffccK > 1)
         {
             const u64 picture = entry.TextureHash[0] ^ (entry.TextureHash[1] * 0x9E3779B97F4A7C15ull) ^ (entry.TexPalHash * 0xC2B2AE3D27D4EB4Full);
@@ -1067,8 +1138,9 @@ ffcc_patch(texcache_h GPU3D_Texcache.h "        auto& texArrays = TexArrays[widt
                 entry.FfccScale = (u8)(ffccK - 1);
             }
             else
-                entry.FfccSmooth = true;
+                entry.FfccSmooth = 1;
         }
+        if (entry.FfccSmooth) entry.FfccSmooth |= ffccSeams << 1;
 
         auto& texArrays = TexArrays[entry.FfccScale][widthLog2][heightLog2];
         auto& freeTextures = FreeTextures[entry.FfccScale][widthLog2][heightLog2];
@@ -1109,7 +1181,7 @@ ffcc_patch(texcache_h GPU3D_Texcache.h "        for (u32 i = 0; i < 8; i++)
 ffcc_patch(texcache_h GPU3D_Texcache.h "        u8 WidthLog2 {}, HeightLog2 {};
 " "        u8 WidthLog2 {}, HeightLog2 {};
         u8 FfccScale {};    // ffcc patch: 0 at its size, 1-3 enlarged 2x-4x
-        bool FfccSmooth {}; // ffcc patch: drawn smoothed
+        u8 FfccSmooth {};   // ffcc patch: bit 0 drawn smoothed; 1, 2: its left and right, top and bottom edges do not meet
 ")
 # (FfccAnim: the animated-texture places, kept across Reset(); a fixed 1024 places.)
 ffcc_patch(texcache_h GPU3D_Texcache.h "    std::vector<TexArrayEntry> FreeTextures[8][8] {};
@@ -1118,6 +1190,36 @@ ffcc_patch(texcache_h GPU3D_Texcache.h "    std::vector<TexArrayEntry> FreeTextu
     std::vector<TexHandleT> TexArrays[4][8][8] {};
     u32 FfccFrame = 0;
     int FfccLastFilter = 0;
+    // Which opposite edges of a decoded picture (RGB6A5) do not go on into each other: 1 left and right, 2 top and bottom.
+    // They meet (grass, water, bricks) when they differ hardly more than the texels next to them do.
+    static u8 FfccSeams(const u32* t, u32 w, u32 h)
+    {
+        const auto diff = [](u32 a, u32 b) -> u32 {
+            const bool ca = (a >> 24) == 0, cb = (b >> 24) == 0;
+            if (ca || cb) return ca == cb ? 0 : 96;
+            u32 d = 0;
+            for (int s = 0; s < 24; s += 8) d += (u32)std::abs((int)((a >> s) & 0xFF) - (int)((b >> s) & 0xFF));
+            return d;
+        };
+        u8 seams = 0;
+        u32 wrap = 0, inner = 0;
+        for (u32 y = 0; y < h; y++)
+        {
+            const u32* r = t + y * w;
+            wrap += diff(r[0], r[w - 1]);
+            inner += diff(r[0], r[1]) + diff(r[w - 2], r[w - 1]);
+        }
+        if (wrap > inner + 3 * h) seams |= 1; // (twice the mean of the two, and 3 of 189 for flat ones)
+        wrap = inner = 0;
+        const u32 *last = t + (h - 1) * w, *above = last - w;
+        for (u32 x = 0; x < w; x++)
+        {
+            wrap += diff(t[x], last[x]);
+            inner += diff(t[x], t[w + x]) + diff(above[x], last[x]);
+        }
+        if (wrap > inner + 3 * w) seams |= 2;
+        return seams;
+    }
     tf_anim FfccAnim {};
 ")
 ffcc_write_patched(texcache_h ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_Texcache.h)
@@ -1347,7 +1449,40 @@ ffcc_patch(shader_2DSpriteVS 2DSpriteVS.glsl "    vec2 fbsize = vec2(256, 192);\
   "    vec2 fbsize = vec2(256 + 2 * uExtra, 192);\n")
 ffcc_patch(shader_2DSpriteVS 2DSpriteVS.glsl "    gl_Position = vec4(((vec2(vPosition) * 2) / fbsize) - 1, z, 1);\n"
   "    vec4 hud = uHud[vSpriteIndex];\n    vec2 pos = hud.xy + (vec2(vPosition) - hud.xy) * hud.w + vec2(hud.z, 0);\n    gl_Position = vec4((((pos + vec2(uExtra, 0)) * 2) / fbsize) - 1, z, 1);\n")
+# Issue #282: the Adreno 650's driver (Retroid Pocket 5, OpenGL ES 3.2 V@0746) draws every sprite through a rotation
+# matrix when the fragment shader reads the sprite's settings from the uniform buffer, though the vertex shader reads the
+# same buffer right. The vertex shader hands them on instead (flat: every pixel of a sprite has the same ones), on every GPU.
+ffcc_patch(shader_2DSpriteVS 2DSpriteVS.glsl "flat out int fSpriteIndex;\n" [=[
+flat out int fSpriteIndex;
+flat out ivec4 fSprite0; // ph patch (issue #282): width, height, mode, type
+flat out ivec4 fSprite1; // palette offset, tile offset, tile stride, matrix (-1: not rotated)
+flat out ivec4 fSprite2; // BG priority, mosaic
+flat out ivec4 fRotscale;
+]=])
+ffcc_patch(shader_2DSpriteVS 2DSpriteVS.glsl "    fSpriteIndex = vSpriteIndex;\n" [=[
+    fSpriteIndex = vSpriteIndex;
+    int rot = uOAM[vSpriteIndex].Rotscale; // ph patch (issue #282)
+    fSprite0 = ivec4(uOAM[vSpriteIndex].Size, uOAM[vSpriteIndex].OBJMode, uOAM[vSpriteIndex].Type);
+    fSprite1 = ivec4(uOAM[vSpriteIndex].PalOffset, uOAM[vSpriteIndex].TileOffset, uOAM[vSpriteIndex].TileStride, rot);
+    fSprite2 = ivec4(uOAM[vSpriteIndex].BGPrio, uOAM[vSpriteIndex].Mosaic ? 1 : 0, 0, 0);
+    fRotscale = ivec4(256, 0, 0, 256);
+    if (rot != -1) fRotscale = uRotscale[rot];
+]=])
 ffcc_write_patched(shader_2DSpriteVS ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/2DSpriteVS.glsl)
+file(READ ${MS}/OpenGL_shaders/2DSpriteFS.glsl shader_2DSpriteFS)
+string(REPLACE "\r\n" "\n" shader_2DSpriteFS "${shader_2DSpriteFS}")
+ffcc_patch(shader_2DSpriteFS 2DSpriteFS.glsl "layout(std140) uniform ubSpriteConfig\n{\n    int uVRAMMask;\n    ivec4 uRotscale[32];\n    sOAM uOAM[128];\n};\n\n" "")
+ffcc_patch(shader_2DSpriteFS 2DSpriteFS.glsl "flat in int fSpriteIndex;\n"
+  "flat in int fSpriteIndex;\nflat in ivec4 fSprite0, fSprite1, fSprite2, fRotscale; // ph patch (issue #282): see 2DSpriteVS\n")
+ffcc_patch(shader_2DSpriteFS 2DSpriteFS.glsl "uRotscale[uOAM[fSpriteIndex].Rotscale]" "fRotscale")
+foreach(field "Size|fSprite0.xy" "OBJMode|fSprite0.z" "Type|fSprite0.w" "PalOffset|fSprite1.x" "TileOffset|fSprite1.y"
+        "TileStride|fSprite1.z" "Rotscale|fSprite1.w" "BGPrio|fSprite2.x" "Mosaic|(fSprite2.y != 0)")
+  string(REPLACE "|" ";" field "${field}")
+  list(GET field 0 from)
+  list(GET field 1 to)
+  ffcc_patch(shader_2DSpriteFS 2DSpriteFS.glsl "uOAM[fSpriteIndex].${from}" "${to}")
+endforeach()
+ffcc_write_patched(shader_2DSpriteFS ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/2DSpriteFS.glsl)
 file(READ ${MS}/OpenGL_shaders/FinalPassFS.glsl shader_FinalPassFS)
 string(REPLACE "\r\n" "\n" shader_FinalPassFS "${shader_FinalPassFS}")
 ffcc_patch(shader_FinalPassFS FinalPassFS.glsl "uniform sampler2DArray AuxInputTex;\n"
@@ -1371,9 +1506,9 @@ string(REPLACE "\r\n" "\n" ffcc_smooth_tex_body "${ffcc_smooth_tex_body}")
 file(READ ${MS}/OpenGL_shaders/3DRenderFS.glsl shader_3DRenderFS)
 string(REPLACE "\r\n" "\n" shader_3DRenderFS "${shader_3DRenderFS}")
 ffcc_patch(shader_3DRenderFS 3DRenderFS.glsl "vec4 FinalColor()\n{\n" "${ffcc_smooth_tex_body}vec4 FinalColor()\n{\n")
-# (texture filters: fPolygonAttr.z 3 is a texture drawn smoothed, set by 3DRenderVS below)
+# (texture filters: fPolygonAttr.z 3 is a texture drawn smoothed, set by 3DRenderVS below; + 4, + 8: its far edges left out across, down)
 ffcc_patch(shader_3DRenderFS 3DRenderFS.glsl "            tcol = vec4(texture(CurTexture, texcoord)) / vec4(63,63,63,31);\n"
-  "            tcol = vec4(texture(CurTexture, texcoord)) / vec4(63,63,63,31);\n        else if (fPolygonAttr.z == 3) // ffcc patch: smoothed\n            tcol = SmoothTexel(texcoord);\n")
+  "            tcol = vec4(texture(CurTexture, texcoord)) / vec4(63,63,63,31);\n        else if ((fPolygonAttr.z & 3) == 3) // ffcc patch: smoothed\n            tcol = SmoothTexel(texcoord);\n")
 ffcc_patch(shader_3DRenderFS 3DRenderFS.glsl "            oAttr.b = 0;\n            oAttr.a = 1;\n"
   "            oAttr.b = 0;\n            oAttr.a = max(col.r, max(col.g, col.b)) < 0.15 ? col.a : 0.0; // ffcc patch: dark shadow alpha for lighting\n")
 ffcc_write_patched(shader_3DRenderFS ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/3DRenderFS.glsl)
@@ -1397,7 +1532,7 @@ ffcc_patch(shader_3DRenderVS 3DRenderVS.glsl "    fpos.z = (float(vPosition.z <<
 # Texture filters: bit 14 of the texture layer word marks a texture drawn smoothed (GPU3D_OpenGL.cpp): fPolygonAttr.z 3
 # (0 is a texture read as it is; 1 and 2 the display captures, whose word has a y offset above, never -1).
 ffcc_patch(shader_3DRenderVS 3DRenderVS.glsl "    int capyoffset = vPolygonAttr.y >> 16;\n    int attrz = 0;\n"
-  "    int capyoffset = vPolygonAttr.y >> 16;\n    int attrz = 0;\n    int texlayer = vPolygonAttr.y & 0xFFFF; // ffcc patch: texture filters\n    if (capyoffset == -1 && texlayer != 0xFFFF && (texlayer & 0x4000) != 0)\n    {\n        attrz = 3;\n        texlayer = texlayer & 0x3FFF;\n    }\n")
+  "    int capyoffset = vPolygonAttr.y >> 16;\n    int attrz = 0;\n    int texlayer = vPolygonAttr.y & 0xFFFF; // ffcc patch: texture filters\n    if (capyoffset == -1 && texlayer != 0xFFFF && (texlayer & 0x4000) != 0)\n    {\n        attrz = 3 + ((texlayer >> 11) & 4) + ((texlayer >> 9) & 8);\n        texlayer = texlayer & 0x0FFF;\n    }\n")
 ffcc_patch(shader_3DRenderVS 3DRenderVS.glsl "    fPolygonAttr = ivec3(vPolygonAttr.x, vPolygonAttr.y & 0xFFFF, attrz);\n"
   "    fPolygonAttr = ivec3(vPolygonAttr.x, texlayer, attrz); // ffcc patch\n")
 ffcc_write_patched(shader_3DRenderVS ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/3DRenderVS.glsl)
@@ -1420,7 +1555,7 @@ set(melonds_shader_headers)
 foreach(sh ${MELONDS_SHADERS})
   set(out ${CMAKE_CURRENT_BINARY_DIR}/melonds_gen/OpenGL_shaders/${sh}.h)
   set(in ${MS}/OpenGL_shaders/${sh}.glsl)
-  if(sh MATCHES "^(2DCompositorVS|2DCompositorFS|2DSpriteVS|FinalPassFS|CaptureFS|3DClearFS|3DClearBitmapFS|3DRenderVS|3DRenderFS)$")
+  if(sh MATCHES "^(2DCompositorVS|2DCompositorFS|2DSpriteVS|2DSpriteFS|FinalPassFS|CaptureFS|3DClearFS|3DClearBitmapFS|3DRenderVS|3DRenderFS)$")
     set(in ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/${sh}.glsl)
   endif()
   if(ANDROID OR NTR_GLES_SHADERS)

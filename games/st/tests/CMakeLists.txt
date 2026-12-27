@@ -332,6 +332,11 @@ add_executable(test_st_shop test_st_shop.cpp ${NTR_GAME_DIR}/frontend/src/st_pro
 target_include_directories(test_st_shop PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME st_shop COMMAND test_st_shop)
 
+# The microphone started again once it has stopped for good (st_mic.hpp).
+add_executable(test_st_mic test_st_mic.cpp)
+target_include_directories(test_st_mic PRIVATE ${NTR_GAME_DIR}/frontend/src)
+add_test(NAME st_mic COMMAND test_st_mic)
+
 # Push blocks by controller (frontend/src/st_block.hpp): the arrows (live or greyed), the stick's arrow, the spots to
 # let go from, the hold.
 add_executable(test_st_block test_st_block.cpp)
@@ -377,9 +382,12 @@ add_executable(test_log_safety ${NTR_ENGINE_DIR}/tests/test_log_safety.cpp)
 target_link_libraries(test_log_safety PRIVATE ntr_common)
 add_test(NAME log_safety COMMAND test_log_safety)
 
-add_executable(test_audio_gain ${NTR_ENGINE_DIR}/tests/test_audio_gain.cpp)
-target_include_directories(test_audio_gain PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_executable(test_audio_gain ${NTR_ENGINE_DIR}/tests/test_audio_gain.cpp ${NTR_ENGINE_DIR}/runtime/src/sound_groups.cpp)
+target_include_directories(test_audio_gain PRIVATE ${NTR_ENGINE_DIR}/runtime/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME audio_gain COMMAND test_audio_gain)
+add_executable(test_settings_file ${NTR_ENGINE_DIR}/tests/test_settings_file.cpp)
+target_include_directories(test_settings_file PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME settings_file COMMAND test_settings_file)
 
 add_executable(test_screen_filter ${NTR_ENGINE_DIR}/tests/test_screen_filter.cpp ${NTR_ENGINE_DIR}/frontend/src/screen_filter.cpp)
 target_include_directories(test_screen_filter PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
