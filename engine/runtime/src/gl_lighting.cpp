@@ -311,13 +311,19 @@ void main() {
 )";
 
 // Final bloom composite (screen-blended onto the 3D colour buffer, preserving alpha for the 2D compositor).
+// Attenuates inside self-lit sources so large glowing areas (lava) keep their colour and drawn detail while bleeding
+// softly onto the surrounding surface.
 constexpr const char* kBloomAddFragment = R"(
 in vec2 uv;
 out vec4 color;
 uniform sampler2D uBloom;
+uniform sampler2D uGlow;
+uniform int uGlows;
 uniform float uStrength;
 void main() {
-    color = vec4(texture(uBloom, uv).rgb * uStrength, 1.0);
+    float own = uGlows != 0 ? texture(uGlow, uv).r : 0.0;
+    float halo = 1.0 - smoothstep(0.05, 0.85, own);
+    color = vec4(texture(uBloom, uv).rgb * (uStrength * halo), 1.0);
 }
 )";
 
@@ -528,6 +534,7 @@ struct KeepState {
     static constexpr int kUnits = 6;
     GLint draw = 0, read = 0, program = 0, vao = 0, buffer = 0, active = 0, viewport[4] = {}, depth_func = 0, equation[2] = {};
     GLint blend_src_rgb = 0, blend_dst_rgb = 0, blend_src_a = 0, blend_dst_a = 0;
+    GLfloat blend_color[4] = {};
     GLint tex[kUnits] = {}, array[kUnits] = {}, sampler[kUnits] = {};
     GLboolean depth, stencil, blend, scissor, cull, depth_mask = GL_TRUE;
     KeepState() {
@@ -545,6 +552,7 @@ struct KeepState {
         glGetIntegerv(GL_BLEND_DST_RGB, &blend_dst_rgb);
         glGetIntegerv(GL_BLEND_SRC_ALPHA, &blend_src_a);
         glGetIntegerv(GL_BLEND_DST_ALPHA, &blend_dst_a);
+        glGetFloatv(GL_BLEND_COLOR, blend_color);
         glGetBooleanv(GL_DEPTH_WRITEMASK, &depth_mask);
         for (int i = 0; i < kUnits; i++) {
             glActiveTexture(GLenum(GL_TEXTURE0 + i));
@@ -574,6 +582,7 @@ struct KeepState {
         glDepthMask(depth_mask);
         glBlendEquationSeparate(GLenum(equation[0]), GLenum(equation[1]));
         glBlendFuncSeparate(GLenum(blend_src_rgb), GLenum(blend_dst_rgb), GLenum(blend_src_a), GLenum(blend_dst_a));
+        glBlendColor(blend_color[0], blend_color[1], blend_color[2], blend_color[3]);
         const auto put = [](GLenum what, GLboolean on) { on ? glEnable(what) : glDisable(what); };
         put(GL_DEPTH_TEST, depth), put(GL_STENCIL_TEST, stencil), put(GL_BLEND, blend), put(GL_SCISSOR_TEST, scissor);
         put(GL_CULL_FACE, cull);
@@ -948,19 +957,23 @@ void GlLighting::draw_bloom(unsigned color, int w, int h) {
     glUniform2f(d_tex, 1.0f / float(w1), 1.0f / float(h1));
     glDrawArrays(GL_TRIANGLES, 0, 3);
 
-    // 3. Additive tent upsample (w/8 -> w/4 -> w/2).
+    // 3. Normalized tent upsample (w/8 -> w/4 -> w/2): weights sum to 1.0 so large glowing areas do not triple.
+    //   B1' = 0.50 * B1 + 0.50 * tent(B2)
+    //   B0' = 0.33 * B0 + 0.67 * tent(B1') = 0.33 * B0 + 0.335 * B1 + 0.335 * B2
     glEnable(GL_BLEND);
     glBlendEquation(GL_FUNC_ADD);
-    glBlendFunc(GL_ONE, GL_ONE);
+    glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
     glUseProgram(bloom_up_program_);
     const GLint u_src = glGetUniformLocation(bloom_up_program_, "uSrc");
     const GLint u_tex = glGetUniformLocation(bloom_up_program_, "uTexel");
     glUniform1i(u_src, 0);
+    glBlendColor(0.0f, 0.0f, 0.0f, 0.50f);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, bloom_tex_[1], 0);
     glViewport(0, 0, w1, h1);
     glBindTexture(GL_TEXTURE_2D, bloom_tex_[2]);
     glUniform2f(u_tex, 1.0f / float(w2), 1.0f / float(h2));
     glDrawArrays(GL_TRIANGLES, 0, 3);
+    glBlendColor(0.0f, 0.0f, 0.0f, 0.67f);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, bloom_tex_[0], 0);
     glViewport(0, 0, w0, h0);
     glBindTexture(GL_TEXTURE_2D, bloom_tex_[1]);
@@ -975,8 +988,13 @@ void GlLighting::draw_bloom(unsigned color, int w, int h) {
     glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
     glBlendFunc(GL_ONE_MINUS_DST_COLOR, GL_ONE);
     glUseProgram(bloom_add_program_);
+    glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, bloom_tex_[0]);
     glUniform1i(glGetUniformLocation(bloom_add_program_, "uBloom"), 0);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, glow_tex_);
+    glUniform1i(glGetUniformLocation(bloom_add_program_, "uGlow"), 1);
+    glUniform1i(glGetUniformLocation(bloom_add_program_, "uGlows"), int(glows_.size()));
     glUniform1f(glGetUniformLocation(bloom_add_program_, "uStrength"), glow_mode_ == 2 ? 0.65f : 0.35f);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);

@@ -370,6 +370,13 @@ static void test_bloom_extract_weight() {
     CHECK(bloom_extract_weight({0.98f, 0.98f, 0.95f}, 1.0f) > 0.8f);
     // Pure white sun glint on the sea: glows softly even with own == 0.
     CHECK(bloom_extract_weight({1.0f, 1.0f, 0.98f}, 0.0f) > 0.8f);
+    // Normalized 3-level bloom pyramid weights sum to 1.0 (not 3.0).
+    const BloomWeights bw = bloom_pyramid_weights();
+    CHECK(near_to(bw.half + bw.quarter + bw.eighth, 1.0f, 0.005f));
+    // Large self-lit area (lava, own = 1) keeps its interior colour; dark rock beside it (own = 0) gets full glow.
+    CHECK(near_to(bloom_halo_weight(1.0f), 0.0f));
+    CHECK(near_to(bloom_halo_weight(0.0f), 1.0f));
+    CHECK(bloom_halo_weight(0.45f) > 0.2f && bloom_halo_weight(0.45f) < 0.8f);
 }
 
 int main() {

@@ -109,6 +109,17 @@ float combine_shadow_and_ao(float sun_shade, float sun_strength, float ao, float
 // and near-white specular highlights (sun on the sea) return > 0.
 float bloom_extract_weight(LightVec3 rgb, float own);
 
+// Bloom halo attenuation (0..1) so the glow spreads around bright/self-lit areas instead of washing out their interior.
+float bloom_halo_weight(float own);
+
+// Normalized weights for the 3-level bloom upsample pyramid (half, quarter, eighth) that sum to 1.0.
+struct BloomWeights {
+    float half = 0.33f;
+    float quarter = 0.335f;
+    float eighth = 0.335f;
+};
+BloomWeights bloom_pyramid_weights();
+
 // DS hardware fog density (0..1) at world depth `w` (in 0..4096), matching GPU3D's fog table lookup.
 float ds_fog_density(float w, uint32_t fog_offset, uint32_t fog_shift, const uint8_t table[34]);
 

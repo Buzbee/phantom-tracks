@@ -370,4 +370,11 @@ float bloom_extract_weight(LightVec3 rgb, float own) {
     return std::max(self_w, spec_w);
 }
 
+float bloom_halo_weight(float own) {
+    const float t = std::clamp((own - 0.05f) / (0.85f - 0.05f), 0.0f, 1.0f);
+    return 1.0f - t * t * (3.0f - 2.0f * t);
+}
+
+BloomWeights bloom_pyramid_weights() { return {0.33f, 0.335f, 0.335f}; }
+
 }  // namespace ntr::remaster
