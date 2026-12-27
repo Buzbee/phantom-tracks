@@ -608,7 +608,9 @@ Settings load_settings(const fs::path& p) {
     return s;
 }
 
-void save_settings(const fs::path& p, const Settings& s) {
+// False: not on the disk (the file could not be replaced). Every save writes all settings, so the next one makes up for it;
+// the last one is at the end of main().
+bool save_settings(const fs::path& p, const Settings& s) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
     std::ostringstream f;
@@ -688,7 +690,7 @@ void save_settings(const fs::path& p, const Settings& s) {
 #endif
     if (s.single_map_place.custom) f << "single_minimap_place=" << ntr::minimap::format(s.single_map_place) << "\n";
     if (s.dev) f << "dev=1\n";  // (developer only: written back only when set)
-    ntr::write_if_changed(p, f.str());
+    return ntr::write_if_changed(p, f.str()) != ntr::FileWrite::Failed;
 }
 
 ntr::VideoSettings video_for(const Settings& s) {
@@ -5305,6 +5307,7 @@ int run_launcher(const fs::path& base, const fs::path& data_dir, fs::path& rom_p
                  const std::string& exe_id, Migration& migration) {
     const fs::path settings_path = data_dir / "settings.ini";
     Settings s = load_settings(settings_path);
+    bool stored = true;  // (a change that could not be written is tried once more on the way out: the game reads the file)
     ntr::launcher::Window win(kTitle, st::kHdFontData, st::kHdFontSize);
     if (!win.ok()) return 1;  // (no window for it: straight into the game, as before)
     const auto build = [&](fs::path rom) {
@@ -5378,7 +5381,9 @@ int run_launcher(const fs::path& base, const fs::path& data_dir, fs::path& rom_p
             {"Performance log (developer)", {"Off", "On"}, s.perf_log ? 1 : 0, {true, true}},
             {"Dev menu (developer)", {"Off", "On"}, s.dev ? 1 : 0, {true, true}},
         };
-        switch (win.run(v)) {
+        const ntr::launcher::Action action = win.run(v);
+        if (!stored) stored = save_settings(settings_path, s);
+        switch (action) {
             case ntr::launcher::Action::Quit: return 0;
             case ntr::launcher::Action::Play: return 1;
             case ntr::launcher::Action::Continue: return 2;
@@ -5435,7 +5440,7 @@ int run_launcher(const fs::path& base, const fs::path& data_dir, fs::path& rom_p
                     case 10: s.dev = c == 1; break;
                     default: break;
                 }
-                save_settings(settings_path, s);
+                stored = save_settings(settings_path, s);
                 break;
             }
             default: break;
