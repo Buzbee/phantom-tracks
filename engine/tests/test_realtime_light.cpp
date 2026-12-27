@@ -358,6 +358,20 @@ static void test_combine_shadow_and_ao() {
     CHECK(near_to(combine_shadow_and_ao(0.0f, 0.0f, 0.0f, 0.8f, 0.0f, 0.5f), 0.4f));
 }
 
+static void test_bloom_extract_weight() {
+    // Snow, sand, white cloth, Link's hair: must NOT glow when not self-lit.
+    CHECK(near_to(bloom_extract_weight({220.0f / 255.0f, 232.0f / 255.0f, 244.0f / 255.0f}, 0.0f), 0.0f));  // snow
+    CHECK(near_to(bloom_extract_weight({235.0f / 255.0f, 215.0f / 255.0f, 170.0f / 255.0f}, 0.0f), 0.0f));  // sand
+    CHECK(near_to(bloom_extract_weight({235.0f / 255.0f, 235.0f / 255.0f, 235.0f / 255.0f}, 0.0f), 0.0f));  // white cloth
+    CHECK(near_to(bloom_extract_weight({245.0f / 255.0f, 220.0f / 255.0f, 90.0f / 255.0f}, 0.0f), 0.0f));   // Link's hair
+    // Self-lit surfaces: lava, purple warp pad, bright window must glow.
+    CHECK(bloom_extract_weight({1.0f, 0.45f, 0.05f}, 1.0f) > 0.8f);
+    CHECK(bloom_extract_weight({0.65f, 0.35f, 1.0f}, 1.0f) > 0.8f);
+    CHECK(bloom_extract_weight({0.98f, 0.98f, 0.95f}, 1.0f) > 0.8f);
+    // Pure white sun glint on the sea: glows softly even with own == 0.
+    CHECK(bloom_extract_weight({1.0f, 1.0f, 0.98f}, 0.0f) > 0.8f);
+}
+
 int main() {
     test_unproject();
     test_sides();
@@ -366,6 +380,7 @@ int main() {
     test_blob_shadow();
     test_blizzard_shadow_lift_cap();
     test_combine_shadow_and_ao();
+    test_bloom_extract_weight();
     test_indoors_and_sun_style();
     test_shadow_view();
     test_glow();

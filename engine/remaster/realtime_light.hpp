@@ -104,6 +104,11 @@ LightVec3 clamp_lifted_to_ground(LightVec3 orig, LightVec3 lifted, LightVec3 gro
 // where the sun shadow already falls. Fades out with fog and vanishes on self-lit surfaces (`own`).
 float combine_shadow_and_ao(float sun_shade, float sun_strength, float ao, float ao_strength, float own, float fog);
 
+// Bloom extraction weight (0..1) for a 3D pixel with colour `rgb` and self-lit mask `own` (0..1).
+// Snow, sand, white cloth and Link's hair return 0; self-lit surfaces (lava, flames, lamps, warp pads, bright windows)
+// and near-white specular highlights (sun on the sea) return > 0.
+float bloom_extract_weight(LightVec3 rgb, float own);
+
 // DS hardware fog density (0..1) at world depth `w` (in 0..4096), matching GPU3D's fog table lookup.
 float ds_fog_density(float w, uint32_t fog_offset, uint32_t fog_shift, const uint8_t table[34]);
 
