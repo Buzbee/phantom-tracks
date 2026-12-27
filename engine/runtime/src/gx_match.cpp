@@ -39,6 +39,10 @@ void place(const std::vector<Entry>& e, std::vector<Chunk>& c) {
         for (int j = 0; j < 3; j++) pos.t[j] = t[0] * p.r[j] + t[1] * p.r[3 + j] + t[2] * p.r[6 + j] + p.t[j];
     };
     static constexpr double kOne[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    // Where the matrix in effect stands in the world.
+    const auto stands = [&](int b) {
+        return float(pos.t[0] * inv.r[b] + pos.t[1] * inv.r[3 + b] + pos.t[2] * inv.r[6 + b] + inv.t[b]);
+    };
     for (size_t i = 0; i < e.size();) {
         const uint8_t op = e[i].op;
         const size_t n = size_t(entry_count(op));
@@ -53,9 +57,11 @@ void place(const std::vector<Entry>& e, std::vector<Chunk>& c) {
                 for (int b = 0; b < 3; b++)
                     x.world_linear[size_t(a * 3 + b)] = float(pos.r[a * 3] * inv.r[b] + pos.r[a * 3 + 1] * inv.r[3 + b] +
                                                               pos.r[a * 3 + 2] * inv.r[6 + b]);
-            for (int b = 0; b < 3; b++)
-                x.world[size_t(b)] =
-                    float(pos.t[0] * inv.r[b] + pos.t[1] * inv.r[3 + b] + pos.t[2] * inv.r[6 + b] + inv.t[b]);
+            for (int b = 0; b < 3; b++) x.world[size_t(b)] = stands(b);
+        }
+        if (op == 0x13 && (mode == 1 || mode == 2) && pos.known && camera && kept && !c[k].head && !c[k].sets_up) {
+            c[k].sets_up = true;
+            for (int b = 0; b < 3; b++) c[k].root[size_t(b)] = stands(b);
         }
         if (is_matrix_op(op) && (mode == 1 || mode == 2)) {
             double r[9], t[3] = {0, 0, 0};
@@ -345,6 +351,11 @@ std::vector<std::pair<size_t, size_t>> align(const std::vector<Chunk>& a, const 
     };
     const auto apart = [&](size_t i, size_t j) {
         const Chunk &x = a[i], &y = b[j];
+        // (Skeletons are written alike: as one figure went out of view, the next one's was blended with it, and she was
+        // drawn half way between the two for a picture.)
+        if (x.sets_up && y.sets_up)
+            for (size_t k = 0; k < 3; k++)
+                if (std::abs(x.root[k] - y.root[k]) > kMaxStep + 0.001) return true;
         if (!x.placed || !y.placed) return false;
         const double d = world_distance(x, y);
         if (d <= kStandsStill || chunk_dist(x, y) == 0) return false;
