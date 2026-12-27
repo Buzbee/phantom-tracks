@@ -211,7 +211,16 @@ void LightTracker::update(const std::vector<GlowSpot>& spots, int steps, LightVe
         const LightVec3 at = c.at();
         LightVec3 color = c.color * (1 / c.weight);
         color = color * (1 / std::max({color.x, color.y, color.z, 1e-3f}));
-        const float radius = std::clamp(c.size * 4.0f, 3.0f, 9.0f);
+        float radius = std::clamp(c.size * 4.0f, 3.0f, 9.0f);
+        // Pale blue/violet lights (e.g. warp pads) should only tint the floor close by instead of flooding a whole room;
+        // vivid blue flames (low red/green) and warm flames/lava stay at full reach and brightness.
+        if (color.z > color.x && color.z > color.y) {
+            const float pale = std::clamp((std::min(color.x, color.y) - 0.25f) / 0.25f, 0.0f, 1.0f);
+            if (pale > 0.0f) {
+                radius = radius * (1.0f - pale) + std::min(radius, 3.2f) * pale;
+                color = color * (1.0f - 0.45f * pale);
+            }
+        }
         Track* best = nullptr;
         float best_d = kMerge * kMerge;
         for (Track& t : lights_) {

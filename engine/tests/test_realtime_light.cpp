@@ -193,6 +193,16 @@ static void test_tracker() {
     t.update(many, 4, {57, 0, 0});
     CHECK(int(t.lights().size()) == LightTracker::kMax);
     for (const PointLight& l : t.lights()) CHECK(l.at.x > 57 - 3 * LightTracker::kMax);
+    // Pale blue/violet warp light has tight reach and subdued tint; vivid blue flame and warm flame keep full reach.
+    t.reset();
+    const GlowSpot warp{{0, 0, 0}, 2.2f, 1.0f, {0.41f, 0.62f, 1.0f}};
+    const GlowSpot blue_flame{{5, 0, 0}, 1.5f, 1.0f, {0.10f, 0.45f, 1.0f}};
+    const GlowSpot fire{{10, 0, 0}, 1.5f, 1.0f, {1.0f, 0.55f, 0.10f}};
+    for (int i = 0; i < 20; i++) t.update({warp, blue_flame, fire}, 1, {});
+    CHECK(t.lights().size() == 3);
+    CHECK(t.lights()[0].radius < 5.5f && t.lights()[0].color.z < 0.85f);  // pale warp: local and subdued
+    CHECK(near_to(t.lights()[1].radius, 6.0f) && near_to(t.lights()[1].color.z, 1.0f));  // vivid blue flame: unchanged
+    CHECK(near_to(t.lights()[2].radius, 6.0f) && near_to(t.lights()[2].color.x, 1.0f));  // warm flame: unchanged
 }
 
 // Two 3D screens drawn in turn (dual-screen 3D): each keeps its own lights and eased mean depth instead of resetting
