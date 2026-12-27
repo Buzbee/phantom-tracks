@@ -7282,7 +7282,7 @@ int main(int argc, char** argv) {
                                key_bit(play, SDL_SCANCODE_N) == 0 &&
                                play.lid_key != SDL_SCANCODE_N && play.cursor_key != SDL_SCANCODE_N && keys[SDL_SCANCODE_N];
         shared.blow = key_blow || pad_blow;
-        shared.blow_sample = key_blow || ntr::pad::blow_sample.load();
+        shared.blow_sample = key_blow || pad_blow || ntr::pad::blow_sample.load();
         shared.shout = key_shout || pad_shout || ntr::pad::blow.load();
         int pipe = ntr::pad::flute_pipe.load();
         if (pipe < 0 && shared.flute_active.load() && !menu_open) {
