@@ -147,6 +147,17 @@ static void test_burns() {
     CHECK(!is_bright_window(0.95f, 0.95f, 0.95f, true, true));   // lit white wall still takes shadows
     CHECK(!is_bright_window(0.95f, 0.95f, 0.95f, false, false)); // outdoor snow still takes shadows
     CHECK(!is_bright_window(0.60f, 0.60f, 0.60f, false, true));  // grey wall indoors still takes shadows
+    // Flat nearly-opaque ground decals (Spirit Tracks rails drawn at format 5, alpha 30): never lights, take shadows.
+    const LightVec3 rail[4] = {{0, 0.01f, 0}, {1.5f, 0.01f, 0}, {1.5f, 0.015f, 0.4f}, {0, 0.015f, 0.4f}};
+    CHECK(is_flat_ground_decal(rail, 4, 5, 30));
+    CHECK(is_flat_ground_decal(rail, 4, 3, 29));
+    // Soft-alpha horizontal effects (format 1/6) or clearly translucent overlays (alpha < 28) are NOT ground decals.
+    CHECK(!is_flat_ground_decal(rail, 4, 1, 30));
+    CHECK(!is_flat_ground_decal(rail, 4, 6, 30));
+    CHECK(!is_flat_ground_decal(rail, 4, 5, 20));
+    // Vertical flame billboards are NOT ground decals.
+    const LightVec3 flame_quad[4] = {{0, 0, 0}, {0.5f, 0, 0}, {0.5f, 0.8f, 0}, {0, 0.8f, 0}};
+    CHECK(!is_flat_ground_decal(flame_quad, 4, 5, 30));
 }
 
 static void test_tracker() {

@@ -1043,6 +1043,7 @@ void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, cons
                 put_glow(p, 2);
                 continue;
             }
+            if (remaster::is_flat_ground_decal(c, p.n, format, alpha)) continue;
             put_glow(p, 0);
             const float glow = remaster::glow_of(seen) * float(alpha) / 31;
             if (tell)
