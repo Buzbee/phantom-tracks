@@ -160,6 +160,19 @@ bool is_blob_shadow(const LightVec3* v, int n, const TextureLook& seen) {
     return side2 >= 0.2f * 0.2f && side2 <= 5.0f * 5.0f;
 }
 
+bool is_character_shadow_volume(LightVec3 lo, LightVec3 hi, int poly_count, float alpha, ShadowCylinder& out) {
+    if (poly_count < 12) return false;
+    if (alpha <= 0.05f || alpha >= 0.95f) return false;
+    const float rx = (hi.x - lo.x) * 0.5f, rz = (hi.z - lo.z) * 0.5f, h = hi.y - lo.y;
+    const float r = (rx + rz) * 0.5f;
+    if (r < 0.15f || r > 1.5f) return false;
+    if (std::min(rx, rz) < 0.80f * std::max(rx, rz)) return false;
+    if (h < 0.3f || h > 4.0f) return false;
+    // Shrink slightly to stay strictly inside the 16-sided prism (cos(pi/16) ~= 0.981) so no unshadowed rim pixel is brightened.
+    out = {(lo.x + hi.x) * 0.5f, (lo.z + hi.z) * 0.5f, lo.y, hi.y, rx * 0.96f, rz * 0.96f, alpha};
+    return true;
+}
+
 void LightTracker::update(const std::vector<GlowSpot>& spots, int steps, LightVec3 focus, const Unproject* view) {
     if (const LightVec3 d = focus - focus_; dot(d, d) > kJump * kJump) lights_.clear();
     focus_ = focus;

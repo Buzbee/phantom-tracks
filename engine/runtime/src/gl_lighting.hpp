@@ -77,6 +77,7 @@ private:
     std::vector<float> glow_vertices_;  // (clip space, unlike vertices_)
     std::vector<Glow> glows_;
     std::vector<remaster::GlowSpot> spots_;
+    std::vector<remaster::ShadowCylinder> cylinders_;
     std::unordered_map<uint64_t, Look> looks_;
     remaster::SceneLights scenes_;
     unsigned pictures_ = 0;

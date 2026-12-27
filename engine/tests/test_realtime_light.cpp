@@ -258,6 +258,16 @@ static void test_blob_shadow() {
     // Tiny dark speck must not match.
     const LightVec3 tiny[4] = {{0, 0, 0}, {0.05f, 0, 0}, {0.05f, 0, 0.05f}, {0, 0, 0.05f}};
     CHECK(!is_blob_shadow(tiny, 4, black_soft));
+    // ST character shadow volume (16-sided vertical cylinder, dark semi-transparent).
+    ShadowCylinder cyl;
+    CHECK(is_character_shadow_volume({7.25f, -0.80f, -12.45f}, {7.83f, 0.70f, -11.77f}, 48, 11.0f / 31.0f, cyl));
+    CHECK(near_to(cyl.cx, 7.54f, 0.01f) && near_to(cyl.cz, -12.11f, 0.01f) && near_to(cyl.alpha, 11.0f / 31.0f, 0.01f));
+    // Non-circular (long bridge/wall) shadow volume must not match.
+    CHECK(!is_character_shadow_volume({0, -1, 0}, {4.0f, 1, 0.6f}, 24, 0.35f, cyl));
+    // Oversized room shadow volume must not match.
+    CHECK(!is_character_shadow_volume({-5, -1, -5}, {5, 1, 5}, 48, 0.35f, cyl));
+    // Low-poly box (6 quads) must not match.
+    CHECK(!is_character_shadow_volume({0, -1, 0}, {0.6f, 1, 0.6f}, 6, 0.35f, cyl));
 }
 
 static void test_indoors_and_sun_style() {

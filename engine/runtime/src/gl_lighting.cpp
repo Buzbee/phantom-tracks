@@ -187,6 +187,9 @@ uniform float uShadowStrength;
 uniform int uLights;
 uniform vec4 uLightAt[8];     // place, radius
 uniform vec4 uLightColor[8];  // colour, strength
+uniform int uShadowCyls;
+uniform vec4 uShadowCylXZ[8];  // cx, cz, 1/rx, 1/rz
+uniform vec3 uShadowCylY[8];   // y_min, y_max, alpha
 uniform int uDebug;
 
 ivec2 size;
@@ -234,6 +237,13 @@ void main() {
     vec2 gb = uGlows != 0 ? texture(uGlow, (vec2(p) + 0.5) / vec2(size)).rg : vec2(0.0);
     float own = gb.r;
     float blob = gb.g;
+    if (uShadowCyls > 0 && n.y > 0.75) {
+        for (int i = 0; i < uShadowCyls; i++) {
+            vec2 d = (at.xz - uShadowCylXZ[i].xy) * uShadowCylXZ[i].zw;
+            if (dot(d, d) <= 1.0 && at.y >= uShadowCylY[i].x && at.y <= uShadowCylY[i].y)
+                blob = max(blob, uShadowCylY[i].z);
+        }
+    }
     float remove_blob = inside * faces * (1.0 - own);
     if (blob > 0.0 && remove_blob > 0.0) c.rgb = min(c.rgb / max(1.0 - blob * remove_blob, 0.25), vec3(1.0));
     shade *= 1.0 - own;
@@ -581,6 +591,7 @@ void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, cons
     vertices_.clear();
     batches_.clear();
     spots_.clear();
+    cylinders_.clear();
     glow_vertices_.clear();
     glows_.clear();
     struct Item {
@@ -591,9 +602,44 @@ void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, cons
     items.clear();
     const LightVec3 travel = to_sun * -1.0f;
     const bool mirrored = u.mirrored(), tell = debug_view() && logged_ % 60 == 0;
+    bool in_vol = false;
+    uint32_t vol_id = 0;
+    int vol_alpha = 0, vol_n = 0;
+    LightVec3 vol_lo{}, vol_hi{};
+    const auto flush_vol = [&] {
+        if (!in_vol) return;
+        remaster::ShadowCylinder cyl;
+        if (remaster::is_character_shadow_volume(vol_lo, vol_hi, vol_n, float(vol_alpha) / 31.0f, cyl))
+            cylinders_.push_back(cyl);
+        in_vol = false;
+        vol_n = 0;
+    };
     for (const melonDS::FfccLightPoly& p : s.polys) {
         const int format = texture_format(p.texparam), alpha = int((p.attr >> 16) & 31);
-        if (((p.attr >> 4) & 3) == 3) continue;  // (the DS's own shadow volumes)
+        if (((p.attr >> 4) & 3) == 3) {
+            const uint32_t pid = (p.attr >> 24) & 63u;
+            const bool dark = p.color[0] <= 4 && p.color[1] <= 4 && p.color[2] <= 4;
+            if (pid == 0 || !dark || alpha == 0 || alpha == 31) {
+                flush_vol();
+                continue;
+            }
+            if (in_vol && (pid != vol_id || alpha != vol_alpha)) flush_vol();
+            for (int i = 0; i < p.n; i++) {
+                const LightVec3 ci = to_world(u, p.pos[i]);
+                if (!in_vol) {
+                    in_vol = true;
+                    vol_id = pid;
+                    vol_alpha = alpha;
+                    vol_lo = vol_hi = ci;
+                } else {
+                    vol_lo.x = std::min(vol_lo.x, ci.x), vol_lo.y = std::min(vol_lo.y, ci.y), vol_lo.z = std::min(vol_lo.z, ci.z);
+                    vol_hi.x = std::max(vol_hi.x, ci.x), vol_hi.y = std::max(vol_hi.y, ci.y), vol_hi.z = std::max(vol_hi.z, ci.z);
+                }
+            }
+            vol_n++;
+            continue;
+        }
+        flush_vol();
         const bool soft = format == 1 || format == 6;
         if (soft || alpha < 31) {
             if (alpha == 0) continue;
@@ -660,6 +706,7 @@ void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, cons
         if (!remaster::drawn_along(c[0], c[1], c[2], travel, p.attr >> 7 & 1, p.attr >> 6 & 1, mirrored)) continue;
         items.push_back({holes ? (uint64_t(p.texpal) << 32) | (p.texparam & 0x3FFFFFFF) : 0, &p});
     }
+    flush_vol();
     std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) { return a.key < b.key; });
     for (const Item& it : items) {
         const melonDS::FfccLightPoly& p = *it.p;
@@ -821,6 +868,16 @@ void GlLighting::post(melonDS::GPU& gpu, unsigned color, unsigned depth, int w, 
     glUniform1i(loc("uLights"), int(lights.size()));
     glUniform4fv(loc("uLightAt"), 8, place);
     glUniform4fv(loc("uLightColor"), 8, tint);
+    float cyl_xz[32] = {}, cyl_y[24] = {};
+    const int ncyl = std::min<int>(int(cylinders_.size()), 8);
+    for (int i = 0; i < ncyl; i++) {
+        const remaster::ShadowCylinder& c = cylinders_[i];
+        cyl_xz[i * 4 + 0] = c.cx, cyl_xz[i * 4 + 1] = c.cz, cyl_xz[i * 4 + 2] = 1.0f / c.rx, cyl_xz[i * 4 + 3] = 1.0f / c.rz;
+        cyl_y[i * 3 + 0] = c.y_min, cyl_y[i * 3 + 1] = c.y_max, cyl_y[i * 3 + 2] = c.alpha;
+    }
+    glUniform1i(loc("uShadowCyls"), ncyl);
+    glUniform4fv(loc("uShadowCylXZ"), 8, cyl_xz);
+    glUniform3fv(loc("uShadowCylY"), 8, cyl_y);
     glUniform1i(loc("uDebug"), debug_view());
     glDrawArrays(GL_TRIANGLES, 0, 3);
     timing().end();

@@ -93,6 +93,17 @@ bool is_bright_window(float r, float g, float b, bool lit, bool indoors);
 // gradient), roughly horizontal, and character-sized (not vertical smoke, not a huge floor sheet, not a bright effect).
 bool is_blob_shadow(const LightVec3* v, int n, const TextureLook& seen);
 
+// A character's round shadow volume (DS polygon mode 3, non-zero polygon ID, dark semi-transparent vertical cylinder).
+struct ShadowCylinder {
+    float cx = 0, cz = 0;
+    float y_min = 0, y_max = 0;
+    float rx = 0, rz = 0;
+    float alpha = 0;
+};
+// Identifies a character's round shadow volume from its world-space bounding box, polygon count and alpha.
+// Non-circular, oversized, or box-like shadow volumes return false so they stay untouched.
+bool is_character_shadow_volume(LightVec3 lo, LightVec3 hi, int poly_count, float alpha, ShadowCylinder& out);
+
 struct GlowSpot {  // one glowing polygon
     LightVec3 at;
     float size = 0;  // its longest side
