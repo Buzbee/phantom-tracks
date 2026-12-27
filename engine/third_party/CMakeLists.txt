@@ -1514,11 +1514,11 @@ ffcc_patch(shader_3DRenderFS 3DRenderFS.glsl "            oAttr.b = 0;\n        
 ffcc_write_patched(shader_3DRenderFS ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/3DRenderFS.glsl)
 file(READ ${MS}/OpenGL_shaders/3DClearFS.glsl shader_3DClearFS)
 string(REPLACE "\r\n" "\n" shader_3DClearFS "${shader_3DClearFS}")
-ffcc_patch(shader_3DClearFS 3DClearFS.glsl "    oAttr.a = 1;\n" "    oAttr.a = 0; // ffcc patch\n")
+ffcc_patch(shader_3DClearFS 3DClearFS.glsl "    oAttr.a = 1;\n" "    oAttr.a = 0.0; // ffcc patch\n")
 ffcc_write_patched(shader_3DClearFS ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/3DClearFS.glsl)
 file(READ ${MS}/OpenGL_shaders/3DClearBitmapFS.glsl shader_3DClearBitmapFS)
 string(REPLACE "\r\n" "\n" shader_3DClearBitmapFS "${shader_3DClearBitmapFS}")
-ffcc_patch(shader_3DClearBitmapFS 3DClearBitmapFS.glsl "    oAttr.a = 1;\n" "    oAttr.a = 0; // ffcc patch\n")
+ffcc_patch(shader_3DClearBitmapFS 3DClearBitmapFS.glsl "    oAttr.a = 1;\n" "    oAttr.a = 0.0; // ffcc patch\n")
 ffcc_write_patched(shader_3DClearBitmapFS ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/3DClearBitmapFS.glsl)
 # 3DRenderVS: the DS's "depth equal" test (polygon attribute bit 14) passes within a margin (0x200 in Z-buffer mode, 0xFF
 # in W-buffer mode); melonDS's OpenGL renderer uses plain GL_LEQUAL ("TODO: proper 'equal' depth test!" in
