@@ -247,15 +247,12 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                               "el cañón a la mira, la carta y la cámara. A pie nada cambia."));
         r.section = tr("SHIP", "BARCO");
         out.push_back(std::move(r));
-        // (faster sailing: the USA release's addresses only, ph_assist.hpp)
         r = choice(kRowSailSpeed, "ship.sail_speed", tr("Sailing speed", "Velocidad del barco"),
                    {tr("Normal", "Normal"), "1.5x", "2x"},
-                   s.europe ? 0 : std::clamp(s.sail_speed, 0, 2),
-                   s.europe ? tr("How fast the ship sails. USA release only: normal speed on this Europe ROM.",
-                                 "Qué tan rápido navega el barco. Solo edición EE. UU.: velocidad normal en esta ROM europea.")
-                            : tr("How fast the ship sails: 1.5 or 2 times its own speed.",
+                   std::clamp(s.sail_speed, 0, 2),
+                   tr("How fast the ship sails: 1.5 or 2 times its own speed.",
                                  "Qué tan rápido navega el barco: 1.5 o 2 veces su velocidad."),
-                   {true, !s.europe, !s.europe});
+                   {true, true, true});
         out.push_back(std::move(r));
         out.push_back(choice(kRowSeaCam, "ship.sea_camera", tr("Sea camera", "Cámara en el mar"),
                              {tr("Normal", "Normal"), tr("Inverted", "Invertida")},
@@ -266,14 +263,11 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                              tr("Where Gongoron is with you: a tap of LT (R on the keyboard) swaps with him, and B rolls him at an enemy. No tap on his portrait needed.",
                                 "Donde Gongoron te acompaña: un toque de LT (R en el teclado) cambia con él, y B lo hace rodar contra un enemigo. Sin tocar su retrato.")));
         r = toggle(kRowFreeSailing, "ship.free_sailing", tr("Free sailing", "Navegación libre"),
-                   !s.europe && s.free_sailing,
-                   s.europe ? tr("Steer the ship directly at sea. USA release only: classic route mode on this Europe ROM.",
-                                 "Dirige el barco directamente en el mar. Solo edición EE. UU.: modo ruta clásica en esta ROM europea.")
-                            : tr("Steer the ship directly at sea without drawing a route on the Sea Chart; hold Stop to back up (classic route mode when off).",
+                   s.free_sailing,
+                   tr("Steer the ship directly at sea without drawing a route on the Sea Chart; hold Stop to back up (classic route mode when off).",
                                  "Dirige el barco directamente en el mar sin trazar una ruta en la carta náutica; mantén Parar para retroceder (modo ruta clásica si está desactivado)."));
-        if (s.europe) r.reason = tr("USA release only.", "Solo edición EE. UU.");
         out.push_back(std::move(r));
-        const bool free_sea = !s.europe && s.free_sailing;
+        const bool free_sea = s.free_sailing;
         r = toggle(kRowSailingCalls, "ship.sailing_calls", tr("Linebeck's sailing calls", "Avisos de Linebeck al navegar"),
                    !free_sea || s.sailing_calls,
                    tr("\"Hard turn to port!\" and such while you steer. The story, warnings and hits are always heard. "
@@ -488,14 +482,11 @@ void accessibility_rows(const MenuState& s, std::vector<MenuRow>& out) {
                            "en los textos del juego, el aviso de acción, las pistas y este menú. No: sus nombres."));
     out.push_back(std::move(bi));
     // The action prompt and its style: they label what A will do, so they live with the button names.
-    // Both games (ph_prompt.hpp, st_prompt.hpp); Phantom Hourglass's is its USA release's only.
-    const bool eur_only = s.game == MenuGame::PhantomHourglass && s.europe;
+    // Both games (ph_prompt.hpp, st_prompt.hpp).
     MenuRow r = toggle(kRowActionPrompt, "display.action_prompt", tr("Action prompt", "Aviso de acción"),
-               s.action_prompt && !eur_only,
+               s.action_prompt,
                tr("Speak, Read, Lift or Open over what is in front of Link, as A would do it.",
                   "Hablar, Leer, Levantar o Abrir sobre lo que está frente a Link, como haría A."));
-    if (eur_only) r.reason = tr("USA release only: off on this Europe ROM.",
-                                "Solo edición EE. UU.: apagado en esta ROM europea.");
     out.push_back(std::move(r));
     r = choice(kRowPromptStyle, "display.prompt_style", tr("Prompt style", "Estilo del aviso"),
                {tr("Game bubble", "Globo del juego"), tr("Smooth bubble", "Globo suave"),
@@ -503,10 +494,8 @@ void accessibility_rows(const MenuState& s, std::vector<MenuRow>& out) {
                s.prompt_style,
                tr("How the action prompt looks: the game's own speech bubble, a smooth one, a dark one, or outlined words alone.",
                   "Cómo se ve el aviso de acción: el globo del juego, uno suave, uno oscuro o solo texto con contorno."));
-    if (eur_only) r.reason = tr("USA release only: off on this Europe ROM.",
-                                "Solo edición EE. UU.: apagado en esta ROM europea.");
-    else if (!s.action_prompt) r.reason = tr("Turn the Action prompt on first.",
-                                             "Activa primero el Aviso de acción.");
+    if (!s.action_prompt) r.reason = tr("Turn the Action prompt on first.",
+                                        "Activa primero el Aviso de acción.");
     out.push_back(std::move(r));
 }
 
@@ -766,20 +755,20 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
         out.push_back(std::move(m));
     }
 #endif
-    // (the adventure menu: PH's and ST's USA releases, ph_adventure.hpp and st_showcase.hpp)
+    // (the adventure menu and the free camera, ph_*.hpp and st_*.hpp: not on Spirit Tracks' Europe release)
+    const bool usa_only = s.europe && !ph;
     r = toggle(kRowAdventureMenu, "controls.adventure_menu", tr("Adventure menu", "Menú de aventura"),
-               s.adventure_menu && !s.europe,
+               s.adventure_menu && !usa_only,
                tr("The Menu button, Start, Select, V or a controller's D-pad up open one menu with tabs: items, collection, map, "
                   "chart/rail map, fast travel and save.",
                   "El botón Menu, Start, Select, V o la cruceta arriba abren un menú con pestañas: objetos, colección, mapa, carta náutica o mapa de vías, viaje rápido y guardado."));
-    if (s.europe) r.reason = tr("USA release only: off on this Europe ROM.",
+    if (usa_only) r.reason = tr("USA release only: off on this Europe ROM.",
                                 "Solo edición EE. UU.: apagado en esta ROM europea.");
     out.push_back(std::move(r));
-    // (the USA releases' addresses only, ph_freecam.hpp and st_freecam.hpp)
-    r = toggle(kRowFreeCam, "controls.free_camera", tr("Free camera", "Cámara libre"), s.free_cam && !s.europe,
+    r = toggle(kRowFreeCam, "controls.free_camera", tr("Free camera", "Cámara libre"), s.free_cam && !usa_only,
                tr("On foot, the right stick turns the camera around Link (a little in temples).",
                   "A pie, la palanca derecha gira la cámara alrededor de Link (un poco en los templos)."));
-    if (s.europe) r.reason = tr("USA release only: off on this Europe ROM.",
+    if (usa_only) r.reason = tr("USA release only: off on this Europe ROM.",
                                 "Solo edición EE. UU.: apagado en esta ROM europea.");
     out.push_back(std::move(r));
     if (ph) {
@@ -1351,7 +1340,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowMouseCursor: s.mouse_cursor = std::clamp(c, 0, 1); break;
         case kRowDevTab: s.dev_tab = c == 1; break;
         case kRowSailSpeed:
-            if (c < 0 || c > 2 || (c != 0 && s.europe)) return MenuResult::None;
+            if (c < 0 || c > 2) return MenuResult::None;
             s.sail_speed = c;
             break;
         case kRowSeaCam: s.sea_cam_invert = c == 1; break;
@@ -1360,24 +1349,22 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowAutoPuzzles: s.auto_puzzles = c == 1; break;
         case kRowGoron: s.goron_direct = c == 1; break;
         case kRowFreeSailing:
-            if (c == 1 && s.europe) return MenuResult::None;
             s.free_sailing = c == 1;
             break;
         case kRowSailingCalls:
-            if (s.europe || !s.free_sailing) return MenuResult::None;
+            if (!s.free_sailing) return MenuResult::None;
             s.sailing_calls = c == 1;
             break;
         case kRowFreeCam:
-            if (c == 1 && s.europe) return MenuResult::None;
+            if (c == 1 && s.europe && s.game == MenuGame::SpiritTracks) return MenuResult::None;
             s.free_cam = c == 1;
             break;
         case kRowAdventureMenu:
-            if (c == 1 && s.europe) return MenuResult::None;
+            if (c == 1 && s.europe && s.game == MenuGame::SpiritTracks) return MenuResult::None;
             s.adventure_menu = c == 1;
             break;
         case kRowRumble: s.rumble = c == 1; break;
         case kRowActionPrompt:
-            if (c == 1 && s.europe && s.game == MenuGame::PhantomHourglass) return MenuResult::None;
             s.action_prompt = c == 1;
             break;
         case kRowPromptStyle: s.prompt_style = std::clamp(c, 0, 3); break;
