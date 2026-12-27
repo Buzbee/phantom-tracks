@@ -93,16 +93,9 @@ bool is_bright_window(float r, float g, float b, bool lit, bool indoors);
 // gradient), roughly horizontal, and character-sized (not vertical smoke, not a huge floor sheet, not a bright effect).
 bool is_blob_shadow(const LightVec3* v, int n, const TextureLook& seen);
 
-// A character's round shadow volume (DS polygon mode 3, non-zero polygon ID, dark semi-transparent vertical cylinder).
-struct ShadowCylinder {
-    float cx = 0, cz = 0;
-    float y_min = 0, y_max = 0;
-    float rx = 0, rz = 0;
-    float alpha = 0;
-};
-// Identifies a character's round shadow volume from its world-space bounding box, polygon count and alpha.
-// Non-circular, oversized, or box-like shadow volumes return false so they stay untouched.
-bool is_character_shadow_volume(LightVec3 lo, LightVec3 hi, int poly_count, float alpha, ShadowCylinder& out);
+// Fog-aware inverse of a darkened shadow pixel: undoes `(1 - alpha)` only on the un-fogged colour component so
+// fogged surfaces (e.g. snow in a blizzard) never brighten past the fog colour.
+LightVec3 lift_shadow_with_fog(LightVec3 color, float alpha, float remove_blob, float fog, LightVec3 fog_color);
 
 // DS hardware fog density (0..1) at world depth `w` (in 0..4096), matching GPU3D's fog table lookup.
 float ds_fog_density(float w, uint32_t fog_offset, uint32_t fog_shift, const uint8_t table[34]);

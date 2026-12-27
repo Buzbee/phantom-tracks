@@ -268,16 +268,14 @@ static void test_blob_shadow() {
     // Tiny dark speck must not match.
     const LightVec3 tiny[4] = {{0, 0, 0}, {0.05f, 0, 0}, {0.05f, 0, 0.05f}, {0, 0, 0.05f}};
     CHECK(!is_blob_shadow(tiny, 4, black_soft));
-    // ST character shadow volume (16-sided vertical cylinder, dark semi-transparent).
-    ShadowCylinder cyl;
-    CHECK(is_character_shadow_volume({7.25f, -0.80f, -12.45f}, {7.83f, 0.70f, -11.77f}, 48, 11.0f / 31.0f, cyl));
-    CHECK(near_to(cyl.cx, 7.54f, 0.01f) && near_to(cyl.cz, -12.11f, 0.01f) && near_to(cyl.alpha, 11.0f / 31.0f, 0.01f));
-    // Non-circular (long bridge/wall) shadow volume must not match.
-    CHECK(!is_character_shadow_volume({0, -1, 0}, {4.0f, 1, 0.6f}, 24, 0.35f, cyl));
-    // Oversized room shadow volume must not match.
-    CHECK(!is_character_shadow_volume({-5, -1, -5}, {5, 1, 5}, 48, 0.35f, cyl));
-    // Low-poly box (6 quads) must not match.
-    CHECK(!is_character_shadow_volume({0, -1, 0}, {0.6f, 1, 0.6f}, 6, 0.35f, cyl));
+    // Fog-aware shadow lifting: no fog divides directly; full fog stays at fog colour; partial fog recovers exact ground+fog.
+    const LightVec3 ground{0.50f, 0.55f, 0.60f}, fog_col{0.85f, 0.88f, 0.92f};
+    const float alpha = 11.0f / 31.0f;
+    CHECK(near_to(lift_shadow_with_fog(ground * (1.0f - alpha), alpha, 1.0f, 0.0f, fog_col), ground));
+    CHECK(near_to(lift_shadow_with_fog(fog_col, alpha, 1.0f, 1.0f, fog_col), fog_col));
+    const LightVec3 fogged_shadow = ground * (1.0f - alpha) * 0.3f + fog_col * 0.7f;
+    const LightVec3 fogged_ground = ground * 0.3f + fog_col * 0.7f;
+    CHECK(near_to(lift_shadow_with_fog(fogged_shadow, alpha, 1.0f, 0.7f, fog_col), fogged_ground));
 }
 
 static void test_indoors_and_sun_style() {

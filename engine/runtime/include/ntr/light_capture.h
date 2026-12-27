@@ -48,5 +48,6 @@ inline int light_scene_of(uint32_t attr) { return int((attr & kLightAttrMask) >>
 // the FfccPost3DHook of the OpenGL renderer.
 extern bool (*FfccLightTexture)(void* renderer, uint32_t texparam, uint32_t texpal, unsigned* texture, uint32_t* layer);
 extern void* FfccLightRenderer;
+extern unsigned FfccLightAttrTex;  // AttrBufferTex: .b = fog flag, .a = stencil-tested shadow volume alpha
 
 }  // namespace melonDS
