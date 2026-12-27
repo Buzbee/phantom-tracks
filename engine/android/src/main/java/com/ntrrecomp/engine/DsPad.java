@@ -487,8 +487,10 @@ public final class DsPad extends View {
             end = Math.max(end, (c.x + c.r) * unit());
             bottom = Math.max(bottom, cy(c) + c.r * unit());
         }
-        return CornerTools.shift(start, end, bottom, (getWidth() - pictureWidth()) / 2f,
-                (getHeight() - 192f * pictureScale()) / 2f, pictureScale(), atSea && singleShown);
+        final float across = singleShown && wideMode != 0 ? CornerTools.singleAcross(getWidth(), getHeight()) : pictureAcross();
+        final float scale = Math.min(getWidth() / across, getHeight() / 192f);
+        return CornerTools.shift(start, end, bottom, (getWidth() - across * scale) / 2f,
+                (getHeight() - 192f * scale) / 2f, scale, atSea && singleShown);
     }
 
     private float cy(Control c) {

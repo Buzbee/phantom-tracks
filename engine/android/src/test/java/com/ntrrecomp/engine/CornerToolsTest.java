@@ -42,4 +42,24 @@ public class CornerToolsTest {
                 }
         assertTrue("21:9 on a phone is over it", row(2280, 1080, 448, false)[0] > 0);
     }
+
+    /** Single fills the window whichever shape is picked; the buttons' size still goes by the picked one. */
+    @Test
+    public void singleFillsTheWindow() {
+        assertEquals(256, CornerTools.singleAcross(1536, 2048), 0);
+        assertEquals(682, CornerTools.singleAcross(5000, 1000), 0);
+        for (float[] p : new float[][] {{2280, 1080}, {2400, 1080}, {2712, 1220}, {1920, 1080}, {1280, 800}, {2048, 1536}}) {
+            final float w = p[0], h = p[1], across = CornerTools.singleAcross(w, h), scale = Math.min(w / across, h / 192);
+            for (float picked : new float[] {308, 342, 448})
+                for (boolean sea : new boolean[] {false, true}) {
+                    final float bar = (w - picked * Math.min(w / picked, h / 192)) / 2;
+                    final float unit = Math.min(h, Math.max(RAIL * h, bar) / REACH), start = (FIRST - R) * unit;
+                    final float s = CornerTools.shift(start, (LAST + R) * unit, Y * h + R * unit, (w - across * scale) / 2,
+                            (h - 192 * scale) / 2, scale, sea);
+                    final float right = (start + s) / scale, left = ((LAST + R) * unit + s) / scale;
+                    assertTrue("item " + picked + " " + w, right > (sea ? 98 + 30 : 50));
+                    assertTrue("hearts " + picked + " " + w, across - left > (sea ? 84 : 100));
+                }
+        }
+    }
 }

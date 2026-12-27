@@ -9,7 +9,16 @@ final class CornerTools {
     // The item with "Put Away" under it is 50 wide, the whistle's cord less. The minimap is 98, its words up to 30 more.
     private static final float ITEM = 54, SEA_MAP = 132;
 
+    // The widest picture the Single layout draws: 32:9 (kOneViewMaxExtra in frontend/src/single_screen.hpp).
+    private static final float SINGLE_MAX = 256 + 2 * 213;
+
     private CornerTools() {}
+
+    /** The picture's width in the DS's pixels in the Single layout with Widescreen on, whichever shape is picked: it
+     *  fills the window (single_wide_extra in frontend/src/single_screen.hpp). */
+    static float singleAcross(float width, float height) {
+        return Math.max(256, Math.min(SINGLE_MAX, 192 * width / height));
+    }
 
     /**
      * How far the row moves in from the right.
