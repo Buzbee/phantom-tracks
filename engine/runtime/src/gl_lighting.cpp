@@ -137,7 +137,8 @@ float wrap(float v, int repeat, int mirror) {
 }
 void main() {
     ivec2 size = textureSize(uDepth, 0);
-    if (vDepth > texelFetch(uDepth, min(ivec2(gl_FragCoord.xy) * 2, size - 1), 0).r * 4096.0 * 1.01 + 0.03) discard;
+    float d = texelFetch(uDepth, min(ivec2(gl_FragCoord.xy) * 2, size - 1), 0).r * 4096.0;
+    if (vDepth > (uSolid == 2 ? d * 1.002 : d * 1.01 + 0.03)) discard;
     vec4 t = vec4(1.0);
     if (uLayer >= 0) {
         vec3 at = vec3(wrap(vTex.x, uWrap.x, uWrap.z), wrap(vTex.y, uWrap.y, uWrap.w), float(uLayer));
