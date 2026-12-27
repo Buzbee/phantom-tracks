@@ -623,7 +623,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "smooth_cuts=" << (s.smooth_cuts ? 1 : 0) << "\n";
     f << "cinema_bars=" << s.cinema_bars << "\n";
     f << "cinema_dof=" << s.cinema_dof << "\n";
-    if (s.rt_light) f << "rt_light=1\n";
+    f << "rt_light=" << (s.rt_light ? 1 : 0) << "\n";
     f << "screen_filter=" << s.screen_filter << "\n";
     f << "filter_strength=" << s.filter_strength << "\n";
     f << "master_volume=" << s.master_volume << "\n";
@@ -3975,6 +3975,7 @@ private:
             ms.smooth_cuts = view.smooth_cuts;
             ms.cinema_bars = view.cinema_bars;
             ms.cinema_dof = view.cinema_dof;
+            ms.rt_light = view.rt_light;
             ms.screen_filter = view.screen_filter;
             ms.filter_strength = view.filter_strength;
             ms.master_volume = view.master_volume;
@@ -6021,6 +6022,7 @@ int main(int argc, char** argv) {
         ms.smooth_cuts = settings.smooth_cuts;
         ms.cinema_bars = settings.cinema_bars;
         ms.cinema_dof = settings.cinema_dof;
+        ms.rt_light = settings.rt_light;
         ms.screen_filter = settings.screen_filter;
         ms.filter_strength = settings.filter_strength;
         ms.master_volume = settings.master_volume;
@@ -6158,6 +6160,7 @@ int main(int argc, char** argv) {
         settings.smooth_cuts = ms.smooth_cuts;
         settings.cinema_bars = std::clamp(ms.cinema_bars, 0, 2);
         settings.cinema_dof = std::clamp(ms.cinema_dof, 0, 2);
+        settings.rt_light = ms.rt_light;
         settings.screen_filter = std::clamp(ms.screen_filter, 0, ntr::kScreenFilterCount - 1);
         settings.filter_strength = std::clamp(ms.filter_strength, 0, 100);
         settings.master_volume = std::clamp(ms.master_volume, 0, 100);
@@ -7517,6 +7520,8 @@ int main(int argc, char** argv) {
             settings.cinema_bars = want, changed = true;
         if (const int want = ntr::pad::cinema_dof.exchange(-1); want >= 0 && want <= 2 && want != settings.cinema_dof)
             settings.cinema_dof = want, changed = true;
+        if (const int want = ntr::pad::rt_light.exchange(-1); want >= 0 && (want != 0) != settings.rt_light)
+            settings.rt_light = want != 0, changed = true;
         if (const int want = ntr::pad::frame_rate.exchange(-1); want >= 0 && want <= 5) {
             ntr::pad::interpolate.exchange(-1);
             if (want != settings.frame_rate || (want > 0) != settings.interp) {

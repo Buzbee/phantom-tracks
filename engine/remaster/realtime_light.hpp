@@ -11,28 +11,30 @@
 
 namespace ntr::remaster {
 
-struct Vec3 {
+struct LightVec3 {
     float x = 0, y = 0, z = 0;
 };
-inline Vec3 operator+(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
-inline Vec3 operator-(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
-inline Vec3 operator*(Vec3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
-inline float dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-inline Vec3 cross(Vec3 a, Vec3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
-Vec3 normalized(Vec3 v);  // (0, 1, 0) for no direction
+inline LightVec3 operator+(LightVec3 a, LightVec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+inline LightVec3 operator-(LightVec3 a, LightVec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+inline LightVec3 operator*(LightVec3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
+inline float dot(LightVec3 a, LightVec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline LightVec3 cross(LightVec3 a, LightVec3 b) {
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+LightVec3 normalized(LightVec3 v);  // (0, 1, 0) for no direction
 
 // ---- from the picture back to the world ----------------------------------------------------------------------------
 // The DS draws a point p of the world at clip = p camera projection (row vectors). Everything the lighting reads is in
 // (X, Y, w): X and Y the clip coordinates, w the depth the DS keeps in its w-buffer. Unproject takes those to the world:
 // world = X x + Y y + w depth + origin. Works for any affine camera and perspective projection.
 struct Unproject {
-    Vec3 x, y, depth, origin;
-    Vec3 operator()(float cx, float cy, float w) const { return x * cx + y * cy + depth * w + origin; }
-    Vec3 eye() const { return origin; }        // (the world's point with X = Y = w = 0, when the projection has no offset)
-    Vec3 forward() const { return normalized(depth); }
+    LightVec3 x, y, depth, origin;
+    LightVec3 operator()(float cx, float cy, float w) const { return x * cx + y * cy + depth * w + origin; }
+    LightVec3 eye() const { return origin; }  // (the world's point with X = Y = w = 0, when the projection has no offset)
+    LightVec3 forward() const { return normalized(depth); }
     bool mirrored() const { return dot(x, cross(y, depth)) < 0; }
-    Vec3 back(Vec3 p) const;             // the way round: a point of the world as (X, Y, w)
-    bool in_picture(Vec3 p) const;       // (a little inside its edges)
+    LightVec3 back(LightVec3 p) const;  // the way round: a point of the world as (X, Y, w)
+    bool in_picture(LightVec3 p) const;  // (a little inside its edges)
 };
 // `camera` and `projection`: row-major 4x4 as the DS loads them (as numbers, not 20.12); `x_scale`: what X was multiplied
 // by after the projection (widescreen). False when they cannot be inverted.
@@ -41,19 +43,20 @@ bool make_unproject(const float camera[16], const float projection[16], float x_
 // Whether the DS would draw this side of a polygon to someone looking along `travel` (the light's way): `front`, `back`:
 // the sides it draws (attribute bits 7 and 6). The games' rooms have ceilings that are only drawn from below; the player
 // looks through them from above, and so must the light.
-bool drawn_along(Vec3 a, Vec3 b, Vec3 c, Vec3 travel, bool front, bool back, bool mirrored);
-// A huge flat horizontal sheet (an ocean horizon plane, a room's base floor) sits at the bottom of the world and casts
-// no real shadow, but where it overlaps an animated wave or terrain mesh it shadows the dips below it.
-bool is_flat_sheet(const Vec3* v, int n);
+bool drawn_along(LightVec3 a, LightVec3 b, LightVec3 c, LightVec3 travel, bool front, bool back, bool mirrored);
+// A huge flat horizontal sheet at the bottom of the scene (an ocean horizon plane, a room's base floor) casts no real
+// shadow, but where it overlaps an animated wave or terrain mesh it shadows the dips below it. Roofs and bridges sit
+// above `floor_y` and still cast shadows.
+bool is_flat_sheet(const LightVec3* v, int n, float floor_y);
 
 // ---- the sun's shadow map ------------------------------------------------------------------------------------------
 struct ShadowView {
-    float m[16] = {};      // column-major, world to the shadow map's clip space (-1 to 1)
-    float texel = 0;       // the world size of one of its pixels
+    float m[16] = {};  // column-major, world to the shadow map's clip space (-1 to 1)
+    float texel = 0;   // the world size of one of its pixels
 };
 // The light from `to_sun`, over a square of `extent` world units to each side of `focus` and `depth` along the light.
 // The square moves in whole pixels of the map, so shadows hold still while the camera moves.
-ShadowView snapped_shadow_view(Vec3 focus, Vec3 to_sun, float extent, float depth, int resolution);
+ShadowView snapped_shadow_view(LightVec3 focus, LightVec3 to_sun, float extent, float depth, int resolution);
 
 // ---- lights found in the scene -------------------------------------------------------------------------------------
 // What a texture looks like: its mean colour (weighted by how solid each point is), 0 to 1, and how much of it is
@@ -72,14 +75,14 @@ float glow_of(const TextureLook& t);
 bool burns(const TextureLook& t, bool lit, bool moves);
 
 struct GlowSpot {  // one glowing polygon
-    Vec3 at;
+    LightVec3 at;
     float size = 0;  // its longest side
     float glow = 0;
-    Vec3 color;
+    LightVec3 color;
 };
 struct PointLight {
-    Vec3 at;
-    Vec3 color;        // (its brightest channel is 1)
+    LightVec3 at;
+    LightVec3 color;     // (its brightest channel is 1)
     float strength = 0;  // 0 to 1: how far faded in
     float radius = 0;
 };
@@ -92,13 +95,13 @@ class LightTracker {
 public:
     static constexpr int kMax = 8;
     static constexpr float kMerge = 1.25f;  // world units
-    static constexpr int kHold = 600;        // emulated frames an unseen light outside the picture stays
-    static constexpr float kJump = 6.0f;     // `focus` going further than this at once: another place, all lights go
+    static constexpr int kHold = 600;       // emulated frames an unseen light outside the picture stays
+    static constexpr float kJump = 6.0f;    // `focus` going further than this at once: another place, all lights go
     void reset() { lights_.clear(); }
     // `steps`: the emulated frames since the last call (0: the same moment drawn again, places only). `focus`: what the
     // camera looks at (the nearest lights to it are kept when there are too many).
     // `view`: the picture's, to know what is outside it (nullptr: nothing is).
-    void update(const std::vector<GlowSpot>& spots, int steps, Vec3 focus, const Unproject* view = nullptr);
+    void update(const std::vector<GlowSpot>& spots, int steps, LightVec3 focus, const Unproject* view = nullptr);
     std::vector<PointLight> lights() const;  // at most kMax, all with strength > 0
 
 private:
@@ -108,7 +111,31 @@ private:
         int held = 0;  // emulated frames since it was last seen
     };
     std::vector<Track> lights_;
-    Vec3 focus_;
+    LightVec3 focus_;
+};
+
+// Per-scene eased mean depth and light tracker: when both screens show 3D in turn, each scene keeps its own mean depth,
+// elapsed-frame count and point lights instead of resetting the other on every camera jump.
+class SceneLights {
+public:
+    static constexpr int kMaxScenes = 4;
+    void reset();
+    void frame();  // once per emulated frame
+    float update(float raw_mean, const Unproject& u, const std::vector<GlowSpot>& spots,
+                 std::vector<PointLight>& out_lights);
+
+private:
+    struct Slot {
+        LightTracker tracker;
+        LightVec3 focus;
+        float mean = 0;
+        int steps = 0;
+        uint64_t last_use = 0;
+        bool active = false;
+    };
+    Slot slots_[kMaxScenes];
+    uint64_t clock_ = 0;
+    uint64_t last_alloc_clock_ = 0;
 };
 
 }  // namespace ntr::remaster

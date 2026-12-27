@@ -5,9 +5,9 @@
 
 namespace ntr::remaster {
 
-Vec3 normalized(Vec3 v) {
+LightVec3 normalized(LightVec3 v) {
     const float n = std::sqrt(dot(v, v));
-    return n < 1e-9f ? Vec3{0, 1, 0} : v * (1.0f / n);
+    return n < 1e-9f ? LightVec3{0, 1, 0} : v * (1.0f / n);
 }
 
 bool make_unproject(const float cam[16], const float proj[16], float x_scale, Unproject& out) {
@@ -29,7 +29,7 @@ bool make_unproject(const float cam[16], const float proj[16], float x_scale, Un
             const int r1 = (k + 1) % 3, r2 = (k + 2) % 3, k1 = (r + 1) % 3, k2 = (r + 2) % 3;
             i[r][k] = (c[r1][k1] * c[r2][k2] - c[r1][k2] * c[r2][k1]) / det;
         }
-    const auto row = [&](int r) { return Vec3{float(i[r][0]), float(i[r][1]), float(i[r][2])}; };
+    const auto row = [&](int r) { return LightVec3{float(i[r][0]), float(i[r][1]), float(i[r][2])}; };
     out.x = row(0), out.y = row(1), out.depth = row(2);
     double o[3];
     for (int k = 0; k < 3; k++) o[k] = -(c[3][0] * i[0][k] + c[3][1] * i[1][k] + c[3][2] * i[2][k]);
@@ -37,41 +37,41 @@ bool make_unproject(const float cam[16], const float proj[16], float x_scale, Un
     return true;
 }
 
-Vec3 Unproject::back(Vec3 p) const {
-    const Vec3 v = p - origin;
+LightVec3 Unproject::back(LightVec3 p) const {
+    const LightVec3 v = p - origin;
     const float det = dot(x, cross(y, depth));
     if (det == 0) return {};
-    return Vec3{dot(v, cross(y, depth)), dot(x, cross(v, depth)), dot(x, cross(y, v))} * (1 / det);
+    return LightVec3{dot(v, cross(y, depth)), dot(x, cross(v, depth)), dot(x, cross(y, v))} * (1 / det);
 }
 
-bool Unproject::in_picture(Vec3 p) const {
-    const Vec3 c = back(p);
+bool Unproject::in_picture(LightVec3 p) const {
+    const LightVec3 c = back(p);
     return c.z > 0 && std::fabs(c.x) < c.z * 0.95f && std::fabs(c.y) < c.z * 0.95f;
 }
 
-bool drawn_along(Vec3 a, Vec3 b, Vec3 c, Vec3 travel, bool front, bool back, bool mirrored) {
+bool drawn_along(LightVec3 a, LightVec3 b, LightVec3 c, LightVec3 travel, bool front, bool back, bool mirrored) {
     // (GPU3D's culling: b . ((a - b) x (c - b)) in (X, Y, w), below 0 for the front)
     float side = dot(travel, cross(a - b, c - b));
     if (mirrored) side = -side;
     return side < 0 ? front : side > 0 && back;
 }
 
-bool is_flat_sheet(const Vec3* v, int n) {
+bool is_flat_sheet(const LightVec3* v, int n, float floor_y) {
     if (n < 3) return false;
     float lo_y = v[0].y, hi_y = v[0].y, span2 = 0;
     for (int i = 0; i < n; i++) {
         lo_y = std::min(lo_y, v[i].y);
         hi_y = std::max(hi_y, v[i].y);
-        const Vec3 e = v[(i + 1) % n] - v[i];
+        const LightVec3 e = v[(i + 1) % n] - v[i];
         span2 = std::max(span2, dot(e, e));
     }
-    return (hi_y - lo_y) < 0.05f && span2 > 12.0f * 12.0f;
+    return (hi_y - lo_y) < 0.05f && span2 > 12.0f * 12.0f && hi_y <= floor_y + 1.0f;
 }
 
-ShadowView snapped_shadow_view(Vec3 focus, Vec3 to_sun, float extent, float depth, int resolution) {
-    const Vec3 forward = normalized(to_sun) * -1.0f;
-    const Vec3 up0 = std::fabs(forward.y) > 0.95f ? Vec3{0, 0, 1} : Vec3{0, 1, 0};
-    const Vec3 right = normalized(cross(up0, forward)), up = normalized(cross(forward, right));
+ShadowView snapped_shadow_view(LightVec3 focus, LightVec3 to_sun, float extent, float depth, int resolution) {
+    const LightVec3 forward = normalized(to_sun) * -1.0f;
+    const LightVec3 up0 = std::fabs(forward.y) > 0.95f ? LightVec3{0, 0, 1} : LightVec3{0, 1, 0};
+    const LightVec3 right = normalized(cross(up0, forward)), up = normalized(cross(forward, right));
     ShadowView v;
     v.texel = 2 * extent / float(resolution);
     const float x = std::floor(dot(focus, right) / v.texel) * v.texel, y = std::floor(dot(focus, up) / v.texel) * v.texel;
@@ -97,13 +97,13 @@ bool fire_coloured(float r, float g, float b) { return r > 0.75f && g < r && b <
 
 bool burns(const TextureLook& t, bool lit, bool moves) { return !lit && t.vivid > (moves ? 0.35f : 0.7f); }
 
-void LightTracker::update(const std::vector<GlowSpot>& spots, int steps, Vec3 focus, const Unproject* view) {
-    if (const Vec3 d = focus - focus_; dot(d, d) > kJump * kJump) lights_.clear();
+void LightTracker::update(const std::vector<GlowSpot>& spots, int steps, LightVec3 focus, const Unproject* view) {
+    if (const LightVec3 d = focus - focus_; dot(d, d) > kJump * kJump) lights_.clear();
     focus_ = focus;
     struct Cluster {
-        Vec3 sum, color;
+        LightVec3 sum, color;
         float weight = 0, size = 0;
-        Vec3 at() const { return sum * (1 / weight); }
+        LightVec3 at() const { return sum * (1 / weight); }
     };
     std::vector<Cluster> clusters;
     for (const GlowSpot& s : spots) {
@@ -111,7 +111,7 @@ void LightTracker::update(const std::vector<GlowSpot>& spots, int steps, Vec3 fo
         if (!(w > 0)) continue;
         Cluster* c = nullptr;
         for (Cluster& k : clusters) {
-            const Vec3 d = k.at() - s.at;
+            const LightVec3 d = k.at() - s.at;
             if (dot(d, d) < kMerge * kMerge) {
                 c = &k;
                 break;
@@ -122,14 +122,14 @@ void LightTracker::update(const std::vector<GlowSpot>& spots, int steps, Vec3 fo
     }
     for (Track& t : lights_) t.seen = false;
     for (const Cluster& c : clusters) {
-        const Vec3 at = c.at();
-        Vec3 color = c.color * (1 / c.weight);
+        const LightVec3 at = c.at();
+        LightVec3 color = c.color * (1 / c.weight);
         color = color * (1 / std::max({color.x, color.y, color.z, 1e-3f}));
         const float radius = std::clamp(c.size * 4.0f, 3.0f, 9.0f);
         Track* best = nullptr;
         float best_d = kMerge * kMerge;
         for (Track& t : lights_) {
-            const Vec3 d = t.l.at - at;
+            const LightVec3 d = t.l.at - at;
             if (!t.seen && dot(d, d) < best_d) best = &t, best_d = dot(d, d);
         }
         if (!best) {
@@ -154,7 +154,7 @@ void LightTracker::update(const std::vector<GlowSpot>& spots, int steps, Vec3 fo
     }
     std::erase_if(lights_, [](const Track& t) { return !t.seen && t.l.strength <= 0; });
     std::stable_sort(lights_.begin(), lights_.end(), [&](const Track& a, const Track& b) {
-        const Vec3 da = a.l.at - focus, db = b.l.at - focus;
+        const LightVec3 da = a.l.at - focus, db = b.l.at - focus;
         return dot(da, da) < dot(db, db);
     });
 }
@@ -164,6 +164,80 @@ std::vector<PointLight> LightTracker::lights() const {
     for (const Track& t : lights_)
         if (t.l.strength > 0 && int(out.size()) < kMax) out.push_back(t.l);
     return out;
+}
+
+void SceneLights::reset() {
+    for (Slot& s : slots_) {
+        s.tracker.reset();
+        s.mean = 0;
+        s.steps = 0;
+        s.last_use = 0;
+        s.active = false;
+    }
+    clock_ = 0;
+    last_alloc_clock_ = 0;
+}
+
+void SceneLights::frame() {
+    clock_++;
+    for (Slot& s : slots_) {
+        if (!s.active) continue;
+        s.steps++;
+        if (clock_ - s.last_use > uint64_t(LightTracker::kHold)) {
+            s.active = false;
+            s.tracker.reset();
+            s.mean = 0;
+            s.steps = 0;
+        }
+    }
+}
+
+float SceneLights::update(float raw_mean, const Unproject& u, const std::vector<GlowSpot>& spots,
+                          std::vector<PointLight>& out_lights) {
+    const LightVec3 raw_focus = u(0, 0, raw_mean);
+    Slot* chosen = nullptr;
+    float best_d2 = LightTracker::kJump * LightTracker::kJump;
+    for (Slot& s : slots_) {
+        if (!s.active) continue;
+        const LightVec3 d = raw_focus - s.focus;
+        const float d2 = dot(d, d);
+        if (d2 <= best_d2) {
+            best_d2 = d2;
+            chosen = &s;
+        }
+    }
+    if (chosen) {
+        chosen->mean = chosen->mean <= 0 || std::fabs(raw_mean - chosen->mean) > chosen->mean * 0.5f
+                           ? raw_mean
+                           : chosen->mean + (raw_mean - chosen->mean) * 0.1f;
+        const LightVec3 focus = u(0, 0, chosen->mean);
+        chosen->focus = focus;
+        chosen->tracker.update(spots, chosen->steps, focus, &u);
+        chosen->steps = 0;
+        chosen->last_use = clock_;
+        out_lights = chosen->tracker.lights();
+        return chosen->mean;
+    }
+    // New scene (second 3D screen or teleport): pick an empty slot or evict the least recently used one.
+    Slot* slot = &slots_[0];
+    for (Slot& s : slots_) {
+        if (!s.active) {
+            slot = &s;
+            break;
+        }
+        if (s.last_use < slot->last_use) slot = &s;
+    }
+    slot->tracker.reset();
+    slot->active = true;
+    slot->mean = raw_mean;
+    slot->focus = raw_focus;
+    slot->steps = 0;
+    slot->last_use = clock_;
+    const int init_steps = clock_ > last_alloc_clock_ ? int(std::min<uint64_t>(clock_ - last_alloc_clock_, 8)) : 1;
+    last_alloc_clock_ = clock_;
+    slot->tracker.update(spots, init_steps, raw_focus, &u);
+    out_lights = slot->tracker.lights();
+    return slot->mean;
 }
 
 }  // namespace ntr::remaster

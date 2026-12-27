@@ -314,6 +314,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetCinema)(JNIE
     ntr::pad::cinema_dof.store(std::clamp(int(dof), 0, 2));
 }
 
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetLighting)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::rt_light.store(on != JNI_FALSE ? 1 : 0);
+}
+
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSailSpeed)(JNIEnv*, jclass, jint speed) {
     ntr::pad::sail_speed.store(std::clamp(int(speed), 0, 2));
 }

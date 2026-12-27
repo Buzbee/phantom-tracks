@@ -1360,6 +1360,30 @@ void spanish_ui() {
     CHECK(build_rows(s, MenuTab::Game, MenuPage::Main, -1)[0].label == "Resume");
 }
 
+static void rt_light_row() {
+    for (MenuGame g : {MenuGame::PhantomHourglass, MenuGame::SpiritTracks}) {
+        MenuState s;
+        s.game = g;
+        CHECK(!s.rt_light);  // off by default
+        // Disabled on Software and Compute renderers.
+        for (bool comp : {false, true}) {
+            s.gpu = comp;
+            s.compute = comp;
+            const auto rows = build_rows(s, MenuTab::Graphics, MenuPage::Main, -1);
+            const auto it = std::find_if(rows.begin(), rows.end(), [](const MenuRow& r) { return r.id == kRowRtLight; });
+            CHECK(it != rows.end() && !it->usable() && it->chosen == 0);
+            CHECK(choose_row(kRowRtLight, 1, s) == MenuResult::None && !s.rt_light);
+        }
+        // Usable on OpenGL renderer and toggles cleanly.
+        s.gpu = true, s.compute = false;
+        const auto rows = build_rows(s, MenuTab::Graphics, MenuPage::Main, -1);
+        const auto it = std::find_if(rows.begin(), rows.end(), [](const MenuRow& r) { return r.id == kRowRtLight; });
+        CHECK(it != rows.end() && it->usable() && it->chosen == 0);
+        CHECK(choose_row(kRowRtLight, 1, s) == MenuResult::Changed && s.rt_light);
+        CHECK(choose_row(kRowRtLight, 0, s) == MenuResult::Changed && !s.rt_light);
+    }
+}
+
 int main(int argc, char** argv) {
     load_font();
     if (argc == 3 && std::strcmp(argv[1], "--write") == 0) {
@@ -1377,6 +1401,7 @@ int main(int argc, char** argv) {
     old_rows_kept();
     choices();
     carried_rows();
+    rt_light_row();
     input();
     repeat();
     mouse();

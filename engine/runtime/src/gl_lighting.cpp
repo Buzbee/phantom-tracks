@@ -14,8 +14,8 @@
 namespace ntr {
 namespace {
 
+using remaster::LightVec3;
 using remaster::Unproject;
-using remaster::Vec3;
 
 #ifdef __ANDROID__
 constexpr const char* kHeader =
@@ -27,7 +27,7 @@ constexpr const char* kHeader = "#version 330 core\n";
 constexpr int kShadowSize = 2048;
 #endif
 
-const Vec3 kToSun{0.38f, 0.82f, 0.43f};  // (engine/remaster's sun: high, from the right and the front)
+const LightVec3 kToSun{0.38f, 0.82f, 0.43f};  // (engine/remaster's sun: high, from the right and the front)
 
 // NTR_LIGHT_DEBUG: 1 the shadow alone, 2 the surfaces' directions, 3 the point lights alone, 4 what is left out (red),
 // 5 nothing done, 6 the lit picture (with the log lines), 7 what gives light itself and takes no shadow; 9: each in turn,
@@ -338,7 +338,7 @@ struct KeepState {
     }
 };
 
-Vec3 to_world(const Unproject& u, const int32_t p[3]) {
+LightVec3 to_world(const Unproject& u, const int32_t p[3]) {
     constexpr float k = 1.0f / 4096;
     return u(float(p[0]) * k, float(p[1]) * k, float(p[2]) * k);
 }
@@ -379,14 +379,14 @@ void GlLighting::forget() {
     glow_program_ = glow_tex_ = glow_fb_ = 0;
     w_ = h_ = 0, failed_ = false;
     looks_.clear();
-    tracker_.reset();
+    scenes_.reset();
 }
 
 bool GlLighting::set(bool on) {
     if (on == on_) return false;
     on_ = on;
     melonDS::FfccLightCapture = on;
-    if (!on) tracker_.reset();
+    if (!on) scenes_.reset();
     return true;
 }
 
@@ -563,7 +563,7 @@ void GlLighting::draw_glows(unsigned depth, const float viewport[4], int w, int 
 }
 
 // The scene's shadow casters as triangles in the world, by texture, and its glowing polygons.
-void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, const Unproject& u) {
+void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, const Unproject& u, float floor_y) {
     vertices_.clear();
     batches_.clear();
     spots_.clear();
@@ -575,7 +575,7 @@ void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, cons
     };
     static thread_local std::vector<Item> items;
     items.clear();
-    const Vec3 travel = kToSun * -1.0f;
+    const LightVec3 travel = kToSun * -1.0f;
     const bool mirrored = u.mirrored(), tell = debug_view() && logged_ % 60 == 0;
     for (const melonDS::FfccLightPoly& p : s.polys) {
         const int format = texture_format(p.texparam), alpha = int((p.attr >> 16) & 31);
@@ -594,11 +594,11 @@ void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, cons
                 log("lighting: see-through: format %d alpha %d, %.2f %.2f %.2f soft %.2f, corner %d %d %d, glow %.2f\n", format, alpha,
                     double(t.r), double(t.g), double(t.b), double(t.soft), p.color[0], p.color[1], p.color[2], double(glow));
             if (glow <= 0) continue;
-            Vec3 c[4], mid;
+            LightVec3 c[4], mid;
             for (int i = 0; i < p.n; i++) c[i] = to_world(u, p.pos[i]), mid = mid + c[i] * (1.0f / float(p.n));
             float side = 0;
             for (int i = 0; i < p.n; i++) {
-                const Vec3 e = c[(i + 1) % p.n] - c[i];
+                const LightVec3 e = c[(i + 1) % p.n] - c[i];
                 side = std::max(side, std::sqrt(remaster::dot(e, e)));
             }
             if (side < 0.15f || side > 4.0f) continue;  // (sparks; sheets of light, water)
@@ -608,7 +608,7 @@ void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, cons
         if (format != 0) {
             Look& l = look_of(gpu, p.texparam, p.texpal);
             if (l.look.vivid > 0.2f) {
-                const Vec3 at = to_world(u, p.pos[0]), off = at - l.at;
+                const LightVec3 at = to_world(u, p.pos[0]), off = at - l.at;
                 if (remaster::dot(off, off) < 1e-3f) {
                     if (l.on[0] != p.tex[0][0] || l.on[1] != p.tex[0][1]) l.moves = 120;
                 } else if (l.sample != pictures_) {
@@ -626,9 +626,9 @@ void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, cons
             }
         }
         const bool holes = format != 0 && has_holes(p.texparam);
-        Vec3 c[4];
+        LightVec3 c[4];
         for (int i = 0; i < p.n; i++) c[i] = to_world(u, p.pos[i]);
-        if (remaster::is_flat_sheet(c, p.n)) continue;
+        if (remaster::is_flat_sheet(c, p.n, floor_y)) continue;
         if (!remaster::drawn_along(c[0], c[1], c[2], travel, p.attr >> 7 & 1, p.attr >> 6 & 1, mirrored)) continue;
         items.push_back({holes ? (uint64_t(p.texpal) << 32) | (p.texparam & 0x3FFFFFFF) : 0, &p});
     }
@@ -638,7 +638,7 @@ void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, cons
         if (batches_.empty() || batches_.back().texture != it.key)
             batches_.push_back({it.key, p.texparam, int(vertices_.size() / 5), 0});
         const float iw = 1.0f / float(16 * (8 << ((p.texparam >> 20) & 7))), ih = 1.0f / float(16 * (8 << ((p.texparam >> 23) & 7)));
-        Vec3 c[4];
+        LightVec3 c[4];
         for (int i = 0; i < p.n; i++) c[i] = to_world(u, p.pos[i]);
         const auto put = [&](int i) { vertices_.insert(vertices_.end(), {c[i].x, c[i].y, c[i].z, float(p.tex[i][0]) * iw, float(p.tex[i][1]) * ih}); };
         put(0), put(1), put(2);
@@ -648,7 +648,7 @@ void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, cons
 }
 
 void GlLighting::frame() {
-    steps_++;
+    scenes_.frame();
     g_frame++;
 }
 
@@ -670,34 +670,34 @@ void GlLighting::post(melonDS::GPU& gpu, unsigned color, unsigned depth, int w, 
     const float wide = float(256 + 2 * s.squeeze);
     if (!remaster::make_unproject(camera, projection, 256.0f / wide, u)) return;
 
-    // How far away the scene is: the nearest and the mean depth of the corners in the picture.
-    float nearest = 1e9f, sum = 0;
+    // How far away the scene is: the nearest, mean depth, and lowest point of the in-picture solid corners.
+    float nearest = 1e9f, sum = 0, floor_y = 1e9f;
     int n = 0;
     for (const melonDS::FfccLightPoly& p : s.polys) {
         if (((p.attr >> 16) & 31) != 31) continue;
         for (int i = 0; i < p.n; i++) {
             const int32_t cw = p.pos[i][2];
             if (cw <= 256 || std::abs(p.pos[i][0]) > cw || std::abs(p.pos[i][1]) > cw) continue;
-            nearest = std::min(nearest, float(cw) / 4096), sum += std::min(float(cw) / 4096, 60.0f), n++;
+            const float w_world = float(cw) / 4096;
+            nearest = std::min(nearest, w_world), sum += std::min(w_world, 60.0f), n++;
+            if (w_world < 60.0f) floor_y = std::min(floor_y, to_world(u, p.pos[i]).y);
         }
     }
     if (!n) return;
-    const float mean = sum / float(n);
-    mean_ = mean_ <= 0 || std::fabs(mean - mean_) > mean_ * 0.5f ? mean : mean_ + (mean - mean_) * 0.1f;
+    const float raw_mean = sum / float(n);
 
     const KeepState keep;
     if (!ensure(w, h)) return;
     timing().begin();
     pictures_++;
-    build(gpu, s, u);
-    const Vec3 focus = u(0, 0, mean_);
-    tracker_.update(spots_, steps_, focus, &u);
-    steps_ = 0;
-    const std::vector<remaster::PointLight> lights = tracker_.lights();
+    build(gpu, s, u, floor_y);
+    std::vector<remaster::PointLight> lights;
+    const float mean = scenes_.update(raw_mean, u, spots_, lights);
+    const LightVec3 focus = u(0, 0, mean);
 
     // The shadow map: its reach in steps, so its pixels do not change size as the camera moves a little.
     float extent = 8;
-    while (extent < mean_ * 1.1f && extent < 60) extent *= 1.5f;
+    while (extent < mean * 1.1f && extent < 60) extent *= 1.5f;
     const remaster::ShadowView sun = remaster::snapped_shadow_view(focus, kToSun, extent, extent * 2, kShadowSize);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_STENCIL_TEST);
@@ -756,7 +756,7 @@ void GlLighting::post(melonDS::GPU& gpu, unsigned color, unsigned depth, int w, 
     glBindVertexArray(empty_vao_);
     glUseProgram(light_program_);
     const auto loc = [&](const char* name) { return glGetUniformLocation(light_program_, name); };
-    const auto vec = [&](const char* name, Vec3 v) { glUniform3f(loc(name), v.x, v.y, v.z); };
+    const auto vec = [&](const char* name, LightVec3 v) { glUniform3f(loc(name), v.x, v.y, v.z); };
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, copy_tex_);
     glActiveTexture(GL_TEXTURE1);
@@ -791,10 +791,10 @@ void GlLighting::post(melonDS::GPU& gpu, unsigned color, unsigned depth, int w, 
     timing().end();
 
     if (debug_view() && ++logged_ % 60 == 1) {
-        const Vec3 eye = u.eye(), f = u.forward();
+        const LightVec3 eye = u.eye(), f = u.forward();
         log("lighting: %zu polygons, %zu batches, eye %.1f %.1f %.1f, forward %.2f %.2f %.2f, depth near %.2f mean %.2f, reach %.0f, "
             "%zu glowing, %zu lights\n", s.polys.size(), batches_.size(), double(eye.x), double(eye.y), double(eye.z), double(f.x),
-            double(f.y), double(f.z), double(nearest), double(mean_), double(extent), spots_.size(), lights.size());
+            double(f.y), double(f.z), double(nearest), double(mean), double(extent), spots_.size(), lights.size());
         for (const remaster::PointLight& l : lights)
             log("lighting:   at %.1f %.1f %.1f, colour %.2f %.2f %.2f, radius %.1f, strength %.2f\n", double(l.at.x), double(l.at.y),
                 double(l.at.z), double(l.color.x), double(l.color.y), double(l.color.z), double(l.radius), double(l.strength));

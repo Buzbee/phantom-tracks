@@ -16,10 +16,12 @@ static int failures = 0;
     } while (0)
 
 static bool near_to(float a, float b, float e = 0.002f) { return std::fabs(a - b) <= e * std::max(1.0f, std::fabs(b)); }
-static bool near_to(Vec3 a, Vec3 b, float e = 0.002f) { return near_to(a.x, b.x, e) && near_to(a.y, b.y, e) && near_to(a.z, b.z, e); }
+static bool near_to(LightVec3 a, LightVec3 b, float e = 0.002f) {
+    return near_to(a.x, b.x, e) && near_to(a.y, b.y, e) && near_to(a.z, b.z, e);
+}
 
 // A point of the world through a camera and a projection as the DS does it: (X, Y, w).
-static Vec3 project(Vec3 p, const float cam[16], const float proj[16], float x_scale) {
+static LightVec3 project(LightVec3 p, const float cam[16], const float proj[16], float x_scale) {
     const float v[4] = {p.x, p.y, p.z, 1};
     float e[4] = {}, c[4] = {};
     for (int k = 0; k < 4; k++)
@@ -30,9 +32,9 @@ static Vec3 project(Vec3 p, const float cam[16], const float proj[16], float x_s
 }
 
 // A camera at `eye`, turned by `yaw` and tilted down by `pitch`.
-static void camera(Vec3 eye, float yaw, float pitch, float m[16]) {
+static void camera(LightVec3 eye, float yaw, float pitch, float m[16]) {
     const float cy = std::cos(yaw), sy = std::sin(yaw), cp = std::cos(pitch), sp = std::sin(pitch);
-    const Vec3 right{cy, 0, -sy}, back{sy * cp, sp, cy * cp}, up{-sy * sp, cp, -cy * sp};
+    const LightVec3 right{cy, 0, -sy}, back{sy * cp, sp, cy * cp}, up{-sy * sp, cp, -cy * sp};
     const float r[16] = {right.x, up.x, back.x, 0, right.y, up.y, back.y, 0, right.z, up.z, back.z, 0,
                          -dot(eye, right), -dot(eye, up), -dot(eye, back), 1};
     std::copy(r, r + 16, m);
@@ -41,13 +43,13 @@ static const float kProjection[16] = {2.4f, 0, 0, 0, 0, 3.2f, 0, 0, 0, 0, -1.02f
 
 static void test_unproject() {
     float cam[16];
-    const Vec3 eye{12, 9, 30};
+    const LightVec3 eye{12, 9, 30};
     camera(eye, 0.4f, 0.8f, cam);
     for (const float x_scale : {1.0f, 0.75f}) {
         Unproject u;
         CHECK(make_unproject(cam, kProjection, x_scale, u));
-        for (const Vec3 p : {Vec3{0, 0, 0}, Vec3{5, 1, 20}, Vec3{-8, 3, -14}, Vec3{12, 0, 10}}) {
-            const Vec3 c = project(p, cam, kProjection, x_scale);
+        for (const LightVec3 p : {LightVec3{0, 0, 0}, LightVec3{5, 1, 20}, LightVec3{-8, 3, -14}, LightVec3{12, 0, 10}}) {
+            const LightVec3 c = project(p, cam, kProjection, x_scale);
             CHECK(near_to(u(c.x, c.y, c.z), p));
             CHECK(near_to(u.back(p), c));
         }
@@ -65,12 +67,13 @@ static void test_unproject() {
 static void test_sides() {
     float cam[16];
     camera({0, 9, 9}, 0, 0.8f, cam);
-    const Vec3 a{-1, 0, -1}, b{-1, 0, 1}, c{1, 0, 1}, down{-0.3f, -1, -0.3f};
+    const LightVec3 a{-1, 0, -1}, b{-1, 0, 1}, c{1, 0, 1}, down{-0.3f, -1, -0.3f};
     for (const float x_scale : {1.0f, -1.0f}) {  // (-1: mirrored)
         Unproject u;
         CHECK(make_unproject(cam, kProjection, x_scale, u));
-        const auto shown = [&](Vec3 p, Vec3 q, Vec3 r) {  // the DS's own test, in (X, Y, w)
-            const Vec3 i = project(p, cam, kProjection, x_scale), j = project(q, cam, kProjection, x_scale), k = project(r, cam, kProjection, x_scale);
+        const auto shown = [&](LightVec3 p, LightVec3 q, LightVec3 r) {  // the DS's own test, in (X, Y, w)
+            const LightVec3 i = project(p, cam, kProjection, x_scale), j = project(q, cam, kProjection, x_scale),
+                            k = project(r, cam, kProjection, x_scale);
             return dot(j, cross(i - j, k - j)) < 0;
         };
         // What the camera, looking down, sees the front of, the light coming down meets too, and the other way round.
@@ -81,28 +84,28 @@ static void test_sides() {
     }
 }
 
-static Vec3 through(const ShadowView& v, Vec3 p) {
+static LightVec3 through(const ShadowView& v, LightVec3 p) {
     return {v.m[0] * p.x + v.m[4] * p.y + v.m[8] * p.z + v.m[12], v.m[1] * p.x + v.m[5] * p.y + v.m[9] * p.z + v.m[13],
             v.m[2] * p.x + v.m[6] * p.y + v.m[10] * p.z + v.m[14]};
 }
 
 static void test_shadow_view() {
-    const Vec3 sun{0.38f, 0.82f, 0.43f}, p{3, 0, 2};
+    const LightVec3 sun{0.38f, 0.82f, 0.43f}, p{3, 0, 2};
     const int size = 1024;
     const ShadowView a = snapped_shadow_view({0, 0, 0}, sun, 16, 32, size);
     CHECK(near_to(a.texel, 32.0f / size));
     // What is nearer the sun is nearer in the map: a point above another along the light hides it.
-    const Vec3 up = normalized(sun);
+    const LightVec3 up = normalized(sun);
     CHECK(through(a, p + up * 2).z < through(a, p).z);
     CHECK(near_to(through(a, p + up * 2).x, through(a, p).x) && near_to(through(a, p + up * 2).y, through(a, p).y));
     // As the camera moves, a point of the world keeps its place inside a pixel of the map.
     const auto part = [&](const ShadowView& v) {
-        const Vec3 t = through(v, p) * (size / 2.0f);
-        return Vec3{t.x - std::floor(t.x), t.y - std::floor(t.y), 0};
+        const LightVec3 t = through(v, p) * (size / 2.0f);
+        return LightVec3{t.x - std::floor(t.x), t.y - std::floor(t.y), 0};
     };
-    const Vec3 was = part(a);
+    const LightVec3 was = part(a);
     for (int i = 1; i < 40; i++) {
-        const Vec3 now = part(snapped_shadow_view({i * 0.0371f, i * 0.011f, i * -0.0533f}, sun, 16, 32, size));
+        const LightVec3 now = part(snapped_shadow_view({i * 0.0371f, i * 0.011f, i * -0.0533f}, sun, 16, 32, size));
         const auto gap = [](float d) { d = std::fabs(d); return std::min(d, 1 - d); };
         CHECK(gap(now.x - was.x) < 0.02f && gap(now.y - was.y) < 0.02f);
     }
@@ -184,19 +187,47 @@ static void test_tracker() {
     for (const PointLight& l : t.lights()) CHECK(l.at.x > 57 - 3 * LightTracker::kMax);
 }
 
+// Two 3D screens drawn in turn (dual-screen 3D): each keeps its own lights and eased mean depth instead of resetting
+// the other on every frame.
+static void test_dual_screen_scenes() {
+    float cam_a[16], cam_b[16];
+    Unproject ua, ub;
+    camera({0, 9, 9}, 0, 0.8f, cam_a);
+    camera({40, 12, 9}, 0, 0.8f, cam_b);
+    CHECK(make_unproject(cam_a, kProjection, 1, ua));
+    CHECK(make_unproject(cam_b, kProjection, 1, ub));
+    const GlowSpot lamp_a{{0, 1, 0}, 1, 1, {1, 0.5f, 0.1f}};
+    const GlowSpot lamp_b{{40, 1, 0}, 1, 1, {0.2f, 0.5f, 1.0f}};
+    SceneLights scenes;
+    std::vector<PointLight> la, lb;
+    float ma = 0, mb = 0;
+    for (int i = 0; i < 60; i++) {
+        scenes.frame();
+        if (i % 2 == 0) ma = scenes.update(10.0f, ua, {lamp_a}, la);
+        else mb = scenes.update(24.0f, ub, {lamp_b}, lb);
+    }
+    CHECK(la.size() == 1 && near_to(la[0].strength, 1.0f));
+    CHECK(lb.size() == 1 && near_to(lb[0].strength, 1.0f));
+    CHECK(near_to(ma, 10.0f) && near_to(mb, 24.0f));
+    // Each screen's light stays on its own side.
+    CHECK(std::fabs(la[0].at.x) < 1.0f && std::fabs(lb[0].at.x - 40.0f) < 1.0f);
+}
+
 static void test_flat_sheet() {
-    // Far-sea horizon sheet: huge and flat horizontal (must not cast shadows on overlapping wave troughs).
-    const Vec3 sea[3] = {{-4.18f, 0.0f, 5.94f}, {13.34f, 0.0f, -32.45f}, {-15.17f, 0.0f, 5.94f}};
-    CHECK(is_flat_sheet(sea, 3));
+    // Far-sea horizon sheet at the bottom of the scene (floor_y = -0.08): must not cast shadows on wave troughs.
+    const LightVec3 sea[3] = {{-4.18f, 0.0f, 5.94f}, {13.34f, 0.0f, -32.45f}, {-15.17f, 0.0f, 5.94f}};
+    CHECK(is_flat_sheet(sea, 3, -0.08f));
+    // Large flat roof (14x14 at height 10) and large flat bridge (13x2 at height 3) above floor_y = 0 MUST cast shadows.
+    const LightVec3 roof[4] = {{0, 10, 0}, {14, 10, 0}, {14, 10, 14}, {0, 10, 14}};
+    CHECK(!is_flat_sheet(roof, 4, 0.0f));
+    const LightVec3 bridge[4] = {{0, 3, 0}, {13, 3, 0}, {13, 3, 2}, {0, 3, 2}};
+    CHECK(!is_flat_sheet(bridge, 4, 0.0f));
     // Near sea wave tile: small (1x1) and tilted.
-    const Vec3 wave[3] = {{-6.17f, -0.08f, 5.93f}, {-6.17f, 0.0f, 4.93f}, {-7.17f, -0.08f, 5.93f}};
-    CHECK(!is_flat_sheet(wave, 3));
-    // A small flat bridge or roof tile still casts shadows.
-    const Vec3 bridge[4] = {{0, 2, 0}, {4, 2, 0}, {4, 2, 4}, {0, 2, 4}};
-    CHECK(!is_flat_sheet(bridge, 4));
+    const LightVec3 wave[3] = {{-6.17f, -0.08f, 5.93f}, {-6.17f, 0.0f, 4.93f}, {-7.17f, -0.08f, 5.93f}};
+    CHECK(!is_flat_sheet(wave, 3, -0.08f));
     // A large sloped wall or ramp still casts shadows.
-    const Vec3 wall[3] = {{0, 0, 0}, {20, 0, 0}, {20, 5, 0}};
-    CHECK(!is_flat_sheet(wall, 3));
+    const LightVec3 wall[3] = {{0, 0, 0}, {20, 0, 0}, {20, 5, 0}};
+    CHECK(!is_flat_sheet(wall, 3, 0.0f));
 }
 
 int main() {
@@ -207,6 +238,7 @@ int main() {
     test_glow();
     test_burns();
     test_tracker();
+    test_dual_screen_scenes();
     std::printf(failures ? "%d failed\n" : "ok\n", failures);
     return failures ? 1 : 0;
 }

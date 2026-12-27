@@ -1333,6 +1333,12 @@ final class GameMenu {
                     NativeInput.nativeSetCinema(ScopedPrefs.getCinemaBars(prefs), i);
                 });
         if (!opengl) dofItem.disable("Needs the OpenGL renderer. " + MenuRows.get("graphics.cinema_dof").help);
+        final boolean rtLight = ScopedPrefs.getRtLight(prefs);
+        final Item lightItem = toggleRow(list, "graphics.rt_light", null, opengl && rtLight, on -> {
+            prefs.edit().putBoolean("rt_light", on).apply();
+            NativeInput.nativeSetLighting(on);
+        });
+        if (!opengl) lightItem.disable("Needs the OpenGL renderer. " + MenuRows.get("graphics.rt_light").help);
 
         final int sf = ScopedPrefs.getScreenFilter(prefs);
         choiceRow(list, "graphics.screen_filter", null, ScopedPrefs.SCREEN_FILTER_NAMES, sf, null, i -> {

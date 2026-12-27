@@ -56,6 +56,10 @@ final class ScopedPrefs {
         return Math.max(0, Math.min(2, p.getInt("cinema_dof", 0)));
     }
 
+    static boolean getRtLight(SharedPreferences p) {
+        return p.getBoolean("rt_light", false);
+    }
+
     static int getPromptStyle(SharedPreferences p) {
         return Math.max(0, Math.min(PROMPT_STYLE_NAMES.length - 1, p.getInt("prompt_style", 0)));
     }

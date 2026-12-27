@@ -653,6 +653,11 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
                    {true, dof_ok, dof_ok});
         if (!dof_ok) r.reason = "Needs the OpenGL renderer.";
         out.push_back(std::move(r));
+        r = toggle(kRowRtLight, "graphics.rt_light", "Real-time lighting", dof_ok && s.rt_light,
+                   "Sun shadows and light from flames and magic on the 3D scene, leaving dialogue text and the HUD untouched.");
+        r.section = "LIGHTING";
+        if (!dof_ok) r.reason = "Needs the OpenGL renderer.";
+        out.push_back(std::move(r));
     }
     {
         static const std::vector<std::string> kPercentSteps = {"0%",  "10%", "20%", "30%", "40%", "50%",
@@ -1298,6 +1303,10 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowCinemaDof:
             if (c != 0 && (!s.gpu || s.compute)) return MenuResult::None;
             s.cinema_dof = std::clamp(c, 0, 2);
+            break;
+        case kRowRtLight:
+            if (c == 1 && (!s.gpu || s.compute)) return MenuResult::None;
+            s.rt_light = c == 1;
             break;
         case kRowScreenFilter:
             s.screen_filter = std::clamp(c, 0, kScreenFilterCount - 1);
