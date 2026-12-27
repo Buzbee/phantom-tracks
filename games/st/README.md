@@ -70,7 +70,7 @@ For anyone who wants to join.
   the path (LT held: slower), let go to throw; B takes the pen back. Whip: a reticle near Link; tap RT to use it
   there; hold RT, move and let go to drag (a crack of the whip along the way). Sand Wand: hold RT to raise sand at the reticle and draw it on with the stick; LT is Self-Lift (sand under Link's feet). Link walks with the left stick while the pen is up.
   *Classic pointer* keeps the pointer for items too. **Aim speed** sets how fast the stick draws or moves the
-  reticle; **Item hold** *Toggle* makes a press of L or R hold the item ready until the next press.
+  reticle; **Item ready** *Toggle* (Accessibility) makes a press of L or R hold the item ready until the next press.
 - **Controls** setting (Buttons): *Auto* (a controller in use brings the pointer and hides the phone's on-screen
   buttons; a touch brings them back), *Controller* (always: handhelds with built-in controls such as the AYN Thor or
   Odin), *Touch* (never). Xbox button layout by default (the button labelled A is the DS's A); Nintendo is a choice.
@@ -335,7 +335,7 @@ Tab/F2 switch screens, F3 sharp/smooth, F4 FPS counter, F11 fullscreen, F12 scre
 Gamepads work too (the menu can make the left stick an analog stick).
 
 **Gamepad (PC):** with an item held ready (L / R), the right stick aims, RT uses it and LT is its quick action
-(Item aiming, in Features). Start taps the game's Menu button (on the touch screen), Select + Start opens the menu (on Android too, which a controller then drives the same way), L3 swaps the screen shown (hold it to show or hide the minimap), R3 blows into the microphone, L3 + R3 together shout into it. In the menu: D-pad, A to choose, B to close, L / R for the settings' categories (Display, Graphics, Game, Dev), Select for the next page.
+(Item aiming, in Features). Start taps the game's Menu button (on the touch screen), Select + Start opens the menu (on Android too, which a controller then drives the same way), L3 swaps the screen shown (hold it to show or hide the minimap), R3 blows into the microphone, L3 + R3 together shout into it (L3 and R3 can be changed: Controls, Gamepad buttons). In the menu: D-pad, A to choose, B to close, L / R for the settings' categories (Display, Graphics, Game, Dev), Select for the next page.
 
 **Android:** touch is the stylus. The small buttons are the menu (≡), TOP (the top screen), ⟳ (portrait), MAP (the
 minimap), MIC, BLOW and LID. The menu has the renderer, widescreen, HD text, save states, the joystick and
