@@ -155,8 +155,9 @@ void main() {
 )";
 
 // Half-res world-space contact shadows (ambient occlusion): 8-tap deterministic spiral disk whose UV radius is derived
-// from a fixed world-space radius (0.75 world units) via Unproject, so it looks identical at 1x, 4x and 8x. Smooth range
-// falloff prevents dark halos around characters against a far background; sky and near-plane HUD are left at 1.0.
+// from a fixed world-space radius (0.95 world units, roughly the height of a pot) via Unproject, so it looks identical
+// at 1x, 4x and 8x. Higher angle bias (0.22) keeps open ground and flat walls untouched; smooth range falloff prevents
+// dark halos around characters against a far background; sky and near-plane HUD are left at 1.0.
 constexpr const char* kAoFragment = R"(
 in vec2 uv;
 out vec4 color;
@@ -188,7 +189,7 @@ void main() {
     vec3 at = world(p, w);
     vec3 n = normalize(cross(along(p, ivec2(1, 0), at, w), along(p, ivec2(0, 1), at, w)) + vec3(1e-9));
     if (dot(n, at - uWorldOrigin) > 0.0) n = -n;
-    const float R = 0.75;
+    const float R = 0.95;
     vec2 uv_rad = clamp(vec2(R) / max(uWorldScale * w, vec2(1e-4)), vec2(1.5) / vec2(dsize), vec2(0.06));
     const vec2 taps[8] = vec2[8](
         vec2( 0.35,  0.00), vec2(-0.25,  0.25), vec2( 0.00, -0.50), vec2( 0.45,  0.45),
@@ -203,10 +204,10 @@ void main() {
         float dist = length(diff);
         if (dist < 1e-4 || dist > R) continue;
         float cos_a = dot(n, diff / dist);
-        float range = 1.0 - smoothstep(R * 0.40, R, dist);
-        occ += max(cos_a - 0.15, 0.0) * range;
+        float range = 1.0 - smoothstep(R * 0.30, R, dist);
+        occ += max(cos_a - 0.22, 0.0) * range;
     }
-    float ao = clamp(1.0 - occ * 0.28, 0.0, 1.0);
+    float ao = clamp(1.0 - occ * 0.62, 0.0, 1.0);
     color = vec4(ao, 0.0, 0.0, 1.0);
 }
 )";
@@ -1243,7 +1244,7 @@ void GlLighting::post(melonDS::GPU& gpu, unsigned color, unsigned depth, int w, 
         glActiveTexture(GL_TEXTURE5);
         glBindTexture(GL_TEXTURE_2D, ao_tex_[0]);
         glUniform1i(loc("uAo"), 5);
-        glUniform1f(loc("uAoStrength"), ao_mode_ == 2 ? 0.85f : (ao_mode_ == 1 ? 0.50f : 0.0f));
+        glUniform1f(loc("uAoStrength"), ao_mode_ == 2 ? 0.95f : (ao_mode_ == 1 ? 0.50f : 0.0f));
         glUniform1i(loc("uLightingOn"), on_ ? 1 : 0);
         glUniform1i(loc("uColor"), 0);
         glUniform1i(loc("uDepth"), 1);
