@@ -252,11 +252,46 @@ static void test_blob_shadow() {
     CHECK(!is_blob_shadow(tiny, 4, black_soft));
 }
 
+static void test_indoors_and_sun_style() {
+    const SunStyle out = sun_style(0.0f), in = sun_style(1.0f), mid = sun_style(0.5f);
+    CHECK(in.to_sun.y > 0.98f);         // nearly straight above indoors
+    CHECK(in.strength < out.strength);  // fainter shadows indoors
+    CHECK(in.softness > out.softness);  // softer shadows indoors
+    CHECK(mid.strength > in.strength && mid.strength < out.strength);
+    CHECK(is_indoors_ph("dngn_flame", 0) && is_indoors_ph("dngn_main", 3));
+    CHECK(is_indoors_ph("boss_flame", 0) && !is_indoors_ph("boss_last3", 0));
+    CHECK(is_indoors_ph("isle_wizard", 10) && !is_indoors_ph("isle_wizard", 0));
+    CHECK(is_indoors_ph("ship", 1) && !is_indoors_ph("ship", 0) && !is_indoors_ph("sea", 0));
+    CHECK(is_indoors_st("d_flame", 0) && is_indoors_st("b_flame", 0) && !is_indoors_st("b_last2", 0));
+    CHECK(is_indoors_st("f_htown", 1) && !is_indoors_st("f_htown", 0));
+    CHECK(is_indoors_st("f_passenger", 0) && !is_indoors_st("t_area0", 0));
+    CHECK(!is_indoors_st("f_flame", 2) && is_indoors_st("f_flame", 1));
+    // Smooth indoor transition within the same scene (no sudden jump).
+    float cam[16];
+    Unproject u;
+    camera({0, 9, 9}, 0, 0.8f, cam);
+    CHECK(make_unproject(cam, kProjection, 1, u));
+    SceneLights scenes;
+    std::vector<PointLight> l;
+    float ind = 0;
+    scenes.update(10.0f, u, {}, l, false, &ind);
+    CHECK(near_to(ind, 0.0f));
+    scenes.frame();
+    scenes.update(10.0f, u, {}, l, true, &ind);
+    CHECK(ind > 0.0f && ind < 0.1f);  // gradual, not a jump
+    for (int i = 0; i < 40; i++) {
+        scenes.frame();
+        scenes.update(10.0f, u, {}, l, true, &ind);
+    }
+    CHECK(near_to(ind, 1.0f));
+}
+
 int main() {
     test_unproject();
     test_sides();
     test_flat_sheet();
     test_blob_shadow();
+    test_indoors_and_sun_style();
     test_shadow_view();
     test_glow();
     test_burns();

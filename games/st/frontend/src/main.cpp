@@ -120,6 +120,7 @@
 #include "st_block.hpp"
 #include "st_shop.hpp"
 #include "st_warp.hpp"
+#include "../../../engine/remaster/realtime_light.hpp"
 #include "st_dialogue.hpp"
 #include "st_prompt.hpp"
 #include "st_showcase.hpp"
@@ -3341,6 +3342,10 @@ private:
             const int dof = (view.gpu && !view.compute) ? std::clamp(view.cinema_dof, 0, 2) : 0;
             const bool light = view.rt_light && view.gpu && !view.compute;
             if (light != light_sent_) rt_->set_lighting(light_sent_ = light);
+            if (light) {
+                rt_->set_lighting_indoors(
+                    ntr::remaster::is_indoors_st(st::warp::course_name(st::warp::current_course()), st::warp::current_map()));
+            }
             if (bars != cinema_sent_[0] || dof != cinema_sent_[1]) {
                 cinema_sent_ = {bars, dof};
                 rt_->set_cinema(bars, dof);

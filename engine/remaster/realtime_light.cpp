@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace ntr::remaster {
 
@@ -80,6 +81,41 @@ ShadowView snapped_shadow_view(LightVec3 focus, LightVec3 to_sun, float extent, 
                          right.z * e, up.z * e, forward.z * d, 0, -x * e,      -y * e,   -z * d,        1};
     std::copy(m, m + 16, v.m);
     return v;
+}
+
+SunStyle sun_style(float indoors) {
+    const float t = std::clamp(indoors, 0.0f, 1.0f);
+    const LightVec3 out_sun{0.38f, 0.82f, 0.43f};
+    const LightVec3 in_sun{0.08f, 0.99f, 0.10f};
+    return {normalized(out_sun * (1.0f - t) + in_sun * t), 1.0f - 0.45f * t, 1.25f + 1.0f * t};
+}
+
+bool is_indoors_ph(const char* course, int map) {
+    if (!course || !course[0]) return false;
+    if (std::strncmp(course, "dngn_", 5) == 0) return true;
+    if (std::strncmp(course, "boss_", 5) == 0)
+        return std::strcmp(course, "boss_last2") != 0 && std::strcmp(course, "boss_last3") != 0;
+    if (std::strncmp(course, "ship_", 5) == 0) return true;
+    if (std::strcmp(course, "ship") == 0) return map > 0;
+    if (std::strcmp(course, "player_dngn") == 0 || std::strcmp(course, "roomtest") == 0) return true;
+    if (std::strncmp(course, "isle_", 5) == 0) return map >= 10;
+    return false;
+}
+
+bool is_indoors_st(const char* scene, int room) {
+    if (!scene || !scene[0]) return false;
+    if (std::strncmp(scene, "d_", 2) == 0) return true;
+    if (std::strncmp(scene, "b_", 2) == 0) return std::strncmp(scene, "b_last", 6) != 0;
+    if (std::strcmp(scene, "e3_dungeon") == 0 || std::strcmp(scene, "e3_boss") == 0 || std::strcmp(scene, "e3_bossm") == 0)
+        return true;
+    if (std::strncmp(scene, "f_", 2) == 0) {
+        if (std::strcmp(scene, "f_passenger") == 0 || std::strcmp(scene, "f_pirate") == 0 ||
+            std::strcmp(scene, "f_trnnpc") == 0)
+            return true;
+        if (std::strcmp(scene, "f_flame") == 0) return room != 2 && room != 3;
+        return room != 0;
+    }
+    return false;
 }
 
 float glow_of(const TextureLook& t) {
@@ -208,7 +244,8 @@ void SceneLights::frame() {
 }
 
 float SceneLights::update(float raw_mean, const Unproject& u, const std::vector<GlowSpot>& spots,
-                          std::vector<PointLight>& out_lights) {
+                          std::vector<PointLight>& out_lights, bool target_indoors, float* out_indoors) {
+    const float want_in = target_indoors ? 1.0f : 0.0f;
     const LightVec3 raw_focus = u(0, 0, raw_mean);
     Slot* chosen = nullptr;
     float best_d2 = LightTracker::kJump * LightTracker::kJump;
@@ -225,12 +262,18 @@ float SceneLights::update(float raw_mean, const Unproject& u, const std::vector<
         chosen->mean = chosen->mean <= 0 || std::fabs(raw_mean - chosen->mean) > chosen->mean * 0.5f
                            ? raw_mean
                            : chosen->mean + (raw_mean - chosen->mean) * 0.1f;
+        if (chosen->steps > 0) {
+            const float step = float(std::min(chosen->steps, 8)) / 30.0f;
+            if (chosen->indoors < want_in) chosen->indoors = std::min(want_in, chosen->indoors + step);
+            else if (chosen->indoors > want_in) chosen->indoors = std::max(want_in, chosen->indoors - step);
+        }
         const LightVec3 focus = u(0, 0, chosen->mean);
         chosen->focus = focus;
         chosen->tracker.update(spots, chosen->steps, focus, &u);
         chosen->steps = 0;
         chosen->last_use = clock_;
         out_lights = chosen->tracker.lights();
+        if (out_indoors) *out_indoors = chosen->indoors;
         return chosen->mean;
     }
     // New scene (second 3D screen or teleport): pick an empty slot or evict the least recently used one.
@@ -245,6 +288,7 @@ float SceneLights::update(float raw_mean, const Unproject& u, const std::vector<
     slot->tracker.reset();
     slot->active = true;
     slot->mean = raw_mean;
+    slot->indoors = want_in;
     slot->focus = raw_focus;
     slot->steps = 0;
     slot->last_use = clock_;
@@ -252,6 +296,7 @@ float SceneLights::update(float raw_mean, const Unproject& u, const std::vector<
     last_alloc_clock_ = clock_;
     slot->tracker.update(spots, init_steps, raw_focus, &u);
     out_lights = slot->tracker.lights();
+    if (out_indoors) *out_indoors = slot->indoors;
     return slot->mean;
 }
 

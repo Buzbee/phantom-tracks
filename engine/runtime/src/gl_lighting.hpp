@@ -4,6 +4,7 @@
 // from the depth buffer. The maths is in engine/remaster/realtime_light.hpp.
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <unordered_map>
 #include <vector>
@@ -28,6 +29,7 @@ public:
     // Off by default. While off nothing is captured or drawn. True when it changed (the 3D must be drawn again).
     bool set(bool on);
     bool on() const { return on_; }
+    void set_indoors(bool indoors) { indoors_.store(indoors, std::memory_order_relaxed); }
     void frame();  // once per emulated frame
 
     // The hook: the 3D picture in `color`, its depth in `depth` (0: none, nothing is done), `w` x `h` pixels.
@@ -60,10 +62,12 @@ private:
     bool ensure(int w, int h);
     void put_glow(const melonDS::FfccLightPoly& p, int kind);
     void draw_glows(unsigned depth, const float viewport[4], int w, int h);
-    void build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, const remaster::Unproject& u, float floor_y);
+    void build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, const remaster::Unproject& u, float floor_y,
+               remaster::LightVec3 to_sun);
     Look& look_of(melonDS::GPU& gpu, uint32_t texparam, uint32_t texpal);
 
     bool on_ = false, failed_ = false;
+    std::atomic<bool> indoors_{false};
     unsigned shadow_program_ = 0, light_program_ = 0, vao_ = 0, empty_vao_ = 0, vbo_ = 0;
     unsigned shadow_tex_ = 0, shadow_fb_ = 0, copy_tex_ = 0, copy_fb_ = 0, fb_ = 0;
     unsigned glow_program_ = 0, glow_tex_ = 0, glow_fb_ = 0;

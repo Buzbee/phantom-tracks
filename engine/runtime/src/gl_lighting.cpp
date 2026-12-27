@@ -181,6 +181,8 @@ uniform mat4 uSun;
 uniform vec3 uToSun;
 uniform float uShadowTexel; // in the world
 uniform vec2 uShadowPixel;
+uniform float uShadowSpread;
+uniform float uShadowStrength;
 uniform int uLights;
 uniform vec4 uLightAt[8];     // place, radius
 uniform vec4 uLightColor[8];  // colour, strength
@@ -208,7 +210,7 @@ float sunlight(vec3 at, out float inside) {
     float lit = 0.0;
     for (int y = -1; y <= 1; y++)
         for (int x = -1; x <= 1; x++)
-            lit += texture(uShadow, vec3(s.xy + vec2(x, y) * uShadowPixel * 1.25, s.z));
+            lit += texture(uShadow, vec3(s.xy + vec2(x, y) * uShadowPixel * uShadowSpread, s.z));
     return mix(1.0, lit / 9.0, inside);
 }
 void main() {
@@ -235,7 +237,7 @@ void main() {
     if (blob > 0.0 && remove_blob > 0.0) c.rgb = min(c.rgb / max(1.0 - blob * remove_blob, 0.25), vec3(1.0));
     shade *= 1.0 - own;
     float luma = dot(c.rgb, vec3(0.3, 0.59, 0.11));
-    vec3 result = c.rgb * mix(vec3(1.0), vec3(0.52, 0.56, 0.72), shade * smoothstep(0.03, 0.3, luma));
+    vec3 result = c.rgb * mix(vec3(1.0), vec3(0.52, 0.56, 0.72), shade * uShadowStrength * smoothstep(0.03, 0.3, luma));
     vec3 glow = vec3(0.0);
     for (int i = 0; i < uLights; i++) {
         vec3 to = uLightAt[i].xyz + vec3(0.0, 0.6, 0.0) - at;  // (it shines from above its foot)
@@ -572,7 +574,8 @@ void GlLighting::draw_glows(unsigned depth, const float viewport[4], int w, int 
 }
 
 // The scene's shadow casters as triangles in the world, by texture, and its glowing polygons.
-void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, const Unproject& u, float floor_y) {
+void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, const Unproject& u, float floor_y,
+                       LightVec3 to_sun) {
     vertices_.clear();
     batches_.clear();
     spots_.clear();
@@ -584,7 +587,7 @@ void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, cons
     };
     static thread_local std::vector<Item> items;
     items.clear();
-    const LightVec3 travel = kToSun * -1.0f;
+    const LightVec3 travel = to_sun * -1.0f;
     const bool mirrored = u.mirrored(), tell = debug_view() && logged_ % 60 == 0;
     for (const melonDS::FfccLightPoly& p : s.polys) {
         const int format = texture_format(p.texparam), alpha = int((p.attr >> 16) & 31);
@@ -706,15 +709,20 @@ void GlLighting::post(melonDS::GPU& gpu, unsigned color, unsigned depth, int w, 
     if (!ensure(w, h)) return;
     timing().begin();
     pictures_++;
-    build(gpu, s, u, floor_y);
+    const bool want_indoors = indoors_.load(std::memory_order_relaxed);
     std::vector<remaster::PointLight> lights;
-    const float mean = scenes_.update(raw_mean, u, spots_, lights);
+    float indoors = want_indoors ? 1.0f : 0.0f;
+    // Update sun style first from current scene's indoor blend, then build shadow casters along that sun direction.
+    const remaster::SunStyle pre_style = remaster::sun_style(indoors);
+    build(gpu, s, u, floor_y, pre_style.to_sun);
+    const float mean = scenes_.update(raw_mean, u, spots_, lights, want_indoors, &indoors);
+    const remaster::SunStyle style = remaster::sun_style(indoors);
     const LightVec3 focus = u(0, 0, mean);
 
     // The shadow map: its reach in steps, so its pixels do not change size as the camera moves a little.
     float extent = 8;
     while (extent < mean * 1.1f && extent < 60) extent *= 1.5f;
-    const remaster::ShadowView sun = remaster::snapped_shadow_view(focus, kToSun, extent, extent * 2, kShadowSize);
+    const remaster::ShadowView sun = remaster::snapped_shadow_view(focus, style.to_sun, extent, extent * 2, kShadowSize);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_STENCIL_TEST);
     glDisable(GL_BLEND);
@@ -790,9 +798,11 @@ void GlLighting::post(melonDS::GPU& gpu, unsigned color, unsigned depth, int w, 
     glUniform4fv(loc("uViewport"), 1, viewport);
     glUniform1f(loc("uNear"), nearest * 0.8f);
     glUniformMatrix4fv(loc("uSun"), 1, GL_FALSE, sun.m);
-    vec("uToSun", remaster::normalized(kToSun));
+    vec("uToSun", style.to_sun);
     glUniform1f(loc("uShadowTexel"), sun.texel);
     glUniform2f(loc("uShadowPixel"), 1.0f / kShadowSize, 1.0f / kShadowSize);
+    glUniform1f(loc("uShadowSpread"), style.softness);
+    glUniform1f(loc("uShadowStrength"), style.strength);
     float place[32] = {}, tint[32] = {};
     for (size_t i = 0; i < lights.size(); i++) {
         const remaster::PointLight& l = lights[i];

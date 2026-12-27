@@ -155,6 +155,7 @@ public:
     void set_clock(int hour) override { pending_clock_ = hour; }
     void set_cinema(int bars, int depth_of_field) override;
     void set_lighting(bool on) override;
+    void set_lighting_indoors(bool indoors) override;
     void hook_post3d();  // the 3D picture goes through lighting_, then cinema_
     void set_audio_gains(int master_percent, int music_percent = 100, int sfx_percent = 100) override {
         audio_gain_.set_gains(master_percent, music_percent, sfx_percent);

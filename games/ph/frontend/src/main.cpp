@@ -123,7 +123,8 @@
 #include "ph_crest.hpp"
 #include "ph_temple.hpp"
 #include "ph_torch_map.hpp"
-#include "ph_warp.hpp"  // (the Android menu's warp rows)
+#include "ph_warp.hpp"
+#include "../../../engine/remaster/realtime_light.hpp"  // (the Android menu's warp rows)
 #include "ph_text.hpp"
 #include "ph_dialogue.hpp"
 #include "continue_capture.hpp"
@@ -3477,6 +3478,10 @@ private:
             const int dof = (view.gpu && !view.compute) ? std::clamp(view.cinema_dof, 0, 2) : 0;
             const bool light = view.rt_light && view.gpu && !view.compute;
             if (light != light_sent_) rt_->set_lighting(light_sent_ = light);
+            if (light) {
+                rt_->set_lighting_indoors(
+                    ntr::remaster::is_indoors_ph(ph::warp::course_name(ph::warp::current_course()), ph::warp::current_map()));
+            }
             if (bars != cinema_sent_[0] || dof != cinema_sent_[1]) {
                 cinema_sent_ = {bars, dof};
                 rt_->set_cinema(bars, dof);

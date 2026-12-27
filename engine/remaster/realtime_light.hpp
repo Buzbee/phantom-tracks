@@ -58,6 +58,17 @@ struct ShadowView {
 // The square moves in whole pixels of the map, so shadows hold still while the camera moves.
 ShadowView snapped_shadow_view(LightVec3 focus, LightVec3 to_sun, float extent, float depth, int resolution);
 
+// Sun direction, shadow strength, and PCF softness for outdoors (0) through indoors/dungeons (1).
+struct SunStyle {
+    LightVec3 to_sun;
+    float strength = 1.0f;
+    float softness = 1.25f;
+};
+SunStyle sun_style(float indoors);
+// Reliable per-game indoor/dungeon classification from the game's internal course/scene name and map/room index.
+bool is_indoors_ph(const char* course, int map);
+bool is_indoors_st(const char* scene, int room);
+
 // ---- lights found in the scene -------------------------------------------------------------------------------------
 // What a texture looks like: its mean colour (weighted by how solid each point is), 0 to 1, and how much of it is
 // see-through by degrees (0: all solid or cut out).
@@ -125,13 +136,14 @@ public:
     void reset();
     void frame();  // once per emulated frame
     float update(float raw_mean, const Unproject& u, const std::vector<GlowSpot>& spots,
-                 std::vector<PointLight>& out_lights);
+                 std::vector<PointLight>& out_lights, bool target_indoors = false, float* out_indoors = nullptr);
 
 private:
     struct Slot {
         LightTracker tracker;
         LightVec3 focus;
         float mean = 0;
+        float indoors = 0;
         int steps = 0;
         uint64_t last_use = 0;
         bool active = false;

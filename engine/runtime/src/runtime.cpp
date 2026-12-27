@@ -1498,6 +1498,10 @@ void RuntimeImpl::set_lighting(bool on) {
     if (lighting_->set(on)) nds->GPU.GPU3D.RenderFrameIdentical = false;
 }
 
+void RuntimeImpl::set_lighting_indoors(bool indoors) {
+    if (lighting_) lighting_->set_indoors(indoors);
+}
+
 void RuntimeImpl::hook_post3d() {
     melonDS::FfccPost3DContext = this;
     melonDS::FfccPost3DHook = [](void* self, unsigned color, unsigned depth, int w, int h, int scale) {
