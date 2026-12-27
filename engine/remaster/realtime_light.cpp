@@ -131,7 +131,12 @@ float glow_of(const TextureLook& t) {
 
 bool fire_coloured(float r, float g, float b) { return r > 0.75f && g < r && b < 0.45f * r; }
 
-bool burns(const TextureLook& t, bool lit, bool moves) { return !lit && t.vivid > (moves ? 0.35f : 0.7f); }
+bool magic_coloured(float r, float g, float b) { return b > 0.75f && r > 0.60f && b > g + 0.12f; }
+
+bool burns(const TextureLook& t, bool lit, bool moves) {
+    if (lit) return false;
+    return t.vivid > (moves ? 0.35f : 0.7f) || t.magic > 0.25f;
+}
 
 bool is_blob_shadow(const LightVec3* v, int n, const TextureLook& seen) {
     if (n < 3) return false;

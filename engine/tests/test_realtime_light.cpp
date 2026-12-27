@@ -139,6 +139,10 @@ static void test_burns() {
     CHECK(burns(crust, false, true));   // half dark, but it flows
     CHECK(!burns(crust, false, false));
     CHECK(!burns(stone, false, true));  // a conveyor belt
+    CHECK(burns({0.8f, 0.7f, 0.9f, 0, 0.0f, 0.35f}, false, false));   // TotOK purple safe-zone tile (unlit)
+    CHECK(!burns({0.8f, 0.7f, 0.9f, 0, 0.0f, 0.35f}, true, false));   // lit purple surface still takes shadows
+    CHECK(magic_coloured(0.80f, 0.60f, 0.95f));
+    CHECK(!magic_coloured(0.50f, 0.50f, 0.50f));
 }
 
 static void test_tracker() {

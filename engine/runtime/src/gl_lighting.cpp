@@ -467,7 +467,7 @@ GlLighting::Look& GlLighting::look_of(melonDS::GPU& gpu, uint32_t texparam, uint
     const uint32_t base = (texparam & 0xFFFF) * 8;
     const int w = 8 << ((texparam >> 20) & 7), h = 8 << ((texparam >> 23) & 7);
     const uint32_t pal = texpal * (format == 2 ? 8u : 16u);
-    float sum[3] = {}, solid = 0, soft = 0, vivid = 0, n = 0;
+    float sum[3] = {}, solid = 0, soft = 0, vivid = 0, magic = 0, n = 0;
     for (int y = 0; y < 16; y++)
         for (int x = 0; x < 16; x++) {
             const uint32_t at = uint32_t(y * h / 16 * w + x * w / 16);
@@ -504,10 +504,11 @@ GlLighting::Look& GlLighting::look_of(melonDS::GPU& gpu, uint32_t texparam, uint
             }
             sum[0] += r * a, sum[1] += g * a, sum[2] += b * a;
             if (remaster::fire_coloured(r, g, b)) vivid += a;
+            if (remaster::magic_coloured(r, g, b)) magic += a;
             solid += a, n += 1;
             if (a > 0.05f && a < 0.95f) soft += 1;
         }
-    if (solid > 0) l.look = {sum[0] / solid, sum[1] / solid, sum[2] / solid, soft / n, vivid / solid};
+    if (solid > 0) l.look = {sum[0] / solid, sum[1] / solid, sum[2] / solid, soft / n, vivid / solid, magic / solid};
     else l.look = {};
     return l;
 }
@@ -626,7 +627,7 @@ void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, cons
         }
         if (format != 0) {
             Look& l = look_of(gpu, p.texparam, p.texpal);
-            if (l.look.vivid > 0.2f) {
+            if (l.look.vivid > 0.2f || l.look.magic > 0.2f) {
                 const LightVec3 at = to_world(u, p.pos[0]), off = at - l.at;
                 if (remaster::dot(off, off) < 1e-3f) {
                     if (l.on[0] != p.tex[0][0] || l.on[1] != p.tex[0][1]) l.moves = 120;

@@ -76,13 +76,15 @@ struct TextureLook {
     float r = 0, g = 0, b = 0;
     float soft = 0;
     float vivid = 0;  // how much of it is bright and strongly coloured in a fire's colours (red to yellow)
+    float magic = 0;  // how much of it is bright purple/violet (e.g. TotOK safe-zone sanctuary tiles)
 };
 bool fire_coloured(float r, float g, float b);
+bool magic_coloured(float r, float g, float b);
 // How much a small see-through picture looks like something that glows, 0 to 1: bright and strongly coloured
 // (a flame, a magic light), not white, pale yellow or pale cyan (smoke, sparkles, foam, sea spray) nor dark.
 float glow_of(const TextureLook& t);
-// Whether a solid surface gives light itself (lava, a solid flame), so that no shadow can be seen on it. `lit`: the game
-// lets its own lights shade it; `moves`: its picture slides over it.
+// Whether a solid surface gives light itself (lava, a solid flame, a glowing sanctuary tile), so that no shadow can be
+// seen on it. `lit`: the game lets its own lights shade it; `moves`: its picture slides over it.
 bool burns(const TextureLook& t, bool lit, bool moves);
 // Whether a see-through polygon is a game's round blob shadow under a character or enemy: dark, soft-alpha (radial
 // gradient), roughly horizontal, and character-sized (not vertical smoke, not a huge floor sheet, not a bright effect).
