@@ -370,6 +370,11 @@ static void test_bloom_extract_weight() {
     CHECK(bloom_extract_weight({0.98f, 0.98f, 0.95f}, 1.0f) > 0.8f);
     // Pure white sun glint on the sea: glows softly even with own == 0.
     CHECK(bloom_extract_weight({1.0f, 1.0f, 0.98f}, 0.0f) > 0.8f);
+    // Nearly transparent white pixel: weighed by alpha so unseen 3D clear/overlay values do not wash out the scene.
+    CHECK(bloom_extract_weight({1.0f, 1.0f, 1.0f}, 0.0f, 0.05f, 10.0f) < 0.06f);
+    // Empty depth (harbour water / background clear plane, w >= 4095.9): excluded from bloom.
+    CHECK(near_to(bloom_extract_weight({1.0f, 1.0f, 1.0f}, 1.0f, 1.0f, 4096.0f), 0.0f));
+    CHECK(near_to(bloom_extract_weight({1.0f, 1.0f, 1.0f}, 0.0f, 1.0f, 4095.95f), 0.0f));
     // Normalized 3-level bloom pyramid weights sum to 1.0 (not 3.0).
     const BloomWeights bw = bloom_pyramid_weights();
     CHECK(near_to(bw.half + bw.quarter + bw.eighth, 1.0f, 0.005f));

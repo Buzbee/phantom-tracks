@@ -243,25 +243,27 @@ void main() {
 )";
 
 // Bloom extract + 4-tap Karis-weighted downsample (full-res -> half-res) so sub-pixel highlights do not flicker while
-// the camera moves. Only self-lit surfaces (uGlow.r) and extreme specular highlights (sun on sea) bloom; snow, sand,
-// white cloth and Link's hair stay at 0.
+// the camera moves. Weighs by alpha (what is really seen) and excludes empty-depth pixels (w >= 4095.9).
 constexpr const char* kBloomExtractFragment = R"(
 in vec2 uv;
 out vec4 color;
 uniform sampler2D uColor;
 uniform sampler2D uGlow;
+uniform sampler2D uDepth;
 uniform int uGlows;
 uniform vec2 uTexel;
 
 vec3 sample_bloom(vec2 p) {
     vec4 c = texture(uColor, p);
     if (c.a < 0.01) return vec3(0.0);
+    float w = texture(uDepth, p).r * 4096.0;
+    if (w >= 4095.9) return vec3(0.0);
     float own = uGlows != 0 ? texture(uGlow, p).r : 0.0;
     float luma = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
     float peak = max(c.r, max(c.g, c.b));
     float self_w = own * smoothstep(0.30, 0.70, peak);
     float spec_w = smoothstep(0.965, 0.995, luma);
-    return c.rgb * max(self_w, spec_w);
+    return (c.rgb * c.a) * max(self_w, spec_w);
 }
 void main() {
     vec2 h = uTexel * 0.5;
@@ -914,7 +916,7 @@ void GlLighting::draw_ao(unsigned depth, const Unproject& u, const float viewpor
     glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 
-void GlLighting::draw_bloom(unsigned color, int w, int h) {
+void GlLighting::draw_bloom(unsigned color, unsigned depth, int w, int h) {
     const int w0 = std::max(1, w >> 1), h0 = std::max(1, h >> 1);
     const int w1 = std::max(1, w >> 2), h1 = std::max(1, h >> 2);
     const int w2 = std::max(1, w >> 3), h2 = std::max(1, h >> 3);
@@ -936,6 +938,9 @@ void GlLighting::draw_bloom(unsigned color, int w, int h) {
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, glow_tex_);
     glUniform1i(glGetUniformLocation(bloom_extract_program_, "uGlow"), 1);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, depth);
+    glUniform1i(glGetUniformLocation(bloom_extract_program_, "uDepth"), 2);
     glUniform1i(glGetUniformLocation(bloom_extract_program_, "uGlows"), int(glows_.size()));
     glUniform2f(glGetUniformLocation(bloom_extract_program_, "uTexel"), 1.0f / float(w), 1.0f / float(h));
     glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -1276,7 +1281,7 @@ void GlLighting::post(melonDS::GPU& gpu, unsigned color, unsigned depth, int w, 
         glUniform1i(loc("uDebug"), debug_view());
         glDrawArrays(GL_TRIANGLES, 0, 3);
     }
-    if (glow_mode_ > 0) draw_bloom(color, w, h);
+    if (glow_mode_ > 0) draw_bloom(color, depth, w, h);
     timing().end();
 
     if (debug_view() && ++logged_ % 60 == 1) {

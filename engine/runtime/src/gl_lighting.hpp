@@ -68,7 +68,7 @@ private:
     void put_glow(const melonDS::FfccLightPoly& p, int kind);
     void draw_glows(unsigned depth, const float viewport[4], int w, int h);
     void draw_ao(unsigned depth, const remaster::Unproject& u, const float viewport[4], float near_w, int w, int h);
-    void draw_bloom(unsigned color, int w, int h);
+    void draw_bloom(unsigned color, unsigned depth, int w, int h);
     void build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, const remaster::Unproject& u, float floor_y,
                remaster::LightVec3 to_sun, bool indoors, bool need_shadows);
     Look& look_of(melonDS::GPU& gpu, uint32_t texparam, uint32_t texpal);
