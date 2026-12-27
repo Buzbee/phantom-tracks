@@ -477,7 +477,7 @@ struct Settings {
     int aim_speed = 2;  // the item-aware aiming's speed (drawing a path, moving the reticle): 0..4, 2 the middle
     int item_hold = 0;  // L / R and the item: 0 held while they are held, 1 a press holds it ready until the next (ItemHold)
     bool lock_on = false;     // LT held keeps Link facing an enemy (ph_lock.hpp)
-    bool quick_cycle = true;  // D-pad Left/Right quick-cycle unlocked items on foot (quick_wheel.hpp)
+    bool quick_cycle = true;  // D-pad Left/Right tapped quick-cycle unlocked items on foot (quick_wheel.hpp)
     bool pad_play = true;  // Button actions: Link's sword, roll and talk on the buttons (ph_actions.hpp)
     ntr::ButtonMap buttons = ntr::default_button_map();  // the pad editor's map (button_map.hpp)
     // The ship's own buttons and keys (vehicle_binds.hpp; the launcher's Controller Mapping, Boat): while it sails
@@ -1848,7 +1848,7 @@ public:
             // (at sea: the deck is told by its sprites, above; the adventure menu: the Menu bar's Collection)
             // (the pause screen's HD buttons: HD text on, in play - its stripes are sprites)
             const bool pause_look = ph::hd_text_enabled() && rt_->peek32(ph::freecam::kGameMode) == 2;
-            ph::set_touch_objs(look || pointer_on || picture || at_sea || ship_battle || cannon_game || fishing_on_ || s_.adventure_ready.load() || wheel_free_ || pause_look || cutscene || talk_page || talk_screen_ || (single_hints_ && s_.single_now.load()));
+            ph::set_touch_objs(look || pointer_on || picture || at_sea || ship_battle || cannon_game || fishing_on_ || s_.adventure_ready.load() || wheel_free_ || wheel_button_ || pause_look || cutscene || talk_page || talk_screen_ || (single_hints_ && s_.single_now.load()));
             sea_objs_ = at_sea || ship_battle || cannon_game;
             {
                 bool paused = false;
@@ -2432,26 +2432,31 @@ public:
             }
             ph::temple::frame([this](uint32_t a) { return rt_->peek32(a); }, step);
         }
-        // The quick wheel (quick_wheel.hpp): on foot, a controller's own D-pad Down or F on the keyboard opens it (a finger
-        // held on the game's own button, below, too); Left / Right on that D-pad take the item before or after without it
+        // The quick wheel (quick_wheel.hpp): on foot, a controller's own D-pad Right held a moment or F on the keyboard opens it
+        // (a finger on the game's own button, below, too); Left / Right tapped take the item before or after without it
         // (the D-pad quick-cycle setting). Never the stick or the keys that walk, nor where the D-pad is a selector's.
         // It opens after this frame's input, and the game waits meanwhile (wheel_run()).
         // Nor in a mini-game: fishing's D-pad pulls and eases the line, though Link counts as walking there.
         const bool minigame = ph::minigames::menus_closed(ph::warp::current_course(), ph::warp::current_map(),
                                                           ph::aim::bow_in_hand([this](uint32_t a) { return rt_->peek32(a); }));
         bool wheel_open = false, wheel_tapped = false;
+        ntr::DpadHold::Out dpad_did;
         {
-            const uint32_t dpad_down = pad_dpad & ~wheel_last_dpad_;
             wheel_last_dpad_ = pad_dpad;
             const bool key = live && s_.wheel_key.load(), key_down = key && !wheel_last_key_;
             wheel_last_key_ = key;
-            wheel_free_ = pad_play && gl_ && !save_flow_.active() && !errand_.active() &&
-                          !(overlay_held & ntr::KeySelect) && walking && !minigame && !pointing && !seq_busy &&
-                          !choice_.active && !menu_.active && !shop_.active && !ph::padhooks::holding_block() &&
-                          !ph::padhooks::holding_lever() && rt_->peek32(ph::adventure::kGameModeId) == 2;
-            const uint32_t sides = s_.quick_cycle.load() ? dpad_down & (ntr::KeyLeft | ntr::KeyRight) : 0u;
-            if (wheel_free_ && ((dpad_down & ntr::KeyDown) || key_down)) wheel_open = true;
-            else if (wheel_free_ && sides) quick_cycle((sides & ntr::KeyRight) ? 1 : -1);
+            const bool may = gl_ && !save_flow_.active() && !errand_.active() && walking && !minigame && !seq_busy &&
+                             !choice_.active && !menu_.active && !shop_.active && !ph::padhooks::holding_block() &&
+                             !ph::padhooks::holding_lever() && rt_->peek32(ph::adventure::kGameModeId) == 2;
+            wheel_free_ = pad_play && may && !(overlay_held & ntr::KeySelect) && !pointing;
+            // With the Adventure menu on, the game's Items button is the wheel's: one tap, whatever Button actions is set
+            // to, and by the pointer too.
+            wheel_button_ = may && s_.adventure_menu.load() && (pad_play || !s_.rom_patched);
+            // (as the two buttons stand on the touch screen: Left the menu, Right the items; Up the map, Down the travel page)
+            dpad_did = dpad_hold_.step(pad_dpad, wheel_free_);
+            if (wheel_free_ && key_down) wheel_open = true;
+            else if (dpad_did.wheel) wheel_open = wheel_tapped = true;  // (it stays up)
+            else if (dpad_did.cycle && s_.quick_cycle.load()) quick_cycle(dpad_did.cycle);
         }
         // The Save question (save_flow.hpp), then the game's own Save, answered and closed for the player (BarErrand).
         if (errand_.active()) {
@@ -2534,12 +2539,18 @@ public:
             const bool start_down = ((pressed | (held & ~adv_last_held_)) & ntr::KeyStart) != 0;
             adv_last_held_ = held;
             if (can && start_down && !(held & ntr::KeySelect)) adv_open = int(adv_last_tab_);
-            // (a controller's D-pad Up too: not where Up moves something on the screen, nor Select + Up, the Collection)
-            const int quick_tab = int(ph::temple::choosing() ? adv::Tab::Travel : adv_last_tab_);  // (the hall: the floors)
-            if (can && adv_key_down) adv_open = quick_tab;
-            if (can && adv_open < 0 && pad_up_down && !(held & ntr::KeySelect) && (boat_on || !pointing) && !choice_.active && !menu_.active)  // (at sea the pointer is the cannon's sight: the stick's)
-                adv_open = quick_tab;
-            if (can && adv_open >= 0 && pad_up) held &= ~ntr::KeyUp, pressed &= ~ntr::KeyUp;
+            // (a controller's D-pad Left held too, at sea and with Button actions off its Up: not where it moves something on
+            // the screen, nor Select's screens; Up and Down on foot its Map and Travel tabs - in the temple's hall Up, too, the
+            // floors, as its line says)
+            const bool pad_menu = boat_on || !pad_play ? pad_up_down : dpad_did.menu || dpad_did.map || dpad_did.travel;
+            const adv::Tab quick_tab = ph::temple::choosing() ? adv::Tab::Travel : adv_last_tab_;
+            if (can && adv_key_down) adv_open = int(quick_tab);
+            if (can && adv_open < 0 && pad_menu && !(held & ntr::KeySelect) && (boat_on || !pointing) && !choice_.active && !menu_.active)  // (at sea the pointer is the cannon's sight: the stick's)
+                adv_open = int(dpad_did.menu                                  ? adv_last_tab_
+                               : dpad_did.travel                              ? adv::Tab::Travel
+                               : dpad_did.map && !ph::temple::choosing()      ? adv::Tab::Map
+                                                                              : quick_tab);
+            if (can && adv_open >= 0 && pad_menu) held &= ~pad_dpad, pressed &= ~pad_dpad;
             if (!can && start_down && s_.adventure_menu.load())  // (why not: the log)
                 std::fprintf(stderr, "adventure menu: not now (art %d free %d boat %d cutscene %d message %d item %d "
                              "aim %d seq %d shop %d mode %u course %d) (frame %llu)\n", int(s_.adventure_art.ok()),
@@ -2552,20 +2563,22 @@ public:
         rt_->set_buttons(held, pressed);
         if (seq_busy && !rub_touch_.on) touching = seq_touch.on, tx = seq_touch.x, ty = seq_touch.y;  // (whatever came after)
         {
-            // A touch held on the game's Items button opens the quick wheel; let go sooner it is the game's (its bar).
+            // A touch on the game's Items button opens the quick wheel in place of the game's bar, which has the same items
+            // and potions. With the Adventure menu off a held one does, and let go sooner it is the game's. With nothing
+            // for the wheel yet the button is the game's.
             const bool begun = touching && !wheel_last_touch_ && !seq_busy;
             wheel_last_touch_ = touching;
             bool on = false;
-            if (begun && wheel_free_) {
+            if (begun && (wheel_free_ || wheel_button_)) {
                 std::vector<ntr::ObjRect> objs;
                 uint32_t seq = 0;
                 ph::touch_objs(1, objs, seq);
-                on = ph::menus::items_button_at(objs, tx, ty);
+                on = ph::menus::items_button_at(objs, tx, ty) && (!wheel_button_ || wheel_has_any());
                 wheel_touch_x_ = tx, wheel_touch_y_ = ty;
             }
-            const ntr::QuickWheelHold::Out held_on = wheel_hold_.step(touching && !seq_busy, on);
+            const ntr::QuickWheelHold::Out held_on = wheel_hold_.step(touching && !seq_busy, on, wheel_button_);
             if (held_on == ntr::QuickWheelHold::Out::Tap) seq_.tap(wheel_touch_x_, wheel_touch_y_, 3);
-            if (held_on == ntr::QuickWheelHold::Out::Open && wheel_free_) wheel_open = wheel_tapped = true;
+            if (held_on == ntr::QuickWheelHold::Out::Open && (wheel_free_ || wheel_button_)) wheel_open = wheel_tapped = true;
             if (held_on == ntr::QuickWheelHold::Out::Eat || held_on == ntr::QuickWheelHold::Out::Open) touching = false;
         }
         {
@@ -2640,6 +2653,14 @@ public:
         return !s_.quit.load();
     }
 
+    // The wheel would have something in it now.
+    bool wheel_has_any() {
+        const ph::adventure::Inventory inv = ph::adventure::read([this](uint32_t a) { return rt_->peek32(a); });
+        if (!inv.valid) return false;
+        wheel_slots(inv);
+        return !quick_wheel_slots_.empty();
+    }
+
     // The quick wheel's slots: only what Link has.
     void wheel_slots(const ph::adventure::Inventory& inv) {
         namespace adv = ph::adventure;
@@ -2666,7 +2687,7 @@ public:
         if (n) std::fprintf(stderr, "quick wheel: %s in hand (frame %llu)\n", adv::item_name(item), (unsigned long long)frames_);
     }
 
-    // D-pad Left / Right: the item before or after.
+    // D-pad Left / Right, tapped: the item before or after.
     void quick_cycle(int dir) {
         namespace adv = ph::adventure;
         const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
@@ -2694,7 +2715,7 @@ public:
         constexpr uint32_t kWalk = ntr::KeyUp | ntr::KeyDown | ntr::KeyLeft | ntr::KeyRight;
         const bool scripted = !script_.empty();
         uint32_t last = s_.held_buttons.load();
-        wheel_input_.begin(last | s_.pad_dpad.load());
+        wheel_input_.begin(last | kWalk);
         std::fprintf(stderr, "quick wheel: open, %d (frame %llu)\n", count, (unsigned long long)frames_);
         const auto busy = [this] {
             return s_.quit.load() || s_.paused.load() || s_.restart.load() || s_.state_save.load() || s_.state_load.load();
@@ -2734,7 +2755,7 @@ public:
                     raw.x = float(s_.adventure_tap_x.load()), raw.y = float(s_.adventure_tap_y.load());
                 }
             }
-            raw.button = (raw.dpad & ntr::KeyDown) || (!scripted && s_.wheel_key.load());
+            raw.button = !scripted && s_.wheel_key.load();
             last = raw.held | raw.pressed;  // (a press can be seen before its button reads as held)
             out = quick_wheel_.step(wheel_input_.step(raw, layout, count), quick_wheel_slots_);
             if (!quick_wheel_.is_open()) break;
@@ -2746,6 +2767,7 @@ public:
         ntr::pad::overlay_open = false;
         s_.pressed.exchange(0);
         wheel_last_dpad_ = s_.pad_dpad.load(), wheel_last_key_ = s_.wheel_key.load();
+        dpad_hold_.seen(scripted ? kWalk : wheel_last_dpad_);
         wheel_stick_rest_ = true;
         adv_hold_.set(last & ~kWalk);  // (what is held now is not the game's until let go; the keys that walk are)
         adv_touch_eaten_ = true;    // (nor a touch still down)
@@ -2787,6 +2809,8 @@ public:
         s_.pressed.exchange(0);
         // (Start or Select, held still from opening it, close it only once let go and pressed again)
         uint32_t last_held = s_.held_buttons.load() | ntr::KeyStart | ntr::KeySelect;
+        constexpr uint32_t kDirs = ntr::KeyUp | ntr::KeyDown | ntr::KeyLeft | ntr::KeyRight;
+        uint32_t opener = kDirs;
         int potion_slot = -1;  // (DrinkPotion: which)
         int destination = -1;  // (Travel: where)
         adv::Action done = adv::Action::Close;
@@ -2810,13 +2834,15 @@ public:
                     if (!st.shot.empty()) adv_shot_ = st.shot;
                     if (st.quit) s_.quit = true;
                 }
+                held = (held & 0xFFFFu) | (held & kScriptPadDpad) >> 16;
                 s_.pressed.exchange(0);
             }
             in.pressed = (scripted ? 0u : s_.pressed.exchange(0)) | (held & ~last_held);
             last_held = held | in.pressed;  // (a press seen before its button reads as held is not a second one)
             if (const bool k = !scripted && s_.adventure_key.load(); k != last_adv_key_)  // (V again: closed)
                 last_adv_key_ = k, in.pressed |= k ? uint32_t(ntr::KeyStart) : 0u;
-            in.held = held;
+            opener &= held;  // (what was down as it opened moves nothing until it is let go)
+            in.held = held & ~opener, in.pressed &= ~opener;
             if (!scripted)
                 in.stick_x = float(s_.pointer_stick_x.load()) / 1000.0f, in.stick_y = float(s_.pointer_stick_y.load()) / 1000.0f;
             in.back = ntr::pad::overlay_back.exchange(false);
@@ -2848,6 +2874,8 @@ public:
         s_.adventure_open = false;
         ntr::pad::overlay_open = false;
         // (what is held now, or was just pressed, is not the game's until let go)
+        wheel_last_dpad_ = s_.pad_dpad.load();
+        dpad_hold_.seen(scripted ? kDirs : wheel_last_dpad_);  // (a direction still down does nothing more)
         adv_hold_.set(s_.held.load() | (last_held & (ntr::KeyStart | ntr::KeySelect | ntr::KeyA | ntr::KeyB | ntr::KeyUp)));
         adv_touch_eaten_ = true;     // (nor a touch still down)
         sea_a_held_ = true;          // (nor does the A that chose here fire the cannon, until it is let go)
@@ -4814,8 +4842,10 @@ private:
     ntr::QuickWheel quick_wheel_;
     std::vector<ntr::QuickWheelSlot> quick_wheel_slots_;
     ntr::QuickWheelInput wheel_input_;
+    ntr::DpadHold dpad_hold_;               // the D-pad's jobs on foot
     ntr::QuickWheelHold wheel_hold_;        // a touch held on the game's own button
     bool wheel_free_ = false;               // it can open now
+    bool wheel_button_ = false;             // a tap on the game's Items button opens it (the Adventure menu is on)
     bool wheel_last_key_ = false, wheel_last_touch_ = false;
     int wheel_touch_x_ = 0, wheel_touch_y_ = 0;
     std::string wheel_shot_;                // (a scripted run's picture)
@@ -7602,7 +7632,8 @@ int main(int argc, char** argv) {
         }
 #endif
         {
-            // A controller's own D-pad Up (never its stick, nor the arrow keys) opens the adventure menu: the sticks
+            // A controller's own D-pad Up (never its stick, nor the arrow keys) opens the adventure menu at the helm
+            // (on foot DpadHold has the D-pad, from pad_dpad below): the sticks
             // move Link and the view, the D-pad is for menus. Driving, a player's own binding on it comes first.
             bool up = false;
             // (nor when the player made it another DS button than Up, the screen swap or the blow)

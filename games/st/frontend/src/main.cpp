@@ -418,7 +418,7 @@ struct Settings {
     int aim_mode = 0;  // an item held ready (L / R): 0 aimed its own way (item_aim.hpp), 1 the Classic pointer
     int aim_speed = 2;  // the item-aware aiming's speed (drawing a path, moving the reticle): 0..4, 2 the middle
     int item_hold = 0;  // L / R and the item: 0 held while they are held, 1 a press holds it ready until the next (ItemHold)
-    bool quick_cycle = true;  // D-pad Left/Right quick-cycle unlocked items on foot (quick_wheel.hpp)
+    bool quick_cycle = true;  // D-pad Left/Right tapped quick-cycle unlocked items on foot (quick_wheel.hpp)
     bool pad_play = true;  // Button actions: the D-pad controls on the field, the pointer elsewhere (st_actions.hpp)
     int train = 7;         // the train's controls (st_train.hpp), bits: 1 on, 2 the reverse detent, 4 queued switches
     bool auto_duet = false;  // the Spirit Flute plays the player's part of a Lokomo duet (st_hooks.hpp)
@@ -2248,8 +2248,8 @@ public:
             menu_open_now = s_.menu_open;
         }
         const uint32_t open_key = pressed & ~showcase_hold_back_.mask() & (ntr::KeyStart | ntr::KeySelect);
-        // The quick wheel (quick_wheel.hpp): on foot, a controller's own D-pad Down or F on the keyboard opens it (a finger
-        // held on the game's own button, below, too); Left / Right on that D-pad take the item before or after without it
+        // The quick wheel (quick_wheel.hpp): on foot, a controller's own D-pad Right held a moment or F on the keyboard opens it
+        // (a finger held on the game's own button, below, too); Left / Right tapped take the item before or after without it
         // (the D-pad quick-cycle setting). Never the stick or the keys that walk, nor where the D-pad is a selector's. The
         // USA release only (its addresses). It opens after this frame's input, and the game waits meanwhile (wheel_run()).
         // Nor in a mini-game (st_warp.hpp), while the game itself has no Menu button up: looked at as one of them is asked for.
@@ -2263,21 +2263,23 @@ public:
         // game has its Menu button up meanwhile: the flute is taken out there. So the menu and the quick wheel open there too,
         // and B steps back. (The button is looked at as one of them is asked for.)
         const bool listening = listen_frames_ > 20 && !cutscene && !seq_busy && !game_bar &&
-                               (open_key || pad_up_down || adv_key_down || (overlay_pressed & ntr::KeyB) || (pad_dpad & ~wheel_last_dpad_) ||
+                               (open_key || pad_up_down || adv_key_down || (overlay_pressed & ntr::KeyB) || (pad_dpad & ~wheel_last_dpad_) || dpad_hold_.pending() ||
                                 (live && s_.wheel_key.load() && !wheel_last_key_)) &&
                                menu_button_up(left_handed);
         bool wheel_open = false, wheel_tapped = false;
+        ntr::DpadHold::Out dpad_did;
         {
-            const uint32_t dpad_down = pad_dpad & ~wheel_last_dpad_;
             wheel_last_dpad_ = pad_dpad;
             const bool key = live && s_.wheel_key.load(), key_down = key && !wheel_last_key_;
             wheel_last_key_ = key;
             wheel_free_ = pad_play && gl_ && !s_.europe && !save_flow_.active() && !errand_.active() &&
                           !(overlay_held & ntr::KeySelect) && ((walking && !talking) || listening) && !minigame && !pointing && !seq_busy && !words_up &&
                           !question_ && !zelda_stands && !choice_.active && !menu_.active && !shop_.active && !last_block_;
-            const uint32_t sides = s_.quick_cycle.load() ? dpad_down & (ntr::KeyLeft | ntr::KeyRight) : 0u;
-            if (wheel_free_ && ((dpad_down & ntr::KeyDown) || key_down)) wheel_open = true;
-            else if (wheel_free_ && sides) quick_cycle((sides & ntr::KeyRight) ? 1 : -1);
+            // (as the two buttons stand on the touch screen: Left the menu, Right the items; Up the map, Down the travel page)
+            dpad_did = dpad_hold_.step(pad_dpad, wheel_free_);
+            if (wheel_free_ && key_down) wheel_open = true;
+            else if (dpad_did.wheel) wheel_open = wheel_tapped = true;  // (it stays up)
+            else if (dpad_did.cycle && s_.quick_cycle.load()) quick_cycle(dpad_did.cycle);
         }
         // The Save question (save_flow.hpp), then the game's own Save, answered and closed for the player (BarErrand).
         if (errand_.active()) {
@@ -2345,10 +2347,12 @@ public:
                                     !save_flow_.active() && !menu_open_now,
                          st::warp::current_course(), have_last_ && game_white(last_), game_bar || bar_opening});
         const bool showcase_bar = showcase_asked && showcase_quiet && !train && !link_free && bar.panel == &st::menus::land_panel();
-        // (a controller's D-pad Up too: not where Up moves something on the screen - a held block, too - nor Select + Up,
-        // the Collection, nor where it is Phantom Zelda's key; and V on the keyboard)
+        // (a controller's D-pad Left held too - Up and Down on foot its Map and Travel tabs -, on the train and with Button
+        // actions off its Up, as Left and Right set the points there: not where it moves
+        // something on the screen - a held block, too - nor Select's screens; and V on the keyboard)
+        const bool pad_menu = train || !pad_play ? pad_up_down && !zelda_up : dpad_did.menu || (dpad_did.map && !zelda_up) || dpad_did.travel;
         const bool showcase_up = s_.adventure_usable.load() && !menu_open_now && !s_.adventure_open.load() && showcase_quiet && (train || link_free || listening) &&
-                                 (adv_key_down || (pad_up_down && !(held & ntr::KeySelect) && !zelda_up && (train || !pointing) && !choice_.active &&
+                                 (adv_key_down || (pad_menu && !(held & ntr::KeySelect) && (train || !pointing) && !choice_.active &&
                                                   !menu_.active && !last_block_));
         const bool showcase_want = (showcase_asked && showcase_quiet && (train || link_free || listening || showcase_bar)) || showcase_up;
         if (listening && !showcase_want && !wheel_open && pad_play) {
@@ -2367,9 +2371,12 @@ public:
                          int(dialogue), int(talking), int(flute_active), int(item), int(seq_busy), int(shop_.active),
                          int(map_open()), (unsigned long long)f);
         const st::showcase::Tab showcase_open_tab =
-            (open_key & ntr::KeySelect) ? st::showcase::Tab::Collection : showcase_last_tab_;
+            (open_key & ntr::KeySelect) ? st::showcase::Tab::Collection
+            : open_key == 0 && dpad_did.map ? st::showcase::Tab::Map
+            : open_key == 0 && dpad_did.travel ? st::showcase::Tab::Travel
+                                               : showcase_last_tab_;
         if (showcase_want) {
-            const uint32_t keys = ntr::KeyStart | ntr::KeySelect | (pad_up ? uint32_t(ntr::KeyUp) : 0u);
+            const uint32_t keys = ntr::KeyStart | ntr::KeySelect | (pad_menu ? pad_dpad : 0u);
             pressed &= ~keys, held &= ~keys;
             play_.reset();  // (Button actions saw the Select going down: let go, it would open the game's Collection)
         }
@@ -2508,7 +2515,7 @@ public:
         std::fprintf(stderr, "menu: the Spirit Flute asked for (frame %llu)\n", (unsigned long long)frames_);
     }
 
-    // D-pad Left / Right: the item before or after.
+    // D-pad Left / Right, tapped: the item before or after.
     void quick_cycle(int dir) {
         namespace adv = st::showcase;
         const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
@@ -2536,7 +2543,7 @@ public:
         constexpr uint32_t kWalk = ntr::KeyUp | ntr::KeyDown | ntr::KeyLeft | ntr::KeyRight;
         const bool scripted = !script_.empty();
         uint32_t last = s_.held_buttons.load();
-        wheel_input_.begin(last | s_.pad_dpad.load());
+        wheel_input_.begin(last | kWalk);
         std::fprintf(stderr, "quick wheel: open, %d (frame %llu)\n", count, (unsigned long long)frames_);
         const auto busy = [this] {
             return s_.quit.load() || s_.paused.load() || s_.restart.load() || s_.state_save.load() || s_.state_load.load();
@@ -2576,7 +2583,7 @@ public:
                     raw.x = float(s_.adventure_tap_x.load()), raw.y = float(s_.adventure_tap_y.load());
                 }
             }
-            raw.button = (raw.dpad & ntr::KeyDown) || (!scripted && s_.wheel_key.load());
+            raw.button = !scripted && s_.wheel_key.load();
             last = raw.held | raw.pressed;  // (a press can be seen before its button reads as held)
             out = quick_wheel_.step(wheel_input_.step(raw, layout, count), quick_wheel_slots_);
             if (!quick_wheel_.is_open()) break;
@@ -2588,6 +2595,7 @@ public:
         ntr::pad::overlay_open = false;
         s_.pressed.exchange(0);
         wheel_last_dpad_ = s_.pad_dpad.load(), wheel_last_key_ = s_.wheel_key.load();
+        dpad_hold_.seen(scripted ? kWalk : wheel_last_dpad_);
         wheel_stick_rest_ = true;
         showcase_hold_back_.set(last & ~kWalk);  // (what is held now is not the game's until let go; the keys that walk are)
         showcase_touch_eaten_ = true;         // (nor a touch still down)
@@ -2621,6 +2629,8 @@ public:
         ntr::pad::overlay_back = false;
         s_.pressed.exchange(0);
         uint32_t last_held = s_.held_buttons.load() | ntr::KeyStart | ntr::KeySelect;
+        constexpr uint32_t kDirs = ntr::KeyUp | ntr::KeyDown | ntr::KeyLeft | ntr::KeyRight;
+        uint32_t opener = kDirs;
         const auto busy = [this] {
             return s_.quit.load() || s_.paused.load() || s_.restart.load() || s_.state_save.load() || s_.state_load.load();
         };
@@ -2656,11 +2666,14 @@ public:
             } else {
                 held = s_.held_buttons.load();
             }
+            const auto own = [](uint32_t& b) { b = (b & 0xFFFFu) | (b & kScriptPadDpad) >> 16; };
+            own(held), own(script_pressed);
             in.pressed = (scripted ? script_pressed : s_.pressed.exchange(0)) | (held & ~last_held);
             last_held = held | in.pressed;  // (a press seen before its button reads as held is not a second one)
             if (const bool k = !scripted && s_.adventure_key.load(); k != last_adv_key_)  // (V again: closed)
                 last_adv_key_ = k, in.pressed |= k ? uint32_t(ntr::KeyStart) : 0u;
-            in.held = held;
+            opener &= held;  // (what was down as it opened moves nothing until it is let go)
+            in.held = held & ~opener, in.pressed &= ~opener;
             in.stick_x = float(s_.pointer_stick_x.load()) / 1000.0f;
             in.stick_y = float(s_.pointer_stick_y.load()) / 1000.0f;
             in.back = ntr::pad::overlay_back.exchange(false);
@@ -2698,6 +2711,8 @@ public:
             SDL_Delay(scripted ? 16 : gl_ ? 1 : 16);  // (a scripted run's menu frames at about the game's rate)
         }
         showcase_last_tab_ = showcase_.tab();
+        wheel_last_dpad_ = s_.pad_dpad.load();
+        dpad_hold_.seen(scripted ? kDirs : wheel_last_dpad_);  // (a direction still down does nothing more)
         showcase_hold_back_.set(last_held & (ntr::KeyStart | ntr::KeySelect | ntr::KeyA | ntr::KeyB | ntr::KeyUp));
         showcase_.close();
         s_.adventure_open = false;
@@ -4457,7 +4472,7 @@ private:
     st::showcase::Inventory showcase_inv_;
     st::showcase::Scene showcase_scene_;
     st::travel::GateTravel travel_{[this](uint32_t a) { return rt_->peek32(a); }};  // fast travel, by the Warp Gates
-    st::showcase::Tab showcase_last_tab_ = st::showcase::Tab::Collection;
+    st::showcase::Tab showcase_last_tab_ = st::showcase::Tab::Items;  // (the first time; then the one used last, as in Phantom Hourglass)
     st::rail::Picker rail_picker_;           // the Rail Map with buttons (st_rail_route.hpp)
     bool script_cam_ = false;  // a script's camera step turned the free camera on (a test starts from the defaults)
     bool rail_pointer_ = false;              // ... the pointer up there with no controller
@@ -4479,6 +4494,7 @@ private:
     ntr::QuickWheel quick_wheel_;
     std::vector<ntr::QuickWheelSlot> quick_wheel_slots_;
     ntr::QuickWheelInput wheel_input_;
+    ntr::DpadHold dpad_hold_;               // the D-pad's jobs on foot
     ntr::QuickWheelHold wheel_hold_;        // a touch held on the game's own button
     int listen_frames_ = 0;                 // how long Link has been in a talk with no words (a song stone's)
     bool wheel_free_ = false;               // it can open now
@@ -7108,7 +7124,8 @@ int main(int argc, char** argv) {
         }
 #endif
         {
-            // A controller's own D-pad Up (never its stick, nor the arrow keys) opens the adventure menu: the sticks
+            // A controller's own D-pad Up (never its stick, nor the arrow keys) opens the adventure menu on the train
+            // (on foot DpadHold has the D-pad, from pad_dpad below): the sticks
             // move Link and the view, the D-pad is for menus. Driving, a player's own binding on it comes first.
             bool up = false;
             // (nor when the player made it another DS button than Up, the screen swap or the blow)

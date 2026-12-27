@@ -43,7 +43,7 @@ For anyone who wants to join.
 - Language selector: English, French and Spanish, plus German and Italian on Europe dumps
 - Touch, keyboard and gamepad; mic and blow buttons
 - Full controller play **with no ROM patch needed**: the port does what StraDaMa's D-pad patch does in the game's own
-  code, on a clean dump of either release. The left stick (or the arrow keys) runs (a light push walks); a controller's D-pad is for menus, and its Up opens the Adventure menu, B slashes, Y + B or X spins,
+  code, on a clean dump of either release. The left stick (or the arrow keys) runs (a light push walks); a controller's D-pad is for menus: on foot Left held opens the Adventure menu and Right held the quick wheel, tapped they change the item, Up opens the Map tab and Down Fast Travel (at sea Up opens the menu), B slashes, Y + B or X spins,
   A + a direction rolls, A talks to, reads or picks up whoever or whatever is in front of Link, A or B turns a message's
   page. A on a block (a rock, a box, a crate) takes hold of it: then the D-pad or stick towards it pushes, away from it
   pulls, to the side or B lets go. Where Link cannot move (menus, the map, the Collection, a conversation's choices) a pointer appears on the touch

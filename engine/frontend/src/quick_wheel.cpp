@@ -123,7 +123,7 @@ QuickWheel::In QuickWheelInput::step(const Raw& raw, const QuickWheelLayout& lay
     in.ms = raw.ms, in.hold = raw.button;
     in.accept = (down & KeyA) != 0;
     in.cancel = raw.back || (down & KeyB) != 0;
-    in.turn = ((down & KeyRight) ? 1 : 0) - ((down & KeyLeft) ? 1 : 0);
+    in.turn = ((down & (KeyRight | KeyDown)) ? 1 : 0) - ((down & (KeyLeft | KeyUp)) ? 1 : 0);
     left_rested_ |= std::hypot(raw.left_x, raw.left_y) < 0.3f;
     right_rested_ |= std::hypot(raw.right_x, raw.right_y) < 0.3f;
     if (left_rested_) in.aim_x = raw.left_x, in.aim_y = raw.left_y;
@@ -134,10 +134,32 @@ QuickWheel::In QuickWheelInput::step(const Raw& raw, const QuickWheelLayout& lay
     return in;
 }
 
-QuickWheelHold::Out QuickWheelHold::step(bool touching, bool may) {
+DpadHold::Out DpadHold::step(uint32_t dpad, bool may) {
+    Out out;
+    const uint32_t down = dpad & ~last_;
+    last_ = dpad;
+    if (!may) {
+        side_ = 0;
+        return out;
+    }
+    if (down) side_ = 0;  // (another direction: the first is given up)
+    if (down == KeyLeft || down == KeyRight) {
+        side_ = down, frames_ = 1;
+    } else if (down) {
+        out.map = dpad == KeyUp, out.travel = dpad == KeyDown;
+    } else if (side_ && !(dpad & side_)) {
+        out.cycle = side_ == KeyRight ? 1 : -1, side_ = 0;
+    } else if (side_ && ++frames_ >= kFrames) {
+        (side_ == KeyLeft ? out.menu : out.wheel) = true, side_ = 0;
+    }
+    return out;
+}
+
+QuickWheelHold::Out QuickWheelHold::step(bool touching, bool may, bool at_once) {
     const bool begun = touching && !last_;
     last_ = touching;
     if (begun && may) {
+        if (at_once) return Out::Open;
         frames_ = 1;
         return Out::Eat;
     }

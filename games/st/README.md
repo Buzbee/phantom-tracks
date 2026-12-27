@@ -341,7 +341,7 @@ Gamepads work too (the menu can make the left stick an analog stick).
 minimap), MIC, BLOW and LID. The menu has the renderer, widescreen, HD text, save states, the joystick and
 "Move and resize controls".
 
-The left stick (or the arrow keys) moves Link; a controller's D-pad is for menus, and its Up opens the Adventure menu. Y + a direction walks, B slashes (with a direction: the other slash), Y + B or X spins,
+The left stick (or the arrow keys) moves Link; a controller's D-pad is for menus: on foot Left held opens the Adventure menu and Right held the quick wheel, tapped they change the item, Up opens the Map tab and Down Fast Travel (on the train Up opens the menu). Y + a direction walks, B slashes (with a direction: the other slash), Y + B or X spins,
 A talks to, picks up or hits the nearest person or thing in front of Link (else taps just in front of him), A with
 a direction rolls. The game's own button shortcuts move to Select: Select + Right
 the menu bar, Select + Down the map, Select + Left switches Link and Zelda, Select alone or Select + Up the
