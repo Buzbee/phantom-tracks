@@ -2,6 +2,7 @@
 // command streams.
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -624,6 +625,27 @@ void test_row_with_whole_matrices_camera_turns() {
     CHECK(trees == 4);
 }
 
+// 1500 things of one model that stand still, all within a step of each other, and the first goes out of view: each
+// still pairs with itself, and soon. (The model's were all gone through again for every pair: seconds, not a blink.)
+void test_many_alike_stand_still() {
+    std::vector<ntr::gx::Chunk> a;
+    for (int k = 0; k < 1500; k++) {
+        ntr::gx::Chunk c;
+        c.key = 1, c.model = 2, c.entries = 5, c.head = 5, c.has_pose = c.placed = true;
+        c.world = {float(k % 10) * 0.1f, float(k / 10 % 10) * 0.1f, float(k / 100) * 0.1f};
+        c.tx = std::lround(c.world[0] * 4096), c.ty = std::lround(c.world[1] * 4096), c.tz = std::lround(c.world[2] * 4096);
+        a.push_back(c);
+    }
+    std::vector<ntr::gx::Chunk> b(a.begin() + 1, a.end());
+    for (auto& c : b) c.tx += 8;  // (the camera moved: no matrix is the same)
+    const auto start = std::chrono::steady_clock::now();
+    const auto pairs = ntr::gx::align(a, b);
+    const std::chrono::duration<double> took = std::chrono::steady_clock::now() - start;
+    CHECK(pairs.size() == b.size());
+    for (const auto& [i, j] : pairs) CHECK(i == j + 1);
+    CHECK(took.count() < 3.0);  // (far above what it takes, so that a busy machine passes)
+}
+
 // The same things drawn in another order (the game sorts what it draws): all blended, none left out.
 void test_drawn_in_another_order() {
     const auto a = scene(0, {{1, 0x1000}, {2, 0x2000}, {3, 0x3000}, {4, 0x4000}});
@@ -1120,6 +1142,7 @@ int main() {
     test_halfway_vanishing_skinned();
     test_one_leaves_as_its_like_enters();
     test_row_with_whole_matrices_camera_turns();
+    test_many_alike_stand_still();
     test_drawn_in_another_order();
     test_puff_of_smoke_gone();
     test_unsure_pairs_not_blended();
