@@ -148,11 +148,13 @@
 #include "start_hold.hpp"
 #include "shop_select.hpp"
 #include "ph_shop.hpp"
+#include "ph_sounds.hpp"
 #include "menu_select.hpp"
 #include "ph_menus.hpp"
 #include "ph_adventure.hpp"
 #include "ph_adventure_draw.hpp"
 #include "ph_pause.hpp"
+#include "settings_file.hpp"
 #include "vehicle_input.hpp"
 #include "ph_actions.hpp"
 #include "ph_chu_map.hpp"
@@ -448,6 +450,8 @@ struct Settings {
     int screen_filter = 0;     // post-processing screen filter (ScreenFilter, screen_filter.hpp)
     int filter_strength = 100; // screen filter intensity percent (0..100)
     int master_volume = 100;   // host master audio volume percent (0..100)
+    int music_volume = 100, sfx_volume = 100, beep_volume = 100;  // the same for the songs, the effects, the low health beep
+    bool mute_background = false;  // no sound while another program has the keyboard (PC)
     int sail_speed = 0;   // PH enhancement: Sailing speed (0 Normal, 1 1.5x, 2 2x)
     bool sea_cam_invert = false;  // PH enhancement: invert sea camera rotation
     bool fishing_assist = false;  // A held plays the hooked fish (ph_minigames.hpp)
@@ -565,6 +569,14 @@ Settings load_settings(const fs::path& p) {
             s.filter_strength = std::clamp(std::atoi(v.c_str()), 0, 100);
         } else if (k == "master_volume") {
             s.master_volume = std::clamp(std::atoi(v.c_str()), 0, 100);
+        } else if (k == "music_volume") {
+            s.music_volume = std::clamp(std::atoi(v.c_str()), 0, 100);
+        } else if (k == "sfx_volume") {
+            s.sfx_volume = std::clamp(std::atoi(v.c_str()), 0, 100);
+        } else if (k == "beep_volume") {
+            s.beep_volume = std::clamp(std::atoi(v.c_str()), 0, 100);
+        } else if (k == "mute_background") {
+            s.mute_background = v == "1";
         } else if (k == "interpolate") {
             legacy_interp = v == "1";
             has_legacy_interp = true;
@@ -634,10 +646,12 @@ Settings load_settings(const fs::path& p) {
     return s;
 }
 
-void save_settings(const fs::path& p, const Settings& s) {
+// False: not on the disk (the file could not be replaced). Every save writes all settings, so the next one makes up for it;
+// the last one is at the end of main().
+bool save_settings(const fs::path& p, const Settings& s) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
-    std::ofstream f(p, std::ios::trunc);
+    std::ostringstream f;
     f << "# Phantom Hourglass recomp settings\n";
     f << "layout=" << (s.layout == Layout::Top ? "top" : s.layout == Layout::Both ? "both" : s.layout == Layout::Single ? "single" : s.layout == Layout::Auto ? "auto" : "bottom") << "\n";
     f << "fullscreen=" << (s.fullscreen ? 1 : 0) << "\n";
@@ -670,6 +684,10 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "screen_filter=" << s.screen_filter << "\n";
     f << "filter_strength=" << s.filter_strength << "\n";
     f << "master_volume=" << s.master_volume << "\n";
+    f << "music_volume=" << s.music_volume << "\n";
+    f << "sfx_volume=" << s.sfx_volume << "\n";
+    f << "beep_volume=" << s.beep_volume << "\n";
+    f << "mute_background=" << (s.mute_background ? 1 : 0) << "\n";
     f << "sail_speed=" << s.sail_speed << "\n";
     f << "sea_cam_invert=" << (s.sea_cam_invert ? 1 : 0) << "\n";
     f << "fishing_assist=" << (s.fishing_assist ? 1 : 0) << "\n";
@@ -716,6 +734,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     if (s.single_map_place.custom) f << "single_minimap_place=" << ntr::minimap::format(s.single_map_place) << "\n";
     if (s.dev) f << "dev=1\n";  // (developer only: written back only when set by hand)
     if (s.join_screens) f << "join_screens=1\n";  // (a test: written back only when set)
+    return ntr::write_if_changed(p, f.str()) != ntr::FileWrite::Failed;
 }
 
 ntr::VideoSettings video_for(const Settings& s) {
@@ -1002,6 +1021,7 @@ struct Shared {
     std::atomic<bool> quit{false};
     std::atomic<bool> paused{false};  // the app is in the background (Android): the game waits
     std::atomic<bool> resume_done{false};  // the resume state asked for at quit / going to the background is written (or failed)
+    std::atomic<bool> has_focus{true};  // one of our windows has the keyboard
     std::atomic<bool> background_event{false}, foreground_event{false};
     std::atomic<bool> window_lost{false};  // Android took the window's surface away; the game thread takes the new one
 
@@ -3480,9 +3500,12 @@ private:
                 cinema_sent_ = {bars, dof};
                 rt_->set_cinema(bars, dof);
             }
-            if (view.master_volume != audio_sent_) {
-                audio_sent_ = std::clamp(view.master_volume, 0, 100);
-                rt_->set_audio_gains(audio_sent_, 100, 100);
+            const bool muted = view.mute_background && !s_.has_focus.load(std::memory_order_relaxed);
+            const std::array<int, 4> levels{muted ? 0 : view.master_volume, view.music_volume, view.sfx_volume,
+                                            view.beep_volume};
+            if (levels != audio_sent_) {
+                audio_sent_ = levels;
+                rt_->set_audio_gains(levels[0], levels[1], levels[2], levels[3]);
             }
         }
         ph::set_dual_screen_3d(dual_3d_);
@@ -4429,6 +4452,10 @@ private:
             ms.screen_filter = view.screen_filter;
             ms.filter_strength = view.filter_strength;
             ms.master_volume = view.master_volume;
+            ms.music_volume = view.music_volume;
+            ms.sfx_volume = view.sfx_volume;
+            ms.beep_volume = view.beep_volume;
+            ms.mute_background = view.mute_background;
             ms.sail_speed = view.sail_speed;
             ms.sea_cam_invert = view.sea_cam_invert;
             ms.fishing_assist = view.fishing_assist;
@@ -4632,7 +4659,7 @@ private:
     ntr::SwapWatch swap_watch_;  // (and whether waiting for it holds the game up)
     double display_hz_ = 0;  // 3D at the display's rate: 120, 144, 165 or 240 pictures a second (0: off, or 60)
     std::array<int, 2> cinema_sent_{0, 0};
-    int audio_sent_ = 100;
+    std::array<int, 4> audio_sent_{100, 100, 100, 100};  // master, music, effects, beep
     std::chrono::steady_clock::time_point next_sub_{};  // the next picture between frames (present_between)
 
     ntr::perf::Frame perf_;  // this frame's times so far (the frame timing log)
@@ -5737,6 +5764,7 @@ int run_launcher(const fs::path& data_dir, fs::path& rom_path, const fs::path& m
                  const std::string& exe_id, Migration& migration) {
     const fs::path settings_path = data_dir / "settings.ini";
     Settings s = load_settings(settings_path);
+    bool stored = true;  // (a change that could not be written is tried once more on the way out: the game reads the file)
     ntr::launcher::Window win(kTitle, ph::kHdFontData, ph::kHdFontSize);
     if (!win.ok()) return 1;  // (no window for it: straight into the game, as before)
     const auto build = [&](fs::path rom) {
@@ -5813,7 +5841,9 @@ int run_launcher(const fs::path& data_dir, fs::path& rom_path, const fs::path& m
         };
         v.has_controls = true;
         v.buttons = s.buttons;
-        switch (win.run(v)) {
+        const ntr::launcher::Action action = win.run(v);
+        if (!stored) stored = save_settings(settings_path, s);
+        switch (action) {
             case ntr::launcher::Action::Quit: return 0;
             case ntr::launcher::Action::Play: return 1;
             case ntr::launcher::Action::Continue: return 2;
@@ -5870,12 +5900,12 @@ int run_launcher(const fs::path& data_dir, fs::path& rom_path, const fs::path& m
                     case 10: s.dev = c == 1; break;
                     default: break;
                 }
-                save_settings(settings_path, s);
+                stored = save_settings(settings_path, s);
                 break;
             }
             case ntr::launcher::Action::ControlsChanged:
                 s.buttons = v.buttons;
-                save_settings(settings_path, s);
+                stored = save_settings(settings_path, s);
                 break;
             default: break;
         }
@@ -5913,6 +5943,7 @@ int main(int argc, char** argv) {
     uint64_t gx_dump_arg = 0;
     std::string renderer_arg, textures_arg, frame_rate_arg, cinema_arg, screen_filter_arg;
     int scale_arg = 0, fixes_arg = -1, language_arg = -2, filter_strength_arg = -1, master_volume_arg = -1;
+    int music_volume_arg = -1, sfx_volume_arg = -1, beep_volume_arg = -1, mute_background_arg = -1;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         const bool has = i + 1 < argc;
@@ -5956,6 +5987,10 @@ int main(int argc, char** argv) {
         else if (a == "--screen-filter" && has) screen_filter_arg = argv[++i];
         else if (a == "--filter-strength" && has) filter_strength_arg = std::atoi(argv[++i]);
         else if (a == "--volume" && has) master_volume_arg = std::atoi(argv[++i]);
+        else if (a == "--music-volume" && has) music_volume_arg = std::atoi(argv[++i]);
+        else if (a == "--sfx-volume" && has) sfx_volume_arg = std::atoi(argv[++i]);
+        else if (a == "--beep-volume" && has) beep_volume_arg = std::atoi(argv[++i]);
+        else if (a == "--mute-background" && has) mute_background_arg = std::atoi(argv[++i]);
         else if (a == "--perf-log") perf_log_arg = true;
         else if (a == "--gx-probe") gx_probe_arg = true;
         else if (a == "--gx-check") gx_check_arg = true;
@@ -6165,6 +6200,10 @@ int main(int argc, char** argv) {
     if (!screen_filter_arg.empty()) settings.screen_filter = int(ntr::parse_screen_filter(screen_filter_arg));
     if (filter_strength_arg >= 0) settings.filter_strength = std::clamp(filter_strength_arg, 0, 100);
     if (master_volume_arg >= 0) settings.master_volume = std::clamp(master_volume_arg, 0, 100);
+    if (music_volume_arg >= 0) settings.music_volume = std::clamp(music_volume_arg, 0, 100);
+    if (sfx_volume_arg >= 0) settings.sfx_volume = std::clamp(sfx_volume_arg, 0, 100);
+    if (beep_volume_arg >= 0) settings.beep_volume = std::clamp(beep_volume_arg, 0, 100);
+    if (mute_background_arg >= 0) settings.mute_background = mute_background_arg == 1;
     // The frame timing log (perf_log.hpp): always the summaries in perf.txt; the developer option (or --perf-log)
     // also writes them to the log, with every slow frame and melonDS's render time.
     // (--perf-log is for this run only, not saved. On Android the launcher's switch passes it: settings.ini's is not used.)
@@ -6326,6 +6365,10 @@ int main(int argc, char** argv) {
     args.options.gx_check = gx_check_arg;
     args.options.gx_dump_at_frame = gx_dump_arg;
     args.options.master_volume = settings.master_volume;
+    args.options.music_volume = settings.music_volume;
+    args.options.sfx_volume = settings.sfx_volume;
+    args.options.beep_volume = settings.beep_volume;
+    args.options.sound_rules = ph::sound_rules();
     args.options.video = video_for(settings);
     ph::set_wide_extra(args.options.video.wide_extra);
     std::fprintf(stderr, "save: %s (%zu bytes), language: %s\n", save_path.string().c_str(), args.options.save_data.size(),
@@ -6490,6 +6533,10 @@ int main(int argc, char** argv) {
         ms.screen_filter = settings.screen_filter;
         ms.filter_strength = settings.filter_strength;
         ms.master_volume = settings.master_volume;
+        ms.music_volume = settings.music_volume;
+        ms.sfx_volume = settings.sfx_volume;
+        ms.beep_volume = settings.beep_volume;
+        ms.mute_background = settings.mute_background;
         ms.sail_speed = settings.sail_speed;
         ms.sea_cam_invert = settings.sea_cam_invert;
         ms.fishing_assist = settings.fishing_assist;
@@ -6620,6 +6667,10 @@ int main(int argc, char** argv) {
         settings.screen_filter = std::clamp(ms.screen_filter, 0, ntr::kScreenFilterCount - 1);
         settings.filter_strength = std::clamp(ms.filter_strength, 0, 100);
         settings.master_volume = std::clamp(ms.master_volume, 0, 100);
+        settings.music_volume = std::clamp(ms.music_volume, 0, 100);
+        settings.sfx_volume = std::clamp(ms.sfx_volume, 0, 100);
+        settings.beep_volume = std::clamp(ms.beep_volume, 0, 100);
+        settings.mute_background = ms.mute_background;
         settings.sail_speed = std::clamp(ms.sail_speed, 0, 2);
         settings.sea_cam_invert = ms.sea_cam_invert;
         settings.fishing_assist = ms.fishing_assist;
@@ -6672,8 +6723,8 @@ int main(int argc, char** argv) {
         // Write-through: persist the committed menu state at once. Settings otherwise reach settings.ini
         // only at the end of main(), so a process that dies without a clean exit loses every menu change
         // but a language one; on Android the OS killing the app is the ordinary case. menu_done is the
-        // menu's single commit point and runs on every menu input, so each applied change is durable here.
-        if (!testing) save_settings(settings_path, settings);
+        // menu's single commit point and runs on every menu input, so each applied change is durable here. (A slider being dragged: when it is let go.)
+        if (!testing && menu.slider < 0) save_settings(settings_path, settings);
         if (lang_changed) {
             shared.say("Language applies on next launch (not Continue)", 5000);
         }
@@ -7001,6 +7052,7 @@ int main(int argc, char** argv) {
     std::vector<uint32_t> pixels(size_t(kW) * kH * 2);
     uint64_t refresh_check = 0;
     while (!shared.game_done) {
+        shared.has_focus = SDL_GetKeyboardFocus() != nullptr;
 #ifdef __ANDROID__
         if (shared.background_event.exchange(false)) {
             if (audio) SDL_PauseAudioStreamDevice(audio);
@@ -7273,10 +7325,27 @@ int main(int argc, char** argv) {
                         shared.auto_swapped = !shared.auto_swapped.load();
                     }
                     break;
+                case SDL_EVENT_MOUSE_BUTTON_UP:  // (a slider let go: kept now)
+                    if (!testing && e.button.button == SDL_BUTTON_LEFT && menu.slider >= 0) {
+                        ntr::MenuState ms = menu_state();
+                        const ntr::MenuResult r = menu.drag(e.button.x * density, float(win_pw), float(win_ph), ms);
+                        menu.release();
+                        if (r != ntr::MenuResult::None) menu_done(ms, r);
+                        save_settings(settings_path, settings);
+                    }
+                    break;
                 case SDL_EVENT_MOUSE_MOTION:  // (the menu: the row under the mouse is chosen; a look every 30 ms at most)
                     if (!testing && !menu.open && shared.wheel_open.load()) {  // (the quick wheel: the picture under it is chosen)
                         shared.wheel_x = int(e.motion.x * density), shared.wheel_y = int(e.motion.y * density);
                         shared.wheel_moved = true;
+                    }
+                    if (!testing && menu.open && menu.slider >= 0) {  // (a slider held: it follows the mouse)
+                        if (SDL_GetTicks() - menu_hover_at < 15) break;  // (where it is let go counts, whatever was skipped)
+                        menu_hover_at = SDL_GetTicks();
+                        ntr::MenuState ms = menu_state();
+                        if (const ntr::MenuResult r = menu.drag(e.motion.x * density, float(win_pw), float(win_ph), ms); r != ntr::MenuResult::None)
+                            menu_done(ms, r);
+                        break;
                     }
                     if (testing || !menu.open || SDL_GetTicks() - menu_hover_at < 30) break;
                     menu_hover_at = SDL_GetTicks();
@@ -7825,6 +7894,12 @@ int main(int argc, char** argv) {
         if (const int want = ntr::pad::master_volume.exchange(-1);
             want >= 0 && want <= 100 && want != settings.master_volume)
             settings.master_volume = want, changed = true;
+        if (const int want = ntr::pad::mix_volumes.exchange(-1); want >= 0) {  // (three bytes: pad_input.hpp)
+            settings.music_volume = std::clamp(want & 0xFF, 0, 100);
+            settings.sfx_volume = std::clamp(want >> 8 & 0xFF, 0, 100);
+            settings.beep_volume = std::clamp(want >> 16 & 0xFF, 0, 100);
+            changed = true;
+        }
         if (const int want = ntr::pad::hd_text.exchange(-1); want >= 0) {
             settings.hd_text = want != 0;
             ph::set_hd_text_enabled(settings.hd_text, settings.subtitles);

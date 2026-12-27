@@ -54,6 +54,8 @@ struct MenuState {
     int screen_filter = 0;     // Post-processing screen filter (ScreenFilter, screen_filter.hpp): 0 None..10 DsColour
     int filter_strength = 100; // Screen filter strength percent: 0..100 (default 100)
     int master_volume = 100;   // Master audio volume percent: 0..100 (default 100)
+    int music_volume = 100, sfx_volume = 100, beep_volume = 100;  // the same for songs, effects, the low health beep
+    bool mute_background = false;  // no sound while another program has the keyboard
     bool compute = false;      // with gpu: the compute-shader renderer (texture filtering is unavailable)
     int language = -1;         // DS firmware language: -1 auto (system locale), 1 EN, 2 FR, 3 DE, 4 IT, 5 ES
     int clock = -1;            // DS clock (Runtime::set_clock): -1 Real (local time), 0-23 today at that hour
@@ -161,7 +163,7 @@ enum class MenuResult { None, Changed, Quit, SaveState, LoadState, Continue, Res
                         PulseLid };  // (PulseLid: the menu closes and the DS's lid is shut for a moment)
 
 // The tabs, in the order shown (L / R). Dev only with the developer flag.
-enum class MenuTab { Game, Display, Graphics, Controls, Accessibility, States, Trophies, Dev, Info, Count };
+enum class MenuTab { Game, Display, Graphics, Audio, Controls, Accessibility, States, Trophies, Dev, Info, Count };
 constexpr int kMenuTabs = int(MenuTab::Count);
 const char* menu_tab_name(MenuTab t);  // ("GAME", "DISPLAY"...)
 const char* menu_tab_intro(MenuTab t);  // the tab's one line (the help pane's foot)
@@ -174,6 +176,7 @@ enum class MenuPage { Main, PadButtons, KeyboardKeys };
 enum class RowKind {
     Toggle,   // Off / On: a switch (Left / Right set it, A flips it)
     Choice,   // one of a list: a value chip (Left / Right step it, A opens the list)
+    Slider,   // a level: a bar and its number (Left / Right step it, the mouse drags it)
     Action,   // A does it (a verb at the right when focused)
     Buttons,  // a few actions side by side (developer rows): Left / Right pick one, A does it
     Stepper,  // a staged pick (a song, a test state): Left / Right change the pick only, A does its action
@@ -201,7 +204,7 @@ enum MenuRowId {
     kRowSailSpeed, kRowSeaCam, kRowFreeSailing, kRowFreeCam, kRowRumble, kRowActionPrompt, kRowButtonText, kRowButtonIcons,
     kRowZeldaMove, kRowKeyZelda, kRowTwoScreen, kRowPromptStyle, kRowAdventureMenu,
     kRowVsync, kRowAutosave,
-    kRowMouse, kRowScreenFilter, kRowFilterStrength, kRowMasterVolume, kRowQuickCycle, kRowFishing, kRowGoron, kRowLockOn, kRowAutoHourglass, kRowAutoPuzzles,
+    kRowMouse, kRowScreenFilter, kRowFilterStrength, kRowMasterVolume, kRowMusicVolume, kRowSfxVolume, kRowBeepVolume, kRowMuteBackground, kRowAudioReset, kRowQuickCycle, kRowFishing, kRowGoron, kRowLockOn, kRowAutoHourglass, kRowAutoPuzzles,
     kRowSailingCalls,
     kRowMouseCursor, kRowKeyCursor,
     kMenuRowCount

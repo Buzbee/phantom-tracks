@@ -76,6 +76,15 @@ MenuRow choice(int id, const char* key, std::string label, std::vector<std::stri
     return r;
 }
 
+// A level in percent, in steps of ten.
+MenuRow slider(int id, const char* key, std::string label, int percent, std::string help) {
+    static const std::vector<std::string> kPercentSteps = {"0%",  "10%", "20%", "30%", "40%", "50%",
+                                                           "60%", "70%", "80%", "90%", "100%"};
+    MenuRow r = choice(id, key, std::move(label), kPercentSteps, std::clamp((percent + 5) / 10, 0, 10), std::move(help));
+    r.kind = RowKind::Slider;
+    return r;
+}
+
 MenuRow action(int id, const char* key, std::string label, std::string verb, std::string help,
                Applies applies = Applies::Action) {
     MenuRow r;
@@ -228,16 +237,6 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                             "shows live (the game still gets no buttons).",
                             "El juego espera mientras este menú está abierto. No: sigue corriendo detrás del menú, "
                             "para ver cambios en vivo (el juego no recibe botones).")));
-    {
-        static const std::vector<std::string> kPercentSteps = {"0%",  "10%", "20%", "30%", "40%", "50%",
-                                                               "60%", "70%", "80%", "90%", "100%"};
-        MenuRow vol = choice(kRowMasterVolume, "game.master_volume", tr("Master volume", "Volumen general"),
-                             kPercentSteps, std::clamp((s.master_volume + 5) / 10, 0, 10),
-                             tr("Overall game audio level (0% mutes sound; 100% is the DS's own level).",
-                                "Nivel general del audio del juego (0% silencia el sonido; 100% es el nivel de la DS)."));
-        vol.section = tr("AUDIO", "AUDIO");
-        out.push_back(std::move(vol));
-    }
     if (ph) {
         MenuRow r = toggle(kRowShip, "ship.controls", tr("Ship controller controls", "Controles del barco con mando"),
                            (s.boat & 1) != 0,
@@ -671,6 +670,42 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
     }
 }
 
+// The Audio tab: everything about sound.
+void audio_rows(const MenuState& s, std::vector<MenuRow>& out) {
+    const bool ph = s.game == MenuGame::PhantomHourglass;
+    MenuRow vol = slider(kRowMasterVolume, "game.master_volume", tr("Master volume", "Volumen general"),
+                         s.master_volume,
+                         tr("Overall game audio level (0% mutes sound; 100% is the DS's own level).",
+                            "Nivel general del audio del juego (0% silencia el sonido; 100% es el nivel de la DS)."));
+    vol.section = tr("VOLUME", "VOLUMEN");
+    out.push_back(std::move(vol));
+    const auto level = [&](int id, const char* key, std::string label, int percent, std::string help) {
+        out.push_back(slider(id, key, std::move(label), percent, std::move(help)));
+    };
+    level(kRowMusicVolume, "game.music_volume", tr("Music volume", "Volumen de la música"), s.music_volume,
+          tr("The songs only. Under Master volume; 100% is the game's own level.",
+             "Solo las canciones. Bajo el volumen general; 100% es el nivel del juego."));
+    level(kRowSfxVolume, "game.sfx_volume", tr("Sound effects volume", "Volumen de los efectos"), s.sfx_volume,
+          ph ? tr("Everything that is not a song: effects, voices, menus, wind and sea, and the short tunes when you "
+                  "find or solve something.",
+                  "Todo lo que no es una canción: efectos, voces, menús, viento y mar, y las melodías cortas al "
+                  "encontrar o resolver algo.")
+             : tr("Everything that is not a song: effects, voices, menus, the train, the Spirit Flute with its duets, "
+                  "and the short tunes when you find or solve something.",
+                  "Todo lo que no es una canción: efectos, voces, menús, el tren, la flauta con sus dúos, y las "
+                  "melodías cortas al encontrar o resolver algo."));
+    level(kRowBeepVolume, "game.beep_volume", tr("Low health beep volume", "Volumen del aviso de vida"), s.beep_volume,
+          tr("The beep while you have few hearts left. Sound effects volume does not change it.",
+             "El pitido cuando te quedan pocos corazones. El volumen de los efectos no lo cambia."));
+    out.push_back(toggle(kRowMuteBackground, "game.mute_background",
+                         tr("Mute in the background", "Silenciar en segundo plano"), s.mute_background,
+                         tr("No sound while you use another program.", "Sin sonido mientras usas otro programa.")));
+    out.push_back(action(kRowAudioReset, "game.audio_reset", tr("Restore audio defaults", "Restablecer el audio"),
+                         tr("Restore", "Restablecer"),
+                         tr("The four volumes back to 100%, and sound in the background.",
+                            "Los cuatro volúmenes al 100%, y sonido en segundo plano.")));
+}
+
 void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
     const bool ph = s.game == MenuGame::PhantomHourglass;
     MenuRow r = choice(kRowPadMode, "controls.mode", tr("Input mode", "Modo de entrada"),
@@ -1102,6 +1137,7 @@ const char* menu_tab_name(MenuTab t) {
         case MenuTab::Game: return tr_c("GAME", "JUEGO");
         case MenuTab::Display: return tr_c("DISPLAY", "PANTALLA");
         case MenuTab::Graphics: return tr_c("GRAPHICS", "GRÁFICOS");
+        case MenuTab::Audio: return tr_c("AUDIO", "AUDIO");
         case MenuTab::Controls: return tr_c("CONTROLS", "CONTROLES");
         case MenuTab::Accessibility: return tr_c("ACCESSIBILITY", "ACCESIBILIDAD");
         case MenuTab::States: return tr_c("STATES", "GUARDADOS");
@@ -1117,6 +1153,7 @@ const char* menu_tab_intro(MenuTab t) {
         case MenuTab::Game: return tr_c("Play, language and this session.", "Juego, idioma y esta sesión.");
         case MenuTab::Display: return tr_c("How the two screens fill your display.", "Cómo llenan tu pantalla las dos pantallas.");
         case MenuTab::Graphics: return tr_c("How the game is drawn. Higher is not always faster.", "Cómo se dibuja el juego. Más alto no siempre es más rápido.");
+        case MenuTab::Audio: return tr_c("How loud the game is, and which part of it.", "Qué tan fuerte suena el juego, y qué parte.");
         case MenuTab::Controls: return tr_c("Buttons, sticks and the pointer.", "Botones, palancas y el puntero.");
         case MenuTab::Accessibility: return tr_c("Help in the game, and text that is easier to read.", "Ayuda en el juego y textos más fáciles de leer.");
         case MenuTab::States: return tr_c("Twelve save states of your own, apart from the game's saves.", "Doce estados guardados propios, aparte de las partidas del juego.");
@@ -1154,6 +1191,7 @@ std::vector<MenuRow> build_rows(const MenuState& s, MenuTab tab, MenuPage page, 
         case MenuTab::Game: game_rows(s, out); break;
         case MenuTab::Display: display_rows(s, out); break;
         case MenuTab::Graphics: graphics_rows(s, out); break;
+        case MenuTab::Audio: audio_rows(s, out); break;
         case MenuTab::Controls:
             if (page == MenuPage::PadButtons) pad_page_rows(s, out, capture);
             else if (page == MenuPage::KeyboardKeys) key_page_rows(s, out, capture);
@@ -1298,6 +1336,14 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             break;
         case kRowMasterVolume:
             s.master_volume = std::clamp(c, 0, 10) * 10;
+            break;
+        case kRowMusicVolume: s.music_volume = std::clamp(c, 0, 10) * 10; break;
+        case kRowSfxVolume: s.sfx_volume = std::clamp(c, 0, 10) * 10; break;
+        case kRowBeepVolume: s.beep_volume = std::clamp(c, 0, 10) * 10; break;
+        case kRowMuteBackground: s.mute_background = c == 1; break;
+        case kRowAudioReset:
+            s.master_volume = s.music_volume = s.sfx_volume = s.beep_volume = 100;
+            s.mute_background = false;
             break;
         case kRowPadMode: s.pad_mode = std::clamp(c, 0, 2); break;
         case kRowPadPlay:

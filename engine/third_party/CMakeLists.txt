@@ -655,6 +655,17 @@ file(READ ${MS}/SPU.cpp spu_src)
 string(REPLACE "\r\n" "\n" spu_src "${spu_src}")
 # SPU.cpp: host-only master and per-channel gain scaling (audio_gain.hpp) plus event batching (spu_batch).
 # Guest mixer left/right (and SPU Capture) are never modified so guest state stays exact.
+ffcc_patch(spu_src SPU.cpp "namespace melonDS\n{\n" "#include \"ntr/recorded_mix.hpp\" // ffcc patch (audio_gain)\n\nnamespace melonDS\n{\n")
+# What the console records of its own mix, a second time with the volumes in it (ntr/recorded_mix.hpp).
+foreach(side 0 1)
+  if(side EQUAL 0)
+    set(ffcc_heard ffcc_hleft)
+  else()
+    set(ffcc_heard ffcc_hright)
+  endif()
+  ffcc_patch(spu_src SPU.cpp "            Capture[${side}].Run(spucycles, val);\n"
+    "            const s32 ffcc_at = Capture[${side}].Pos; // ffcc patch (audio_gain)\n            const u32 ffcc_was = Capture[${side}].Timer;\n            Capture[${side}].Run(spucycles, val);\n            if (ffcc_per_ch && !(Capture[${side}].Cnt & 0x08) && ((ffcc_was + spucycles) >> 16))\n                ntr::recorded_mix.record(${side}, Capture[${side}].DstAddr, Capture[${side}].Length >> 1, u32(ffcc_at) >> 1, val, ${ffcc_heard} >> 8);\n")
+endforeach()
 ffcc_patch(spu_src SPU.cpp "void SPU::Mix(u32 spucycles)\n{\n" [=[
 int FfccSpuBatch = 1; // ffcc patch (spu_batch)
 static bool FfccSpuInner = false;
@@ -709,7 +720,9 @@ ffcc_patch(spu_src SPU.cpp [=[
         }
 ]=] [=[
     s32 ffcc_hleft = 0, ffcc_hright = 0; // ffcc patch (audio_gain)
-    const bool ffcc_per_ch = FfccAudioPerChannel;
+    const bool ffcc_per_ch = ntr::recorded_mix.wanted(FfccAudioPerChannel);
+    if (ffcc_per_ch && !FfccAudioPerChannel)
+        for (u32& ffcc_gain : FfccAudioChannelGainQ16) ffcc_gain = 65536u;
     if (Cnt & (1<<15))
     {
         if (FfccAudioKeyOnHook)
@@ -719,6 +732,19 @@ ffcc_patch(spu_src SPU.cpp [=[
         s32 ch1 = Channels[1].DoRun(spucycles);
         s32 ch2 = Channels[2].DoRun(spucycles);
         s32 ch3 = Channels[3].DoRun(spucycles);
+        // A channel that plays what the console records has every sound in it; any other has its own volume.
+        const auto ffcc_heard = [&](int side, s32 sample)
+        {
+            const SPUChannel& chan = Channels[1 + side * 2];
+            const SPUCaptureUnit& rec = Capture[side];
+            if (!ffcc_per_ch) return sample;
+            if (!(rec.Cnt & 0x80) || (rec.Cnt & 0x08) || !(chan.Cnt & (1<<31)) || ((chan.Cnt >> 29) & 3) != 1 || chan.SrcAddr != rec.DstAddr)
+                return FfccScaleAudio(sample, FfccAudioChannelGainQ16[1 + side * 2]);
+            if (chan.Pos < 0) return sample;
+            return sample + (ntr::recorded_mix.correction(side, chan.SrcAddr, u32(chan.Pos), chan.CurSample, (Cnt & (side ? 0x0C00 : 0x0300)) != 0) << chan.VolumeShift) * s32(chan.Volume);
+        };
+        s32 ffcc_ch1 = ffcc_heard(0, ch1);
+        s32 ffcc_ch3 = ffcc_heard(1, ch3);
 
         // TODO: addition from capture registers
         Channels[0].PanOutput(ch0, left, right);
@@ -732,12 +758,12 @@ ffcc_patch(spu_src SPU.cpp [=[
         if (!(Cnt & (1<<12)))
         {
             Channels[1].PanOutput(ch1, left, right);
-            if (ffcc_per_ch) Channels[1].PanOutput(FfccScaleAudio(ch1, FfccAudioChannelGainQ16[1]), ffcc_hleft, ffcc_hright);
+            if (ffcc_per_ch) Channels[1].PanOutput(ffcc_ch1, ffcc_hleft, ffcc_hright);
         }
         if (!(Cnt & (1<<13)))
         {
             Channels[3].PanOutput(ch3, left, right);
-            if (ffcc_per_ch) Channels[3].PanOutput(FfccScaleAudio(ch3, FfccAudioChannelGainQ16[3]), ffcc_hleft, ffcc_hright);
+            if (ffcc_per_ch) Channels[3].PanOutput(ffcc_ch3, ffcc_hleft, ffcc_hright);
         }
 
         for (int i = 4; i < 16; i++)
@@ -802,8 +828,6 @@ ffcc_patch(spu_src SPU.cpp [=[
             break;
         }
 ]=] [=[
-        s32 ffcc_ch1 = ffcc_per_ch ? FfccScaleAudio(ch1, FfccAudioChannelGainQ16[1]) : ch1;
-        s32 ffcc_ch3 = ffcc_per_ch ? FfccScaleAudio(ch3, FfccAudioChannelGainQ16[3]) : ch3;
         switch (Cnt & 0x0300)
         {
         case 0x0000: // left mixer

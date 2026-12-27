@@ -159,6 +159,9 @@ public final class NativeInput {
     /** Host master audio volume (0..100%). */
     public static native void nativeSetMasterVolume(int percent);
 
+    /** The songs', the sound effects' and the low health beep's own volume (0..100%), under the master volume. */
+    public static native void nativeSetMixVolumes(int music, int effects, int beep);
+
     /** Cinema effects (0 Off, 1 Cutscenes, 2 Always): bars (any GPU renderer) and depth of field (OpenGL only). */
     public static native void nativeSetCinema(int bars, int dof);
 

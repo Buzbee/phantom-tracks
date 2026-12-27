@@ -113,6 +113,10 @@ public class NtrGameActivity extends SDLActivity {
         args.add(String.valueOf(ScopedPrefs.getFilterStrength(prefs)));
         args.add("--volume");
         args.add(String.valueOf(ScopedPrefs.getMasterVolume(prefs)));
+        for (int i = 0; i < ScopedPrefs.MIX_KEYS.length; i++) {
+            args.add(ScopedPrefs.MIX_ARGS[i]);
+            args.add(String.valueOf(ScopedPrefs.getVolume(prefs, ScopedPrefs.MIX_KEYS[i])));
+        }
         args.add("--fixes");
         args.add(String.valueOf(Math.max(0, Math.min(3, prefs.getInt("fixes", 0)))));
         args.add("--language");
@@ -277,6 +281,7 @@ public class NtrGameActivity extends SDLActivity {
         NativeInput.nativeSetTextures(ScopedPrefs.getTexFilter(prefs));
         NativeInput.nativeSetScreenFilter(ScopedPrefs.getScreenFilter(prefs), ScopedPrefs.getFilterStrength(prefs));
         NativeInput.nativeSetMasterVolume(ScopedPrefs.getMasterVolume(prefs));
+        ScopedPrefs.sendMixVolumes(prefs);
         NativeInput.nativeSetFrameRate(ScopedPrefs.getFrameRate(prefs));
         NativeInput.nativeSetAutosave(prefs.getInt("autosave", 0));
         NativeInput.nativeSetSmoothCuts(prefs.getBoolean("smooth_cuts", false));

@@ -300,6 +300,7 @@ struct Menu::Geometry {
         float section_y = -1;  // its section head's middle (-1: none)
         ntr::Rect value;     // the value chip / switch / verb
         ntr::Rect left, right;  // a choice's or stepper's arrows
+        ntr::Rect track;     // a slider's bar
         ntr::Rect verb;      // a stepper's action
         std::vector<ntr::Rect> chips;  // a row of buttons
         std::vector<std::string> lines;  // an Info row's read-out, when it takes its own lines

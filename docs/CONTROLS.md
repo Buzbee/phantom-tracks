@@ -528,6 +528,10 @@ reset. The mouse hovers, clicks and scrolls there too. On a gamepad the menu fol
 A chooses, B goes back, Start closes, L and R change tab, X and Y save and load a state
 (Y asks first).
 
+**Volume** (Audio in the program menu and in the launchers, both games): Master, Music, Sound effects and Low health beep, 0 to 100 %
+in steps of 10, all 100 by default. Left and Right move a slider, or drag it with the mouse or a finger; the menu's sliders are heard
+while they move. On PC, Mute in the background (off by default) silences the game while another program has the keyboard.
+
 The minimap can be dragged, resized by its corner or the wheel, and clicked to swap screens.
 
 The hints on the screen (Map and Hide beside the Single minimap, Button names in text, the title's Start) name the
