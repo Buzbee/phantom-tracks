@@ -104,6 +104,9 @@ struct ShadowCylinder {
 // Non-circular, oversized, or box-like shadow volumes return false so they stay untouched.
 bool is_character_shadow_volume(LightVec3 lo, LightVec3 hi, int poly_count, float alpha, ShadowCylinder& out);
 
+// DS hardware fog density (0..1) at world depth `w` (in 0..4096), matching GPU3D's fog table lookup.
+float ds_fog_density(float w, uint32_t fog_offset, uint32_t fog_shift, const uint8_t table[34]);
+
 struct GlowSpot {  // one glowing polygon
     LightVec3 at;
     float size = 0;  // its longest side

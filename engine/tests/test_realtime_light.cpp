@@ -307,10 +307,24 @@ static void test_indoors_and_sun_style() {
     CHECK(near_to(ind, 1.0f));
 }
 
+static void test_fog_density() {
+    uint8_t tbl[34] = {};
+    for (int i = 0; i < 34; i++) tbl[i] = uint8_t(std::min(i * 4, 127));
+    // Below fog offset: returns table[0] (0.0).
+    CHECK(near_to(ds_fog_density(10.0f, 0x20000u, 2, tbl), 0.0f));
+    // Far past fog range: saturates at 1.0.
+    CHECK(near_to(ds_fog_density(1200.0f, 0x20000u, 2, tbl), 1.0f));
+    // Mid-range: strictly between 0 and 1 and monotonically increasing with depth.
+    const float mid1 = ds_fog_density(100.0f, 0x20000u, 2, tbl);
+    const float mid2 = ds_fog_density(200.0f, 0x20000u, 2, tbl);
+    CHECK(mid1 > 0.0f && mid1 < mid2 && mid2 < 1.0f);
+}
+
 int main() {
     test_unproject();
     test_sides();
     test_flat_sheet();
+    test_fog_density();
     test_blob_shadow();
     test_indoors_and_sun_style();
     test_shadow_view();

@@ -190,6 +190,10 @@ uniform vec4 uLightColor[8];  // colour, strength
 uniform int uShadowCyls;
 uniform vec4 uShadowCylXZ[8];  // cx, cz, 1/rx, 1/rz
 uniform vec3 uShadowCylY[8];   // y_min, y_max, alpha
+uniform int uFogOn;
+uniform float uFogOffset;
+uniform float uFogScale;
+uniform float uFogTable[34];
 uniform int uDebug;
 
 ivec2 size;
@@ -216,6 +220,15 @@ float sunlight(vec3 at, out float inside) {
         for (int x = -1; x <= 1; x++)
             lit += texture(uShadow, vec3(s.xy + vec2(x, y) * uShadowPixel * uShadowSpread, s.z));
     return mix(1.0, lit / 9.0, inside);
+}
+float fog_at(float w) {
+    if (uFogOn == 0) return 0.0;
+    float z = w * 4096.0;
+    if (z <= uFogOffset) return uFogTable[0];
+    float pos = clamp((z - uFogOffset) * uFogScale, 0.0, 32.0);
+    int idx = int(pos);
+    float frac = pos - float(idx);
+    return clamp(mix(uFogTable[idx], uFogTable[min(idx + 1, 33)], frac), 0.0, 1.0);
 }
 void main() {
     size = textureSize(uDepth, 0);
@@ -246,7 +259,8 @@ void main() {
     }
     float remove_blob = inside * faces * (1.0 - own);
     if (blob > 0.0 && remove_blob > 0.0) c.rgb = min(c.rgb / max(1.0 - blob * remove_blob, 0.25), vec3(1.0));
-    shade *= 1.0 - own;
+    float fog = fog_at(w);
+    shade *= (1.0 - own) * (1.0 - fog);
     float luma = dot(c.rgb, vec3(0.3, 0.59, 0.11));
     vec3 result = c.rgb * mix(vec3(1.0), vec3(0.52, 0.56, 0.72), shade * uShadowStrength * smoothstep(0.03, 0.3, luma));
     vec3 glow = vec3(0.0);
@@ -878,6 +892,16 @@ void GlLighting::post(melonDS::GPU& gpu, unsigned color, unsigned depth, int w, 
     glUniform1i(loc("uShadowCyls"), ncyl);
     glUniform4fv(loc("uShadowCylXZ"), 8, cyl_xz);
     glUniform3fv(loc("uShadowCylY"), 8, cyl_y);
+    const bool fog_on = (g.RenderDispCnt & (1u << 7)) != 0;
+    glUniform1i(loc("uFogOn"), fog_on ? 1 : 0);
+    if (fog_on) {
+        glUniform1f(loc("uFogOffset"), float(g.RenderFogOffset));
+        glUniform1f(loc("uFogScale"), std::ldexp(1.0f, int(g.RenderFogShift) - 19));
+        float fog_table[34];
+        for (int i = 0; i < 34; i++)
+            fog_table[i] = g.RenderFogDensityTable[i] >= 127 ? 1.0f : float(g.RenderFogDensityTable[i]) / 128.0f;
+        glUniform1fv(loc("uFogTable"), 34, fog_table);
+    }
     glUniform1i(loc("uDebug"), debug_view());
     glDrawArrays(GL_TRIANGLES, 0, 3);
     timing().end();

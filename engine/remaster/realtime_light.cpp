@@ -173,6 +173,16 @@ bool is_character_shadow_volume(LightVec3 lo, LightVec3 hi, int poly_count, floa
     return true;
 }
 
+float ds_fog_density(float w, uint32_t fog_offset, uint32_t fog_shift, const uint8_t table[34]) {
+    const auto entry = [&](int i) { return table[i] >= 127 ? 1.0f : float(table[i]) / 128.0f; };
+    const float z = w * 4096.0f;
+    if (z <= float(fog_offset)) return entry(0);
+    const float pos = std::clamp((z - float(fog_offset)) * std::ldexp(1.0f, int(fog_shift) - 19), 0.0f, 32.0f);
+    const int idx = int(pos);
+    const float frac = pos - float(idx);
+    return std::clamp(entry(idx) * (1.0f - frac) + entry(std::min(idx + 1, 33)) * frac, 0.0f, 1.0f);
+}
+
 void LightTracker::update(const std::vector<GlowSpot>& spots, int steps, LightVec3 focus, const Unproject* view) {
     if (const LightVec3 d = focus - focus_; dot(d, d) > kJump * kJump) lights_.clear();
     focus_ = focus;
