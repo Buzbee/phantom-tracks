@@ -8273,7 +8273,9 @@ int main(int argc, char** argv) {
             const bool over = shared.aim_mouse_valid.load();
             const float ax = float(shared.aim_mouse_x.load()) / 16.0f, ay = float(shared.aim_mouse_y.load()) / 16.0f;
             const int up = shared.cannon_controls.load();
-            bool control = hint_press || ntr::control_shown_at(int(std::floor(ax)), int(ay), hud.data(), hud_count, [up](int x, int y) {
+            // (the map peek open: a press closes it and is not a shot, held on after it neither)
+            const bool peek_open = single_now && ntr::SingleScene(shared.single_scene.load()) == ntr::SingleScene::Peek;
+            bool control = hint_press || peek_open || ntr::control_shown_at(int(std::floor(ax)), int(ay), hud.data(), hud_count, [up](int x, int y) {
                 return ph::boat::control_at(x, y, (up & 1) != 0, (up & 2) != 0, ph::boat::Bottom(up >> 2 & 3));
             });
             if (single_now && !control) {
