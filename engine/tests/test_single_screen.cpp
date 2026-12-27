@@ -504,6 +504,36 @@ static void test_hints_under_item() {
     CHECK(close_to(place_mini_hints(t, false, 200, 150, 67, Rect{}).map.y, t.mini.y));
 }
 
+// The minimap dragged anywhere and then hidden, on the ship and the train: its hints stay in the corner of its own place,
+// never on the lever, Route or Menu (their places on the touch screen, moved out to the picture's edges).
+static void test_hidden_hints_on_vehicles() {
+    struct Shape { float w, h; int extra; };
+    const Shape shapes[] = {{960, 720, 0}, {1280, 800, 26}, {1280, 720, k169}, {1680, 720, 96}, {1280, 720, 96},
+                            {900, 900, k169}, {2280, 1080, 96}, {2400, 1080, 0}};
+    for (const Shape& w : shapes)
+        for (const bool train : {false, true})
+            for (const int side : {-1, 1})
+                for (const float my : {0.1f, 0.3f, 0.5f, 0.7f, 0.9f})
+                    for (const float scale : {0.5f, 1.0f, 2.0f}) {
+                        SingleViews s = compute_single_views(w.w, w.h, SingleScene::Field, w.extra, 1, true, !train, train);
+                        const float h = s.picture.h * 0.062f, wm = h * 2.2f, wh = h * 4.0f, k = s.picture.h / 192.0f;
+                        const MiniHintRects own = place_mini_hints(s, false, wm, wh, h);
+                        MapPlace place;
+                        place.custom = true, place.side = side, place.mx = 0.3f, place.my = my, place.scale = scale;
+                        place_single_minimap(s, place, w.w, w.h);
+                        const MiniHintRects m = place_mini_hints(s, false, wm, wh, h);
+                        CHECK(m.map.x == own.map.x && m.map.y == own.map.y && m.hide.x == own.hide.x && m.hide.y == own.hide.y);
+                        const float right = s.picture.x + s.picture.w, bottom = s.picture.y + s.picture.h;
+                        const Rect lever{right - 45 * k, s.picture.y + 64 * k, 45 * k, 76 * k};
+                        const Rect corner_r{right - 60 * k, bottom - 30 * k, 60 * k, 30 * k};
+                        const Rect corner_l{s.picture.x, bottom - 30 * k, 60 * k, 30 * k};
+                        for (const Rect& r : {m.map, m.hide})
+                            CHECK(r.w > 0 && !overlap(r, lever) && !overlap(r, corner_r) && !overlap(r, corner_l));
+                        // (shown, they go beside it as before)
+                        CHECK(close_to(place_mini_hints(s, true, wm, wh, h).map.y, s.mini.y));
+                    }
+}
+
 static void test_hint_tap() {
     const float W = 1920, H = 1080;
     // The minimap itself is a Map hit, only while it is on and shown (its place is kept when it is not).
@@ -716,6 +746,7 @@ int main() {
     test_width();
     test_hints();
     test_hints_under_item();
+    test_hidden_hints_on_vehicles();
     test_hint_tap();
     test_message_place();
     test_scenes();
