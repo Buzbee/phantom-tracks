@@ -226,7 +226,7 @@ ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "        RenderSceneChunk(0, 192);\n   
 ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "    glBindTexture(GL_TEXTURE_2D, AttrBufferTex);\n    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, ScreenW, ScreenH, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);\n"
   "    glBindTexture(GL_TEXTURE_2D, AttrBufferTex);\n    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ScreenW, ScreenH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL); // ffcc patch: keep .a for shadow volume mask\n")
 ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "                    glColorMaski(1, GL_FALSE, GL_FALSE, transfog, GL_FALSE);\n\n                    // render where bit7 is set (ie. shadow mask)\n"
-  "                    glColorMaski(1, GL_FALSE, GL_FALSE, transfog, FfccLightCapture ? GL_TRUE : GL_FALSE); // ffcc patch\n\n                    // render where bit7 is set (ie. shadow mask)\n")
+  "                    glColorMaski(1, GL_FALSE, GL_FALSE, transfog, FfccLightCapture ? GL_TRUE : GL_FALSE); // ffcc patch\n                    glDisablei(GL_BLEND, 1); // ffcc patch: .a is no opacity here, and must not weigh the fog flag (.b)\n\n                    // render where bit7 is set (ie. shadow mask)\n")
 # Translucent depth pass for DOF (enabled by FfccTranslucentDepth, set by gl_cinema.cpp): records the frontmost
 # translucent polygon's depth and alpha (skipping shadow masks/shadows, faint alpha < 2/31, and screen-wide veils > 25%)
 # so smoke/steam blurs by alpha between its own depth and what is behind it. Uses GLES 3.0-safe calls.
@@ -1510,7 +1510,7 @@ ffcc_patch(shader_3DRenderFS 3DRenderFS.glsl "vec4 FinalColor()\n{\n" "${ffcc_sm
 ffcc_patch(shader_3DRenderFS 3DRenderFS.glsl "            tcol = vec4(texture(CurTexture, texcoord)) / vec4(63,63,63,31);\n"
   "            tcol = vec4(texture(CurTexture, texcoord)) / vec4(63,63,63,31);\n        else if ((fPolygonAttr.z & 3) == 3) // ffcc patch: smoothed\n            tcol = SmoothTexel(texcoord);\n")
 ffcc_patch(shader_3DRenderFS 3DRenderFS.glsl "            oAttr.b = 0;\n            oAttr.a = 1;\n"
-  "            oAttr.b = 0;\n            oAttr.a = max(col.r, max(col.g, col.b)) < 0.15 ? col.a : 0.0; // ffcc patch: dark shadow alpha for lighting\n")
+  "            oAttr.b = 0;\n            oAttr.a = 1;\n            if (((fPolygonAttr.x >> 4) & 0x3) == 3) // ffcc patch: a dark shadow volume's alpha for the lighting\n                oAttr.a = max(col.r, max(col.g, col.b)) < 0.15 ? col.a : 0.0;\n")
 ffcc_write_patched(shader_3DRenderFS ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/3DRenderFS.glsl)
 file(READ ${MS}/OpenGL_shaders/3DClearFS.glsl shader_3DClearFS)
 string(REPLACE "\r\n" "\n" shader_3DClearFS "${shader_3DClearFS}")
