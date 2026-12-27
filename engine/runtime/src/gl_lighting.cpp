@@ -243,7 +243,7 @@ void main() {
 )";
 
 // Bloom extract + 4-tap Karis-weighted downsample (full-res -> half-res) so sub-pixel highlights do not flicker while
-// the camera moves. Weighs by alpha (what is really seen) and excludes empty-depth pixels (w >= 4095.9).
+// the camera moves. Only marked self-lit surfaces (uGlow.r) glow, weighed by alpha (what is seen), excluding empty depth.
 constexpr const char* kBloomExtractFragment = R"(
 in vec2 uv;
 out vec4 color;
@@ -254,16 +254,16 @@ uniform int uGlows;
 uniform vec2 uTexel;
 
 vec3 sample_bloom(vec2 p) {
+    if (uGlows == 0) return vec3(0.0);
     vec4 c = texture(uColor, p);
     if (c.a < 0.01) return vec3(0.0);
     float w = texture(uDepth, p).r * 4096.0;
     if (w >= 4095.9) return vec3(0.0);
-    float own = uGlows != 0 ? texture(uGlow, p).r : 0.0;
-    float luma = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+    float own = texture(uGlow, p).r;
+    if (own <= 0.0) return vec3(0.0);
     float peak = max(c.r, max(c.g, c.b));
     float self_w = own * smoothstep(0.30, 0.70, peak);
-    float spec_w = smoothstep(0.965, 0.995, luma);
-    return (c.rgb * c.a) * max(self_w, spec_w);
+    return (c.rgb * c.a) * self_w;
 }
 void main() {
     vec2 h = uTexel * 0.5;

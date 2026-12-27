@@ -356,19 +356,16 @@ float combine_shadow_and_ao(float sun_shade, float sun_strength, float ao, float
 }
 
 float bloom_extract_weight(LightVec3 rgb, float own, float alpha, float w) {
-    if (alpha < 0.01f || w >= 4095.9f) return 0.0f;
-    const float luma = rgb.x * 0.2126f + rgb.y * 0.7152f + rgb.z * 0.0722f;
+    if (alpha < 0.01f || w >= 4095.9f || own <= 0.0f) return 0.0f;
     const float peak = std::max(rgb.x, std::max(rgb.y, rgb.z));
     const auto smoothstep = [](float e0, float e1, float x) {
         const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
         return t * t * (3.0f - 2.0f * t);
     };
-    // Self-lit surfaces (flames, lava, lamps, warp pads, bright windows) glow in proportion to their brightness.
+    // Only marked self-lit surfaces (flames, lava, lamps, warp pads, bright windows) glow. A brightness threshold alone
+    // cannot distinguish sun sparkles from white speech bubbles, steam, snow, rails or clouds.
     const float self_w = std::clamp(own, 0.0f, 1.0f) * smoothstep(0.30f, 0.70f, peak);
-    // Non-self-lit pixels only glow at extreme specular brightness (e.g. sun glint on the sea), keeping snow, sand,
-    // white cloth and Link's hair at 0.
-    const float spec_w = smoothstep(0.965f, 0.995f, luma);
-    return std::clamp(alpha, 0.0f, 1.0f) * std::max(self_w, spec_w);
+    return std::clamp(alpha, 0.0f, 1.0f) * self_w;
 }
 
 float bloom_halo_weight(float own) {
