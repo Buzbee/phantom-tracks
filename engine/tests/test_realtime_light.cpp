@@ -328,12 +328,29 @@ static void test_fog_density() {
     CHECK(mid1 > 0.0f && mid1 < mid2 && mid2 < 1.0f);
 }
 
+static void test_blizzard_shadow_lift_cap() {
+    // Spirit Tracks blizzard (R/y-bliz, pixel 868,379): haze drawn over the shadow weakens it in the picture, so lifting
+    // with the unattenuated mark overshoots (248,252,252) above the snow beside it (220,232,244).
+    const LightVec3 orig{200.0f / 255.0f, 212.0f / 255.0f, 220.0f / 255.0f};
+    const LightVec3 ground{220.0f / 255.0f, 232.0f / 255.0f, 244.0f / 255.0f};
+    const LightVec3 fog_col{0.9f, 0.94f, 0.98f};
+    const LightVec3 lifted = lift_shadow_with_fog(orig, 0.25f, 1.0f, 0.05f, fog_col);
+    CHECK(lifted.x > ground.x && lifted.y > ground.y);  // demonstrates the overshoot
+    const LightVec3 capped = clamp_lifted_to_ground(orig, lifted, ground);
+    CHECK(near_to(capped, ground));
+    // Never darkens below the original pixel even if a darker neighbour was sampled.
+    const LightVec3 dark_ground{0.4f, 0.4f, 0.4f};
+    const LightVec3 kept = clamp_lifted_to_ground(orig, lifted, dark_ground);
+    CHECK(near_to(kept, orig));
+}
+
 int main() {
     test_unproject();
     test_sides();
     test_flat_sheet();
     test_fog_density();
     test_blob_shadow();
+    test_blizzard_shadow_lift_cap();
     test_indoors_and_sun_style();
     test_shadow_view();
     test_glow();

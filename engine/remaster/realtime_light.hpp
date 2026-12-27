@@ -96,6 +96,9 @@ bool is_blob_shadow(const LightVec3* v, int n, const TextureLook& seen);
 // Fog-aware inverse of a darkened shadow pixel: undoes `(1 - alpha)` only on the un-fogged colour component so
 // fogged surfaces (e.g. snow in a blizzard) never brighten past the fog colour.
 LightVec3 lift_shadow_with_fog(LightVec3 color, float alpha, float remove_blob, float fog, LightVec3 fog_color);
+// Caps a lifted shadow pixel to the unshadowed ground right beside it so translucent haze drawn over a shadow volume
+// (e.g. Spirit Tracks' blizzard) never causes the inverse blend to overshoot into white patches.
+LightVec3 clamp_lifted_to_ground(LightVec3 orig, LightVec3 lifted, LightVec3 ground);
 
 // DS hardware fog density (0..1) at world depth `w` (in 0..4096), matching GPU3D's fog table lookup.
 float ds_fog_density(float w, uint32_t fog_offset, uint32_t fog_shift, const uint8_t table[34]);
