@@ -201,6 +201,9 @@ final class MenuRows {
         add("graphics.cinema_dof", GRAPHICS, MAIN, "", "Depth of field", CHOICE,
                 "Blurs the 3D scene away from the middle of the picture, leaving dialogue text and the HUD sharp.",
                 false, BOTH_GAMES, "");
+        add("graphics.rt_light", GRAPHICS, MAIN, "LIGHTING", "Real-time lighting", TOGGLE,
+                "Sun shadows and light from flames and magic on the 3D scene, leaving dialogue text and the HUD untouched.",
+                false, BOTH_GAMES, "");
         add("graphics.screen_filter", GRAPHICS, MAIN, "SCREEN FILTER", "Screen filter", CHOICE,
                 "Post-processing screen shader on the DS picture: None (default, uses Picture's Sharp/Smooth), "
                         + "Sharp, Smooth, CRT, Scanlines, LCD Grid, Handheld Color, LCD + Handheld, CRT Plus, "

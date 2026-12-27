@@ -8,6 +8,8 @@ add_library(ntr_runtime STATIC
   src/fiber.cpp
   src/gl_between.cpp
   src/gl_cinema.cpp
+  src/gl_lighting.cpp
+  ../remaster/realtime_light.cpp
   src/gx_match.cpp
   src/gx_stream.cpp
   src/layer_jobs.cpp
@@ -19,5 +21,5 @@ add_library(ntr_runtime STATIC
   src/sound_groups.cpp
   src/spi.cpp
   src/spi_shadow.cpp)
-target_include_directories(ntr_runtime PUBLIC include PRIVATE src)
+target_include_directories(ntr_runtime PUBLIC include PRIVATE src ../remaster)
 target_link_libraries(ntr_runtime PUBLIC melonds_core ntr_common)

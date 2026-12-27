@@ -16,6 +16,7 @@
 #include "fiber.hpp"
 #include "gl_between.hpp"
 #include "gl_cinema.hpp"
+#include "gl_lighting.hpp"
 #include "input_latch.hpp"
 #include "layer_jobs.hpp"
 #include "vblank_count.hpp"
@@ -154,6 +155,9 @@ public:
     void set_cpu_speed(int multiplier) override { pending_cpu_speed_ = multiplier; }
     void set_clock(int hour) override { pending_clock_ = hour; }
     void set_cinema(int bars, int depth_of_field) override;
+    void set_lighting(bool on) override;
+    void set_lighting_indoors(bool indoors) override;
+    void hook_post3d();  // the 3D picture goes through lighting_, then cinema_
     void set_audio_gains(int master_percent, int music_percent, int sfx_percent, int beep_percent) override {
         audio_gain_.set_gains({master_percent, music_percent, sfx_percent, beep_percent});
     }
@@ -359,6 +363,7 @@ private:
     std::unique_ptr<gx::Streams> gx_;
     std::unique_ptr<GlBetween> between_;
     std::unique_ptr<GlCinema> cinema_;    // bars and depth of field (set_cinema)
+    std::unique_ptr<GlLighting> lighting_;  // set_lighting
     LayerJobs layer_jobs_;  // the Single layout's layer renders (layer_jobs.hpp)  // frames between emulated frames (display_rate)
     double perf_host_s_ = 0, perf_max_s_ = 0;
     u64 perf_steps_mark_ = 0, perf_calls_mark_ = 0;

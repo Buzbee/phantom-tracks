@@ -164,6 +164,8 @@ public final class NativeInput {
 
     /** Cinema effects (0 Off, 1 Cutscenes, 2 Always): bars (any GPU renderer) and depth of field (OpenGL only). */
     public static native void nativeSetCinema(int bars, int dof);
+    /** Real-time lighting (OpenGL only): sun shadows and light from flames and magic. */
+    public static native void nativeSetLighting(boolean on);
 
     /** Phantom Hourglass enhancements (Phase 0 settings): Sailing speed (0 Normal, 1 1.5x, 2 2x). */
     public static native void nativeSetSailSpeed(int speed);

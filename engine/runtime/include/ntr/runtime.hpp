@@ -339,6 +339,10 @@ public:
         (void)bars;
         (void)depth_of_field;
     }
+    // Real-time lighting on the 3D picture (before 2D; OpenGL renderer only): shadows from a sun, and light from flames
+    // and magic. Off by default; nothing is done while it is off.
+    virtual void set_lighting(bool on) { (void)on; }
+    virtual void set_lighting_indoors(bool indoors) { (void)indoors; }
     // Host-only audio gain sliders (0..100%, thread-safe from main/UI thread; smoothed over ~10 ms in SPU mix).
     virtual void set_audio_gains(int master_percent, int music_percent, int sfx_percent, int beep_percent) {
         (void)master_percent;
