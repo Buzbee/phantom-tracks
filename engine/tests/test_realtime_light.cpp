@@ -230,10 +230,33 @@ static void test_flat_sheet() {
     CHECK(!is_flat_sheet(wall, 3, 0.0f));
 }
 
+static void test_blob_shadow() {
+    const TextureLook black_soft{0, 0, 0, 0.76f, 0};
+    const LightVec3 flat[4] = {{-0.5f, 0.02f, -0.5f}, {0.5f, 0.02f, -0.5f}, {0.5f, 0.02f, 0.5f}, {-0.5f, 0.02f, 0.5f}};
+    CHECK(is_blob_shadow(flat, 4, black_soft));
+    // Slightly sloped ground shadow still matches.
+    const LightVec3 sloped[4] = {{-0.5f, 0.0f, -0.5f}, {0.5f, 0.2f, -0.5f}, {0.5f, 0.2f, 0.5f}, {-0.5f, 0.0f, 0.5f}};
+    CHECK(is_blob_shadow(sloped, 4, black_soft));
+    // Vertical black smoke billboard must not match.
+    const LightVec3 smoke[4] = {{-0.5f, 0.0f, 0.0f}, {0.5f, 0.0f, 0.0f}, {0.5f, 1.0f, 0.0f}, {-0.5f, 1.0f, 0.0f}};
+    CHECK(!is_blob_shadow(smoke, 4, black_soft));
+    // Bright horizontal effect (e.g. warp pad) must not match.
+    CHECK(!is_blob_shadow(flat, 4, {0.4f, 0.7f, 1.0f, 0.76f, 0}));
+    // Hard-edged dark tile (not soft alpha) must not match.
+    CHECK(!is_blob_shadow(flat, 4, {0, 0, 0, 0.0f, 0}));
+    // Huge dark sheet (10x10) must not match.
+    const LightVec3 huge[4] = {{0, 0, 0}, {10, 0, 0}, {10, 0, 10}, {0, 0, 10}};
+    CHECK(!is_blob_shadow(huge, 4, black_soft));
+    // Tiny dark speck must not match.
+    const LightVec3 tiny[4] = {{0, 0, 0}, {0.05f, 0, 0}, {0.05f, 0, 0.05f}, {0, 0, 0.05f}};
+    CHECK(!is_blob_shadow(tiny, 4, black_soft));
+}
+
 int main() {
     test_unproject();
     test_sides();
     test_flat_sheet();
+    test_blob_shadow();
     test_shadow_view();
     test_glow();
     test_burns();

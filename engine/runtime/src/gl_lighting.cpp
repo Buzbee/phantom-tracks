@@ -144,6 +144,10 @@ void main() {
         t = vec4(texture(uTexture, at)) / vec4(63.0, 63.0, 63.0, 31.0);
     }
     t *= uColor;
+    if (uSolid == 2) {
+        color = vec4(0.0, t.a, 0.0, 1.0);
+        return;
+    }
     float k = uSolid != 0 ? step(0.5, t.a) : t.a * smoothstep(0.4, 0.8, max(t.r, max(t.g, t.b)));
     color = vec4(k, 0.0, 0.0, 1.0);
 }
@@ -195,10 +199,10 @@ vec3 along(ivec2 p, ivec2 step, vec3 here, float w) {
     float a = abs(2.0 / a1 - 1.0 / a2 - 1.0 / w), b = abs(2.0 / b1 - 1.0 / b2 - 1.0 / w);
     return a < b ? world(p + step, a1) - here : here - world(p - step, b1);
 }
-float sunlight(vec3 at) {
+float sunlight(vec3 at, out float inside) {
     vec3 s = (uSun * vec4(at, 1.0)).xyz;
     vec2 edge = max(abs(s.xy), abs(s.zz));
-    float inside = 1.0 - smoothstep(0.85, 0.98, max(edge.x, edge.y));
+    inside = 1.0 - smoothstep(0.85, 0.98, max(edge.x, edge.y));
     if (inside <= 0.0) return 1.0;
     s = s * 0.5 + 0.5;
     float lit = 0.0;
@@ -222,8 +226,13 @@ void main() {
     if (dot(n, at - uWorldOrigin) > 0.0) n = -n;
     float faces = smoothstep(0.05, 0.35, dot(n, uToSun));
     float shade = 0.0;
-    if (faces > 0.0) shade = (1.0 - sunlight(at + n * uShadowTexel * 2.0)) * faces;
-    float own = uGlows != 0 ? texture(uGlow, (vec2(p) + 0.5) / vec2(size)).r : 0.0;
+    float inside = 0.0;
+    if (faces > 0.0) shade = (1.0 - sunlight(at + n * uShadowTexel * 2.0, inside)) * faces;
+    vec2 gb = uGlows != 0 ? texture(uGlow, (vec2(p) + 0.5) / vec2(size)).rg : vec2(0.0);
+    float own = gb.r;
+    float blob = gb.g;
+    float remove_blob = inside * faces * (1.0 - own);
+    if (blob > 0.0 && remove_blob > 0.0) c.rgb = min(c.rgb / max(1.0 - blob * remove_blob, 0.25), vec3(1.0));
     shade *= 1.0 - own;
     float luma = dot(c.rgb, vec3(0.3, 0.59, 0.11));
     vec3 result = c.rgb * mix(vec3(1.0), vec3(0.52, 0.56, 0.72), shade * smoothstep(0.03, 0.3, luma));
@@ -434,9 +443,9 @@ bool GlLighting::ensure(int w, int h) {
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        if (!glow_tex_) glGenTextures(1, &glow_tex_);  // (half as wide and high: only a soft mask)
+        if (!glow_tex_) glGenTextures(1, &glow_tex_);  // (half as wide and high: R = glow mask, G = blob shadow alpha)
         glBindTexture(GL_TEXTURE_2D, glow_tex_);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, (w + 1) / 2, (h + 1) / 2, 0, GL_RED, GL_UNSIGNED_BYTE, nullptr);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RG8, (w + 1) / 2, (h + 1) / 2, 0, GL_RG, GL_UNSIGNED_BYTE, nullptr);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -501,10 +510,10 @@ GlLighting::Look& GlLighting::look_of(melonDS::GPU& gpu, uint32_t texparam, uint
     return l;
 }
 
-void GlLighting::put_glow(const melonDS::FfccLightPoly& p, bool solid) {
+void GlLighting::put_glow(const melonDS::FfccLightPoly& p, int kind) {
     Glow g{texture_format(p.texparam) ? (uint64_t(p.texpal) << 32) | (p.texparam & 0x3FFFFFFF) : 0, p.texparam,
            {float(p.color[0]) / 31, float(p.color[1]) / 31, float(p.color[2]) / 31, float((p.attr >> 16) & 31) / 31},
-           int(glow_vertices_.size() / 5), 0, solid};
+           int(glow_vertices_.size() / 5), 0, kind};
     const float iw = 1.0f / float(16 * (8 << ((p.texparam >> 20) & 7))), ih = 1.0f / float(16 * (8 << ((p.texparam >> 23) & 7)));
     constexpr float k = 1.0f / 4096;
     for (int i : {0, 1, 2, 0, 2, 3}) {
@@ -513,7 +522,7 @@ void GlLighting::put_glow(const melonDS::FfccLightPoly& p, bool solid) {
                                                      float(p.tex[i][0]) * iw, float(p.tex[i][1]) * ih});
         g.count++;
     }
-    if (!glows_.empty() && glows_.back().texture == g.texture && glows_.back().solid == solid &&
+    if (!glows_.empty() && glows_.back().texture == g.texture && glows_.back().kind == kind &&
         !std::memcmp(glows_.back().color, g.color, sizeof g.color))
         glows_.back().count += g.count;
     else
@@ -556,7 +565,7 @@ void GlLighting::draw_glows(unsigned depth, const float viewport[4], int w, int 
         }
         glUniform1i(layer_at, has ? int(layer) : -1);
         glUniform4fv(color_at, 1, g.color);
-        glUniform1i(solid_at, g.solid);
+        glUniform1i(solid_at, g.kind);
         glDrawArrays(GL_TRIANGLES, g.first, g.count);
     }
     glDisable(GL_BLEND);
@@ -583,19 +592,26 @@ void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, cons
         const bool soft = format == 1 || format == 6;
         if (soft || alpha < 31) {
             if (alpha == 0) continue;
-            put_glow(p, false);
-            if (format == 0) continue;
+            if (format == 0) {
+                put_glow(p, 0);
+                continue;
+            }
             const remaster::TextureLook& t = look_of(gpu, p.texparam, p.texpal).look;
             remaster::TextureLook seen = t;
             if (alpha < 31) seen.soft = 1;
             seen.r *= float(p.color[0]) / 31, seen.g *= float(p.color[1]) / 31, seen.b *= float(p.color[2]) / 31;
+            LightVec3 c[4], mid;
+            for (int i = 0; i < p.n; i++) c[i] = to_world(u, p.pos[i]), mid = mid + c[i] * (1.0f / float(p.n));
+            if (remaster::is_blob_shadow(c, p.n, seen)) {
+                put_glow(p, 2);
+                continue;
+            }
+            put_glow(p, 0);
             const float glow = remaster::glow_of(seen) * float(alpha) / 31;
             if (tell)
                 log("lighting: see-through: format %d alpha %d, %.2f %.2f %.2f soft %.2f, corner %d %d %d, glow %.2f\n", format, alpha,
                     double(t.r), double(t.g), double(t.b), double(t.soft), p.color[0], p.color[1], p.color[2], double(glow));
             if (glow <= 0) continue;
-            LightVec3 c[4], mid;
-            for (int i = 0; i < p.n; i++) c[i] = to_world(u, p.pos[i]), mid = mid + c[i] * (1.0f / float(p.n));
             float side = 0;
             for (int i = 0; i < p.n; i++) {
                 const LightVec3 e = c[(i + 1) % p.n] - c[i];
@@ -622,7 +638,7 @@ void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, cons
                     log("lighting: warm: format %d %08x, %.2f %.2f %.2f vivid %.2f, corner %d %d %d, %s%s%s\n", format, p.texparam,
                         double(l.look.r), double(l.look.g), double(l.look.b), double(l.look.vivid), p.color[0], p.color[1], p.color[2],
                         lit ? "lit " : "", l.moves ? "moves " : "", own ? "burns" : "");
-                if (own) put_glow(p, true);
+                if (own) put_glow(p, 1);
             }
         }
         const bool holes = format != 0 && has_holes(p.texparam);

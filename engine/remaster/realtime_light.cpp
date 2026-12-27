@@ -97,6 +97,21 @@ bool fire_coloured(float r, float g, float b) { return r > 0.75f && g < r && b <
 
 bool burns(const TextureLook& t, bool lit, bool moves) { return !lit && t.vivid > (moves ? 0.35f : 0.7f); }
 
+bool is_blob_shadow(const LightVec3* v, int n, const TextureLook& seen) {
+    if (n < 3) return false;
+    if (seen.soft < 0.35f) return false;
+    if (std::max({seen.r, seen.g, seen.b}) > 0.12f) return false;
+    const LightVec3 norm = cross(v[1] - v[0], v[2] - v[0]);
+    const float len = std::sqrt(dot(norm, norm));
+    if (len < 1e-6f || std::fabs(norm.y) / len < 0.85f) return false;
+    float side2 = 0;
+    for (int i = 0; i < n; i++) {
+        const LightVec3 e = v[(i + 1) % n] - v[i];
+        side2 = std::max(side2, dot(e, e));
+    }
+    return side2 >= 0.2f * 0.2f && side2 <= 5.0f * 5.0f;
+}
+
 void LightTracker::update(const std::vector<GlowSpot>& spots, int steps, LightVec3 focus, const Unproject* view) {
     if (const LightVec3 d = focus - focus_; dot(d, d) > kJump * kJump) lights_.clear();
     focus_ = focus;

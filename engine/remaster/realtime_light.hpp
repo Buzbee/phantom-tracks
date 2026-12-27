@@ -73,6 +73,9 @@ float glow_of(const TextureLook& t);
 // Whether a solid surface gives light itself (lava, a solid flame), so that no shadow can be seen on it. `lit`: the game
 // lets its own lights shade it; `moves`: its picture slides over it.
 bool burns(const TextureLook& t, bool lit, bool moves);
+// Whether a see-through polygon is a game's round blob shadow under a character or enemy: dark, soft-alpha (radial
+// gradient), roughly horizontal, and character-sized (not vertical smoke, not a huge floor sheet, not a bright effect).
+bool is_blob_shadow(const LightVec3* v, int n, const TextureLook& seen);
 
 struct GlowSpot {  // one glowing polygon
     LightVec3 at;

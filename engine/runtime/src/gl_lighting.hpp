@@ -49,16 +49,16 @@ private:
         unsigned sample = 0;     // (the picture it was last looked at in)
         int moves = 0;           // (pictures drawn for which that still counts)
     };
-    struct Glow {  // polygons that give light themselves: no shadow on them
+    struct Glow {  // polygons that give light themselves (kind 0/1) or round blob shadows to lift (kind 2)
         uint64_t texture;
         uint32_t texparam;
         float color[4];
         int first, count;
-        bool solid;
+        int kind;
     };
     void release();
     bool ensure(int w, int h);
-    void put_glow(const melonDS::FfccLightPoly& p, bool solid);
+    void put_glow(const melonDS::FfccLightPoly& p, int kind);
     void draw_glows(unsigned depth, const float viewport[4], int w, int h);
     void build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, const remaster::Unproject& u, float floor_y);
     Look& look_of(melonDS::GPU& gpu, uint32_t texparam, uint32_t texpal);
