@@ -62,6 +62,10 @@ struct Chunk {
     bool placed = false;
     std::array<float, 9> world_linear = {1, 0, 0, 0, 1, 0, 0, 0, 1};
     std::array<float, 3> world = {0, 0, 0};
+    // The same for a chunk that draws nothing itself (head 0) but stores matrices for what comes after it, a figure's
+    // skeleton: where the first of them stands.
+    bool sets_up = false;
+    std::array<float, 3> root = {0, 0, 0};
 };
 std::vector<Chunk> chunks(const std::vector<Entry>& e);
 

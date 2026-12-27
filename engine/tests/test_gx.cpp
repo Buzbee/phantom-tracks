@@ -1111,6 +1111,43 @@ void test_bone_written_another_way() {
     }
 }
 
+// Two people stand apart, each drawn from bones stored first. As the first goes out of view the other's bones are set up
+// the way the first one's were: they are not blended with those (she stood half way between the two for a picture).
+void test_next_figure_keeps_her_bones() {
+    const auto people = [](const std::vector<int32_t>& at, bool camera_again) {
+        std::vector<Entry> e = {{0x10, 2}};
+        const auto add = [&](std::initializer_list<Entry> v) { e.insert(e.end(), v); };
+        const auto camera = [&] {
+            for (uint32_t k = 0; k < 12; k++) e.push_back({0x17, k % 4 == 0 && k < 9 ? 0x1000u : 0u});
+        };
+        camera();
+        add({{0x11, 0}, {0x29, 1}, {0x40, 0}, {0x24, 0x7}, {0x24, 0x8}, {0x24, 0x9}, {0x41, 0}});  // the room
+        for (size_t i = 0; i < at.size(); i++) {
+            if (i && camera_again) camera();
+            else add({{0x12, 1}, {0x11, 0}});
+            add({{0x1C, uint32_t(at[i])}, {0x1C, 0}, {0x1C, 0}, {0x13, 1}, {0x1C, 0}, {0x1C, 0x400}, {0x1C, 0}, {0x13, 2}});
+            for (const uint32_t bone : {1u, 2u})
+                add({{0x14, bone}, {0x29, 0x80 + bone + (at[i] > 0 ? 8u : 0u)}, {0x40, 0}, {0x24, bone}, {0x24, 0x00100010},
+                     {0x24, 0x00200020}, {0x41, 0}});
+        }
+        add({{0x50, 0}});
+        return e;
+    };
+    const auto a = people({-0x4800, 0x1800}, true), b = people({0x1810}, false);
+    for (int t = 1; t < 4; t++) {
+        auto out = b;
+        ntr::gx::blend(a, b, out, t, 4);
+        bool there = false;
+        for (size_t i = 0; i < out.size(); i += size_t(ntr::gx::entry_count(out[i].op)))
+            if (out[i].op == 0x1C && out[i + 1].param == 0) {
+                const auto x = int32_t(out[i].param);
+                there |= x >= 0x1800 && x <= 0x1810;
+                CHECK((x >= 0x1800 && x <= 0x1810) || (t < 2 && x == -0x4800));
+            }
+        CHECK(there);
+    }
+}
+
 int main() {
     test_param_counts();
     test_same_opcodes_blend();
@@ -1157,6 +1194,7 @@ int main() {
     test_next_tree_does_not_slide();
     test_bone_written_another_way();
     test_flame_stays_in_its_bowl();
+    test_next_figure_keeps_her_bones();
     {
         using namespace ntr::gx;
         // Pairs cache produces identical blended output across sub-frames and consecutive scenes.
