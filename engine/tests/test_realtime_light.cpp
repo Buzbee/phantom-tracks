@@ -151,6 +151,9 @@ static void test_burns() {
     const LightVec3 rail[4] = {{0, 0.01f, 0}, {1.5f, 0.01f, 0}, {1.5f, 0.015f, 0.4f}, {0, 0.015f, 0.4f}};
     CHECK(is_flat_ground_decal(rail, 4, 5, 30));
     CHECK(is_flat_ground_decal(rail, 4, 3, 29));
+    // Rails going uphill are the same decal: one end of a piece is higher than the other.
+    const LightVec3 uphill[4] = {{0, 1.1f, 0}, {0.4f, 1.1f, 0}, {0.4f, 1.25f, 1.5f}, {0, 1.25f, 1.5f}};
+    CHECK(is_flat_ground_decal(uphill, 4, 5, 30));
     // Soft-alpha horizontal effects (format 1/6) or clearly translucent overlays (alpha < 28) are NOT ground decals.
     CHECK(!is_flat_ground_decal(rail, 4, 1, 30));
     CHECK(!is_flat_ground_decal(rail, 4, 6, 30));

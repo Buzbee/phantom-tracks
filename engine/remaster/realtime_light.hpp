@@ -89,7 +89,7 @@ bool burns(const TextureLook& t, bool lit, bool moves);
 // Whether an unlit solid surface indoors is a bright white light source or window (e.g. Zauz's window), so it stays
 // as bright as with lighting off instead of turning grey under shadow.
 bool is_bright_window(float r, float g, float b, bool lit, bool indoors);
-// Whether a see-through polygon is a flat horizontal nearly-opaque ground decal (e.g. Spirit Tracks rails drawn at
+// Whether a see-through polygon is a flat nearly-opaque ground decal, level or on a gentle slope (e.g. Spirit Tracks rails drawn at
 // alpha 30 to layer over terrain without z-fighting). These never count as lights and take shadows like the ground.
 bool is_flat_ground_decal(const LightVec3* v, int n, int format, int alpha);
 // Whether a see-through polygon is a game's round blob shadow under a character or enemy: dark, soft-alpha (radial

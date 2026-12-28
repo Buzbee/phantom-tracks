@@ -150,12 +150,6 @@ bool is_flat_ground_decal(const LightVec3* v, int n, int format, int alpha) {
     if (n < 3) return false;
     if (format == 1 || format == 6) return false;
     if (alpha < 28 || alpha >= 31) return false;
-    float lo_y = v[0].y, hi_y = v[0].y;
-    for (int i = 1; i < n; i++) {
-        lo_y = std::min(lo_y, v[i].y);
-        hi_y = std::max(hi_y, v[i].y);
-    }
-    if (hi_y - lo_y > 0.05f) return false;
     const LightVec3 norm = cross(v[1] - v[0], v[2] - v[0]);
     const float len = std::sqrt(dot(norm, norm));
     return len > 1e-6f && std::fabs(norm.y) / len > 0.90f;
