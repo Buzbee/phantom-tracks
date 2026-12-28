@@ -480,6 +480,7 @@ struct Settings {
     int item_hold = 0;  // L / R and the item: 0 held while they are held, 1 a press holds it ready until the next (ItemHold)
     bool lock_on = false;     // LT held keeps Link facing an enemy (ph_lock.hpp)
     bool quick_cycle = true;  // D-pad Left/Right tapped quick-cycle unlocked items on foot (quick_wheel.hpp)
+    int wheel_cycle = 0;      // Mouse wheel picks items on foot: 0 Off, 1 On, 2 Reversed (quick_wheel.hpp)
     bool pad_play = true;  // Button actions: Link's sword, roll and talk on the buttons (ph_actions.hpp)
     ntr::ButtonMap buttons = ntr::default_button_map();  // the pad editor's map (button_map.hpp)
     // The ship's own buttons and keys (vehicle_binds.hpp; the launcher's Controller Mapping, Boat): while it sails
@@ -624,6 +625,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "aim_speed") s.aim_speed = std::clamp(std::atoi(v.c_str()), 0, 4);
         else if (k == "item_hold") s.item_hold = std::clamp(std::atoi(v.c_str()), 0, 1);
         else if (k == "quick_cycle") s.quick_cycle = v != "0";
+        else if (k == "wheel_cycle") s.wheel_cycle = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "lock_on") s.lock_on = v == "1";
         else if (k == "pad_map") ntr::parse_pad_map(v, s.buttons);
         else if (k == "key_map") ntr::parse_key_map(v, s.buttons);
@@ -721,6 +723,7 @@ bool save_settings(const fs::path& p, const Settings& s) {
     f << "aim_speed=" << s.aim_speed << "\n";
     f << "item_hold=" << s.item_hold << "\n";
     f << "quick_cycle=" << (s.quick_cycle ? 1 : 0) << "\n";
+    f << "wheel_cycle=" << s.wheel_cycle << "\n";
     f << "lock_on=" << (s.lock_on ? 1 : 0) << "\n";
     f << "pad_map=" << ntr::pad_map_string(s.buttons) << "\n";
     f << "key_map=" << ntr::key_map_string(s.buttons) << "\n";
@@ -988,6 +991,7 @@ struct Shared {
     std::atomic<int> item_hold{0};  // the Item hold setting: 0 Hold, 1 Toggle (item_aim.hpp, ItemHold)
     std::atomic<bool> lock_on{false};     // LT locks on (Settings::lock_on, and LT is no DS button of the player's)
     std::atomic<bool> quick_cycle{true};  // D-pad quick-cycle (quick_wheel.hpp)
+    std::atomic<int> wheel_cycle_step{0};  // Mouse wheel item step (-1 / +1; drained every frame, no queue)
     // Widescreen as drawn: the extra pixels each side of the wide screen (0: none), and its layer (0 top, 1 bottom).
     std::atomic<int> wide_extra{0}, wide_layer{1};
     // The Single screen layout: the scene the frame shown was laid out as (ntr::SingleScene), for input.
@@ -2459,9 +2463,11 @@ public:
             wheel_button_ = may && s_.adventure_menu.load() && (pad_play || !s_.rom_patched);
             // (as the two buttons stand on the touch screen: Left the menu, Right the items; Up the map, Down the travel page)
             dpad_did = dpad_hold_.step(pad_dpad, wheel_free_);
+            const int wheel_step = s_.wheel_cycle_step.exchange(0);
             if (wheel_free_ && key_down) wheel_open = true;
             else if (dpad_did.wheel) wheel_open = wheel_tapped = true;  // (it stays up)
             else if (dpad_did.cycle && s_.quick_cycle.load()) quick_cycle(dpad_did.cycle);
+            else if (wheel_free_ && wheel_step != 0) quick_cycle(wheel_step);
         }
         // The Save question (save_flow.hpp), then the game's own Save, answered and closed for the player (BarErrand).
         if (errand_.active()) {
@@ -4541,6 +4547,7 @@ private:
             ms.aim_speed = view.aim_speed;
             ms.item_hold = view.item_hold;
             ms.quick_cycle = view.quick_cycle;
+            ms.wheel_cycle = view.wheel_cycle;
             ms.lock_on = view.lock_on;
             ms.rom_patched = s_.rom_patched;
             {
@@ -6628,6 +6635,7 @@ int main(int argc, char** argv) {
         ms.aim_speed = settings.aim_speed;
         ms.item_hold = settings.item_hold;
         ms.quick_cycle = settings.quick_cycle;
+        ms.wheel_cycle = settings.wheel_cycle;
         ms.lock_on = settings.lock_on;
         ms.rom_patched = rom_patched;
         ms.dev.on = dev;
@@ -6700,6 +6708,7 @@ int main(int argc, char** argv) {
         settings.aim_speed = ms.aim_speed;
         settings.item_hold = ms.item_hold;
         settings.quick_cycle = ms.quick_cycle;
+        settings.wheel_cycle = ms.wheel_cycle;
         settings.lock_on = ms.lock_on;
         settings.wide = ms.wide;
         if (ms.wide) settings.wide_mode = ms.wide_mode;
@@ -7404,27 +7413,35 @@ int main(int argc, char** argv) {
                     }
                     publish(false);
                     break;
-                case SDL_EVENT_MOUSE_WHEEL:
+                case SDL_EVENT_MOUSE_WHEEL: {
                     if (testing) break;
+                    static ntr::WheelCycle wheel_cycle_state;
                     if (menu.open) {
+                        wheel_cycle_state.reset();
                         ntr::MenuState ms = menu_state();
                         menu.wheel(e.wheel.y, ms);
                         publish(false);
                     } else if (!menu.open && map_hit.contains(e.wheel.mouse_x * density, e.wheel.mouse_y * density)) {
+                        wheel_cycle_state.reset();
                         const float y = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
                         settings.map_place = ntr::minimap::scaled(settings.map_place, std::pow(1.08f, y), float(win_pw),
                                                                   float(win_ph), map_aspect);
                         if (!map_edit) save_settings(settings_path, settings);  // (the edit mode saves on A)
                     } else if (!menu.open && shared.single_now.load() &&
                                single_mini_shown().contains(e.wheel.mouse_x * density, e.wheel.mouse_y * density)) {
+                        wheel_cycle_state.reset();
                         const float y = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -e.wheel.y : e.wheel.y;
                         settings.single_map_place = ntr::PlacedMap::wheeled(
                             single_mini_shown(), settings.single_map_place, std::pow(1.08f, y), float(win_pw),
                             float(win_ph), ntr::kSingleMapAspect);
                         save_settings(settings_path, settings);
                         publish(false);
+                    } else if (const int dir = wheel_cycle_state.step(e.wheel.y, e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED,
+                                                                      settings.wheel_cycle, false, false)) {
+                        shared.wheel_cycle_step.store(dir);
                     }
                     break;
+                }
 #endif
                 case SDL_EVENT_KEY_DOWN: {
                     if (testing) break;  // (a test run's input is its script's alone)
