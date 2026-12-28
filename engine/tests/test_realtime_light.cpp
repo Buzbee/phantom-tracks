@@ -347,12 +347,17 @@ static void test_blizzard_shadow_lift_cap() {
     const LightVec3 fog_col{0.9f, 0.94f, 0.98f};
     const LightVec3 lifted = lift_shadow_with_fog(orig, 0.25f, 1.0f, 0.05f, fog_col);
     CHECK(lifted.x > ground.x && lifted.y > ground.y);  // demonstrates the overshoot
-    const LightVec3 capped = clamp_lifted_to_ground(orig, lifted, ground);
+    const LightVec3 capped = clamp_lifted_to_ground(orig, lifted, ground, 0.05f);
     CHECK(near_to(capped, ground));
     // Never darkens below the original pixel even if a darker neighbour was sampled.
     const LightVec3 dark_ground{0.4f, 0.4f, 0.4f};
-    const LightVec3 kept = clamp_lifted_to_ground(orig, lifted, dark_ground);
+    const LightVec3 kept = clamp_lifted_to_ground(orig, lifted, dark_ground, 0.05f);
     CHECK(near_to(kept, orig));
+    // In clear air (fog == 0), never clip the lift to a nearby shadowed ground sample (e.g. under trees or Link).
+    const LightVec3 clear_lifted = lift_shadow_with_fog(orig, 0.25f, 1.0f, 0.0f, fog_col);
+    const LightVec3 shadowed_ground{0.5f, 0.5f, 0.5f};
+    const LightVec3 unclamped = clamp_lifted_to_ground(orig, clear_lifted, shadowed_ground, 0.0f);
+    CHECK(near_to(unclamped, clear_lifted));
 }
 
 static void test_combine_shadow_and_ao() {

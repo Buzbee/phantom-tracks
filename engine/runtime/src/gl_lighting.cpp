@@ -437,28 +437,32 @@ void main() {
             float fg = (uFogOn != 0 && (uAttrOn == 0 || attr.b > 0.5)) ? fog : 0.0;
             vec3 base = max(c.rgb - uFogColor * fg, vec3(0.0));
             vec3 lifted = min(uFogColor * fg + base / max(1.0 - blob * remove_blob, 0.25), vec3(1.0));
-            // Never lift a pixel above the unshadowed ground right beside the shadow (e.g. translucent blizzard haze
-            // drawn over a shadow volume weakens the darkened pixel without attenuating the shadow mark).
-            vec3 ground_max = vec3(0.0);
-            int found = 0;
-            const vec2 dirs[8] = vec2[8](vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0),
-                                         vec2(0.707, 0.707), vec2(-0.707, 0.707), vec2(0.707, -0.707), vec2(-0.707, -0.707));
-            float h_px = float(size.y);
-            for (int r = 0; r < 3 && found == 0; r++) {
-                float rad = h_px * (r == 0 ? 0.025 : (r == 1 ? 0.055 : 0.10));
-                for (int i = 0; i < 8; i++) {
-                    ivec2 q = clamp(p + ivec2(dirs[i] * rad), ivec2(0), size - 1);
-                    float wq = depth_at(q);
-                    if (abs(wq - w) > w * 0.08) continue;
-                    float bq = uGlows != 0 ? texture(uGlow, (vec2(q) + 0.5) / vec2(size)).g : 0.0;
-                    if (uAttrOn != 0) bq = max(bq, texelFetch(uAttr, q, 0).a);
-                    if (bq < 0.05) {
-                        ground_max = max(ground_max, texelFetch(uColor, q, 0).rgb);
-                        found++;
+            if (fg > 0.0) {
+                // Never lift a pixel above the unshadowed ground right beside the shadow when haze/fog is active
+                // (e.g. translucent blizzard haze drawn over a shadow volume weakens the darkened pixel without
+                // attenuating the shadow mark). In clear air, lifting must not be clipped by nearby shadowed ground.
+                vec3 ground_max = vec3(0.0);
+                int found = 0;
+                const vec2 dirs[8] = vec2[8](vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0),
+                                             vec2(0.707, 0.707), vec2(-0.707, 0.707), vec2(0.707, -0.707), vec2(-0.707, -0.707));
+                float h_px = float(size.y);
+                for (int r = 0; r < 3 && found == 0; r++) {
+                    float rad = h_px * (r == 0 ? 0.025 : (r == 1 ? 0.055 : 0.10));
+                    for (int i = 0; i < 8; i++) {
+                        ivec2 q = clamp(p + ivec2(dirs[i] * rad), ivec2(0), size - 1);
+                        float wq = depth_at(q);
+                        if (abs(wq - w) > w * 0.08) continue;
+                        float bq = uGlows != 0 ? texture(uGlow, (vec2(q) + 0.5) / vec2(size)).g : 0.0;
+                        if (uAttrOn != 0) bq = max(bq, texelFetch(uAttr, q, 0).a);
+                        if (bq < 0.05) {
+                            ground_max = max(ground_max, texelFetch(uColor, q, 0).rgb);
+                            found++;
+                        }
                     }
                 }
+                if (found > 0) lifted = min(lifted, max(c.rgb, ground_max));
             }
-            c.rgb = found > 0 ? min(lifted, max(c.rgb, ground_max)) : lifted;
+            c.rgb = lifted;
         }
         shade *= (1.0 - own) * (1.0 - fog);
     }

@@ -357,7 +357,8 @@ float SceneLights::update(float raw_mean, const Unproject& u, const std::vector<
     return slot->mean;
 }
 
-LightVec3 clamp_lifted_to_ground(LightVec3 orig, LightVec3 lifted, LightVec3 ground) {
+LightVec3 clamp_lifted_to_ground(LightVec3 orig, LightVec3 lifted, LightVec3 ground, float fog) {
+    if (fog <= 0.0f) return lifted;
     const auto cap = [](float o, float l, float g) { return std::min(l, std::max(o, g)); };
     return {cap(orig.x, lifted.x, ground.x), cap(orig.y, lifted.y, ground.y), cap(orig.z, lifted.z, ground.z)};
 }

@@ -99,9 +99,10 @@ bool is_blob_shadow(const LightVec3* v, int n, const TextureLook& seen);
 // Fog-aware inverse of a darkened shadow pixel: undoes `(1 - alpha)` only on the un-fogged colour component so
 // fogged surfaces (e.g. snow in a blizzard) never brighten past the fog colour.
 LightVec3 lift_shadow_with_fog(LightVec3 color, float alpha, float remove_blob, float fog, LightVec3 fog_color);
-// Caps a lifted shadow pixel to the unshadowed ground right beside it so translucent haze drawn over a shadow volume
-// (e.g. Spirit Tracks' blizzard) never causes the inverse blend to overshoot into white patches.
-LightVec3 clamp_lifted_to_ground(LightVec3 orig, LightVec3 lifted, LightVec3 ground);
+// Caps a lifted shadow pixel to the unshadowed ground right beside it when fog/haze is active so translucent haze drawn
+// over a shadow volume (e.g. Spirit Tracks' blizzard) never causes the inverse blend to overshoot into white patches.
+// In clear air (`fog <= 0`), returns `lifted` unchanged so nearby shadowed ground under trees or characters cannot clip it.
+LightVec3 clamp_lifted_to_ground(LightVec3 orig, LightVec3 lifted, LightVec3 ground, float fog);
 
 // Combines real-time sun shadow (0..1) and contact shadow occlusion (ao in 0..1, 1 = unoccluded) without double-darkening
 // where the sun shadow already falls. Fades out with fog and vanishes on self-lit surfaces (`own`).
