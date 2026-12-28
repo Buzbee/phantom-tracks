@@ -57,6 +57,7 @@ ph CONTROLS main controls.rumble toggle Rumble
 ph CONTROLS main controls.aim_mode choice Item aiming
 ph CONTROLS main controls.aim_speed choice Aim speed
 ph CONTROLS main controls.quick_cycle toggle D-pad quick-cycle
+ph CONTROLS main controls.wheel_cycle choice Mouse wheel picks items
 ph CONTROLS main controls.pad_layout choice Gamepad layout
 ph CONTROLS main controls.pad_page page Gamepad buttons
 ph CONTROLS main controls.key_layout choice Keyboard layout
@@ -96,6 +97,13 @@ ph CONTROLS keys bind.key.right capture DS Right
 ph CONTROLS keys bind.blow capture Blow (microphone)
 ph CONTROLS keys bind.lid capture Close the lid
 ph CONTROLS keys bind.cursor capture Show / hide mouse cursor
+ph CONTROLS keys bind.item.0 capture Bow
+ph CONTROLS keys bind.item.1 capture Boomerang
+ph CONTROLS keys bind.item.2 capture Bombs
+ph CONTROLS keys bind.item.3 capture Bombchus
+ph CONTROLS keys bind.item.4 capture Grappling Hook
+ph CONTROLS keys bind.item.5 capture Hammer
+ph CONTROLS keys bind.item.6 capture Shovel
 ph CONTROLS keys bind.key_reset action Reset keyboard keys
 ph ACCESSIBILITY main puzzle.auto_solve toggle Auto Puzzle Solve
 ph ACCESSIBILITY main ship.fishing_assist toggle Fishing assist
@@ -182,6 +190,7 @@ st CONTROLS main controls.free_camera toggle Free camera
 st CONTROLS main controls.aim_mode choice Item aiming
 st CONTROLS main controls.aim_speed choice Aim speed
 st CONTROLS main controls.quick_cycle toggle D-pad quick-cycle
+st CONTROLS main controls.wheel_cycle choice Mouse wheel picks items
 st CONTROLS main controls.pad_layout choice Gamepad layout
 st CONTROLS main controls.pad_page page Gamepad buttons
 st CONTROLS main controls.key_layout choice Keyboard layout

@@ -84,6 +84,9 @@ public:
     // if there is no other.
     static int quick_cycle(const std::vector<QuickWheelSlot>& slots, int current_item_id, int dir);
 
+    // Direct item key: returns requested_item_id if owned (non-potion) and not already in hand, else -1.
+    static int item_key_equip(const std::vector<QuickWheelSlot>& slots, int current_item_id, int requested_item_id);
+
 private:
     QuickWheelOut take(const std::vector<QuickWheelSlot>& slots);
 
@@ -150,6 +153,18 @@ public:
 private:
     int frames_ = 0;
     bool last_ = false;
+};
+
+// Mouse wheel item cycling ("Mouse wheel picks items": 0 Off, 1 On, 2 Reversed).
+// Adds fractional touchpad deltas to whole notches, respects SDL_MOUSEWHEEL_FLIPPED,
+// and keeps no queue: a fast spin returns at most one step (-1 or +1) and drops excess whole notches.
+class WheelCycle {
+public:
+    int step(float y, bool flipped, int mode, bool menu_open, bool over_minimap);
+    void reset() { accum_ = 0.0f; }
+
+private:
+    float accum_ = 0.0f;
 };
 
 }  // namespace ntr

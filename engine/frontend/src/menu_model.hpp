@@ -125,6 +125,7 @@ struct MenuState {
     int item_hold = 0;  // Item hold: 0 Hold (L / R held), 1 Toggle (a press holds the item ready until the next)
     bool lock_on = false;     // Phantom Hourglass: LT held keeps Link facing an enemy (ph_lock.hpp)
     bool quick_cycle = true;  // D-pad Left/Right quick-cycle through unlocked items on foot (quick_wheel.hpp)
+    int wheel_cycle = 0;      // Mouse wheel picks items on foot: 0 Off, 1 On, 2 Reversed (quick_wheel.hpp)
     bool rom_patched = false;  // a patched ROM whose own code plays Link (Button actions off; not one they take over from)
     AchievementsSnapshot achievements{};  // the Trophies tab (empty: the game has none yet, "Coming soon")
     // Developer only (--dev or dev=1 in settings.ini; never shown to players): the Dev tab's shared rows (the test
@@ -208,12 +209,14 @@ enum MenuRowId {
     kRowMouse, kRowScreenFilter, kRowFilterStrength, kRowMasterVolume, kRowMusicVolume, kRowSfxVolume, kRowBeepVolume, kRowMuteBackground, kRowAudioReset, kRowQuickCycle, kRowFishing, kRowGoron, kRowLockOn, kRowAutoHourglass, kRowAutoPuzzles,
     kRowSailingCalls,
     kRowMouseCursor, kRowKeyCursor,
+    kRowWheelCycle,
+    kRowKeyItem0, kRowKeyItemLast = kRowKeyItem0 + kMaxItemKeys - 1,
     kMenuRowCount
 };
 
 // A gamepad binding row's capture number (menu_detail.hpp's capture_of): the DS button, or kCapturePort on for the
 // screen swap and the blow (button_map.hpp's PadSlot; the numbers between are keys of the keyboard page).
-constexpr int kCapturePort = kDsButtons + 4;
+constexpr int kCapturePort = kDsButtons + 4 + kMaxItemKeys;
 constexpr int pad_capture(int slot) { return slot < kDsButtons ? slot : slot - kDsButtons + kCapturePort; }
 
 struct MenuRow {

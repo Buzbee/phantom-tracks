@@ -14,6 +14,7 @@ namespace ntr {
 namespace {
 
 std::string default_key_name(int scancode) {
+    if (const char* mn = mouse_key_name(scancode)) return mn;
     return scancode ? tr("Key ", "Tecla ") + std::to_string(scancode) : std::string("-");
 }
 
@@ -832,6 +833,10 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
                          s.quick_cycle,
                          tr("On foot, a tap on D-pad Left or Right takes the item before or after. Holding Right (F on a keyboard) opens the item wheel.",
                             "A pie, un toque a Izquierda o Derecha en la cruceta cambia de objeto. Mantener Derecha (F en un teclado) abre la rueda de objetos.")));
+    out.push_back(choice(kRowWheelCycle, "controls.wheel_cycle", tr("Mouse wheel picks items", "La rueda del ratón cambia objetos"),
+                         {tr("Off", "No"), tr("On", "Sí"), tr("Reversed", "Invertida")}, s.wheel_cycle,
+                         tr("On foot, scroll the mouse wheel to take the next or previous item. Reversed flips the direction. Does not affect menus or resizing the minimap.",
+                            "A pie, gira la rueda del ratón para elegir el objeto siguiente o anterior. Invertida cambia el sentido. No afecta a los menús ni al minimapa.")));
     r = choice(kRowPadLayout, "controls.pad_layout", tr("Gamepad layout", "Disposición del mando"),
                {"Nintendo", "Xbox", tr("Custom", "Personalizado")},
                int(pad_layout(s.buttons)),
@@ -1014,6 +1019,34 @@ void key_page_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
                     "Oculta el cursor del ratón al jugar o lo devuelve: el ajuste Cursor del ratón. Pulsa Enter y luego la "
                     "tecla; la misma otra vez: ninguna.");
         out.push_back(std::move(m));
+    }
+    if (s.game == MenuGame::PhantomHourglass || !s.europe) {
+        static const char* const kPhItemLabels[] = {"Bow", "Boomerang", "Bombs", "Bombchus",
+                                                    "Grappling Hook", "Hammer", "Shovel"};
+        static const char* const kStItemLabels[] = {"Whirlwind", "Boomerang", "Whip", "Bow", "Bombs", "Sand Wand"};
+        static const char* const kItemKeys[kMaxItemKeys] = {"bind.item.0", "bind.item.1", "bind.item.2", "bind.item.3",
+                                                            "bind.item.4", "bind.item.5", "bind.item.6"};
+        const bool is_ph = s.game == MenuGame::PhantomHourglass;
+        const int count = is_ph ? 7 : 6;
+        const char* const* labels = is_ph ? kPhItemLabels : kStItemLabels;
+        for (int i = 0; i < count; i++) {
+            MenuRow it;
+            it.kind = RowKind::Capture;
+            it.id = kRowKeyItem0 + i;
+            it.key = kItemKeys[i];
+            it.label = labels[i];
+            it.badge = "PC";
+            const int sc = s.buttons.item_key[size_t(i)];
+            it.value = capture == kDsButtons + 4 + i ? tr("Press a key...", "Pulsa una tecla...")
+                       : sc ? menu_key_name(sc) : tr("None", "Ninguna");
+            it.verb = tr("Change", "Cambiar");
+            it.choices = {tr("Change", "Cambiar")};
+            it.enabled = {true};
+            it.help = tr("On foot, puts this item straight into Link's hand if he has it. A key or mouse button already in use swaps places.",
+                         "A pie, pone este objeto directamente en la mano de Link si lo tiene. Si la tecla o botón ya está en uso, intercambia su lugar.");
+            if (i == 0) it.section = tr("ITEMS", "OBJETOS");
+            out.push_back(std::move(it));
+        }
     }
     MenuRow r = action(kRowKeyReset, "bind.key_reset", tr("Reset keyboard keys", "Restablecer teclas del teclado"),
                        tr("Reset", "Restablecer"),
@@ -1368,6 +1401,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowAimSpeed: s.aim_speed = std::clamp(c, 0, 4); break;
         case kRowItemHold: s.item_hold = std::clamp(c, 0, 1); break;
         case kRowQuickCycle: s.quick_cycle = c == 1; break;
+        case kRowWheelCycle: s.wheel_cycle = std::clamp(c, 0, 2); break;
         case kRowLockOn: s.lock_on = c == 1; break;
         case kRowPadLayout:
             if (c == 0) ntr::apply_pad_layout(s.buttons, ntr::PadLayout::Nintendo);

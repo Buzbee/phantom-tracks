@@ -332,6 +332,63 @@ void test_hold_back() {
     CHECK(h.mask() == 0);
 }
 
+void test_wheel_cycle() {
+    ntr::WheelCycle wc;
+    // Off (0) does nothing
+    CHECK(wc.step(-1.0f, false, 0, false, false) == 0);
+    CHECK(wc.step(1.0f, false, 0, false, false) == 0);
+    CHECK(wc.step(-1.0f, true, 0, false, false) == 0);
+    // On (1): notch down (-y) -> next (+1), notch up (+y) -> prev (-1)
+    CHECK(wc.step(-1.0f, false, 1, false, false) == 1);
+    CHECK(wc.step(1.0f, false, 1, false, false) == -1);
+    // Flipped (SDL_MOUSEWHEEL_FLIPPED)
+    CHECK(wc.step(-1.0f, true, 1, false, false) == -1);
+    CHECK(wc.step(1.0f, true, 1, false, false) == 1);
+    // Reversed (2): opposite of On
+    CHECK(wc.step(-1.0f, false, 2, false, false) == -1);
+    CHECK(wc.step(1.0f, false, 2, false, false) == 1);
+    CHECK(wc.step(-1.0f, true, 2, false, false) == 1);
+    CHECK(wc.step(1.0f, true, 2, false, false) == -1);
+    // Fractions (touchpads) add up to whole notches
+    wc.reset();
+    CHECK(wc.step(-0.3f, false, 1, false, false) == 0);
+    CHECK(wc.step(-0.3f, false, 1, false, false) == 0);
+    CHECK(wc.step(-0.4f, false, 1, false, false) == 1);
+    CHECK(wc.step(0.0f, false, 1, false, false) == 0);
+    // No queue after a fast spin: large event returns at most 1 step and drops excess whole notches
+    wc.reset();
+    CHECK(wc.step(-5.0f, false, 1, false, false) == 1);
+    CHECK(wc.step(0.0f, false, 1, false, false) == 0);
+    CHECK(wc.step(-0.5f, false, 1, false, false) == 0);
+    CHECK(wc.step(5.2f, false, 1, false, false) == -1);  // (-0.5 + -5.2 = -5.7 -> -1, rem -0.7)
+    CHECK(wc.step(0.0f, false, 1, false, false) == 0);
+    // Wheel over the minimap: returns 0 and clears partial fraction
+    wc.reset();
+    CHECK(wc.step(-0.6f, false, 1, false, false) == 0);
+    CHECK(wc.step(-1.0f, false, 1, false, true) == 0);
+    CHECK(wc.step(-0.5f, false, 1, false, false) == 0);  // cleared by minimap
+    // Wheel in a menu: returns 0 and clears partial fraction
+    wc.reset();
+    CHECK(wc.step(-0.6f, false, 1, false, false) == 0);
+    CHECK(wc.step(-1.0f, false, 1, true, false) == 0);
+    CHECK(wc.step(-0.5f, false, 1, false, false) == 0);  // cleared by menu
+}
+
+void test_item_key_equip() {
+    const auto slots = sample();  // Bow(5), Boomerang(2, equipped), Bombs(4), Potion(1, is_potion)
+    // Item owned and not in hand -> returns it
+    CHECK(QuickWheel::item_key_equip(slots, 2, 5) == 5);
+    CHECK(QuickWheel::item_key_equip(slots, 2, 4) == 4);
+    // Item already in hand -> -1
+    CHECK(QuickWheel::item_key_equip(slots, 2, 2) == -1);
+    // Item not owned -> -1
+    CHECK(QuickWheel::item_key_equip(slots, 2, 6) == -1);
+    // Potion id -> -1
+    CHECK(QuickWheel::item_key_equip(slots, 2, 1) == -1);
+    // Negative id -> -1
+    CHECK(QuickWheel::item_key_equip(slots, 2, -1) == -1);
+}
+
 }  // namespace
 
 int main() {
@@ -343,6 +400,8 @@ int main() {
     test_mouse_and_finger();
     test_nothing_owned();
     test_quick_cycle();
+    test_wheel_cycle();
+    test_item_key_equip();
     test_input();
     test_hold_items_button();
     test_dpad_hold();

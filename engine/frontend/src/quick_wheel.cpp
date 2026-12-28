@@ -116,6 +116,15 @@ int QuickWheel::quick_cycle(const std::vector<QuickWheelSlot>& slots, int curren
     return items[size_t((cur + (dir > 0 ? 1 : n - 1)) % n)];
 }
 
+int QuickWheel::item_key_equip(const std::vector<QuickWheelSlot>& slots, int current_item_id, int requested_item_id) {
+    if (requested_item_id < 0 || requested_item_id == current_item_id) return -1;
+    for (const QuickWheelSlot& s : slots) {
+        if (s.is_potion) continue;
+        if (s.id == requested_item_id) return requested_item_id;
+    }
+    return -1;
+}
+
 QuickWheel::In QuickWheelInput::step(const Raw& raw, const QuickWheelLayout& layout, int count) {
     QuickWheel::In in;
     const uint32_t now = raw.held | raw.dpad, down = raw.pressed | (now & ~last_);
@@ -171,6 +180,25 @@ QuickWheelHold::Out QuickWheelHold::step(bool touching, bool may, bool at_once) 
     if (++frames_ < kFrames) return Out::Eat;
     frames_ = 0;
     return Out::Open;
+}
+
+int WheelCycle::step(float y, bool flipped, int mode, bool menu_open, bool over_minimap) {
+    if (mode <= 0 || mode > 2 || menu_open || over_minimap) {
+        accum_ = 0.0f;
+        return 0;
+    }
+    const float dy = flipped ? -y : y;
+    const float dir = (mode == 2) ? dy : -dy;  // On (1): down (-y) -> next (+1); Reversed (2): opposite
+    accum_ += dir;
+    if (accum_ >= 1.0f) {
+        accum_ = std::fmod(accum_, 1.0f);  // keep only fractional remainder; drop queued whole notches
+        return 1;
+    }
+    if (accum_ <= -1.0f) {
+        accum_ = std::fmod(accum_, 1.0f);
+        return -1;
+    }
+    return 0;
 }
 
 }  // namespace ntr

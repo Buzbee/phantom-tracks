@@ -33,7 +33,8 @@ namespace {
 // before main, so both threads only read it.
 std::string sdl_key_name(int scancode) {
     if (!scancode) return "-";
-    const char* n = SDL_GetScancodeName(SDL_Scancode(scancode));
+    if (const char* mn = mouse_key_name(scancode)) return mn;
+    const char* n = scancode > 0 && scancode < SDL_SCANCODE_COUNT ? SDL_GetScancodeName(SDL_Scancode(scancode)) : nullptr;
     return n && *n ? std::string(n) : tr("Key ", "Tecla ") + std::to_string(scancode);
 }
 [[maybe_unused]] const bool kSdlKeyNames = (menu_key_name = sdl_key_name, true);
@@ -633,6 +634,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
                          : capture == kCapturePort + 6 ? tr("Shout", "Gritar")
                          : capture == kDsButtons + 1 ? tr("the lid", "la tapa")
                          : capture == kDsButtons + 2 ? "Phantom Zelda"
+                         : capture >= kDsButtons + 4 && capture < kCapturePort ? tr("this item", "este objeto")
                                                      : tr("the DS's ", "el botón ") + std::string(kDsButtonNames[capture]) + tr("", " de la DS")) +
                         (capture == kDsButtons + 3 || capture >= kCapturePort + 2
                              ? tr(". What had it loses it. Its own again: none. Esc cancels.",
