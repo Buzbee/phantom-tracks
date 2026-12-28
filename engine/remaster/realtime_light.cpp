@@ -146,6 +146,15 @@ bool is_bright_window(float r, float g, float b, bool lit, bool indoors) {
     return indoors && !lit && std::min({r, g, b}) >= 0.85f;
 }
 
+bool is_flat_ground_decal(const LightVec3* v, int n, int format, int alpha) {
+    if (n < 3) return false;
+    if (format == 1 || format == 6) return false;
+    if (alpha < 28 || alpha >= 31) return false;
+    const LightVec3 norm = cross(v[1] - v[0], v[2] - v[0]);
+    const float len = std::sqrt(dot(norm, norm));
+    return len > 1e-6f && std::fabs(norm.y) / len > 0.90f;
+}
+
 bool is_blob_shadow(const LightVec3* v, int n, const TextureLook& seen) {
     if (n < 3) return false;
     if (seen.soft < 0.35f) return false;
@@ -341,5 +350,39 @@ float SceneLights::update(float raw_mean, const Unproject& u, const std::vector<
     if (out_indoors) *out_indoors = slot->indoors;
     return slot->mean;
 }
+
+LightVec3 clamp_lifted_to_ground(LightVec3 orig, LightVec3 lifted, LightVec3 ground, float fog) {
+    if (fog <= 0.0f) return lifted;
+    const auto cap = [](float o, float l, float g) { return std::min(l, std::max(o, g)); };
+    return {cap(orig.x, lifted.x, ground.x), cap(orig.y, lifted.y, ground.y), cap(orig.z, lifted.z, ground.z)};
+}
+
+float combine_shadow_and_ao(float sun_shade, float sun_strength, float ao, float ao_strength, float own, float fog) {
+    const float mask = std::max(0.0f, 1.0f - own) * std::max(0.0f, 1.0f - fog);
+    const float sun_term = std::clamp(sun_shade, 0.0f, 1.0f) * std::max(0.0f, sun_strength) * mask;
+    const float ao_term = std::clamp(1.0f - ao, 0.0f, 1.0f) * std::max(0.0f, ao_strength) * mask;
+    // Max-blend prevents double-darkening where the real-time sun shadow already falls.
+    return std::clamp(std::max(sun_term, ao_term), 0.0f, 1.0f);
+}
+
+float bloom_extract_weight(LightVec3 rgb, float own, float alpha, float w) {
+    if (alpha < 0.01f || w >= 4095.9f || own <= 0.0f) return 0.0f;
+    const float peak = std::max(rgb.x, std::max(rgb.y, rgb.z));
+    const auto smoothstep = [](float e0, float e1, float x) {
+        const float t = std::clamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+    };
+    // Only marked self-lit surfaces (flames, lava, lamps, warp pads, bright windows) glow. A brightness threshold alone
+    // cannot distinguish sun sparkles from white speech bubbles, steam, snow, rails or clouds.
+    const float self_w = std::clamp(own, 0.0f, 1.0f) * smoothstep(0.30f, 0.70f, peak);
+    return std::clamp(alpha, 0.0f, 1.0f) * self_w;
+}
+
+float bloom_halo_weight(float own) {
+    const float t = std::clamp((own - 0.05f) / (0.85f - 0.05f), 0.0f, 1.0f);
+    return 1.0f - t * t * (3.0f - 2.0f * t);
+}
+
+BloomWeights bloom_pyramid_weights() { return {0.33f, 0.335f, 0.335f}; }
 
 }  // namespace ntr::remaster

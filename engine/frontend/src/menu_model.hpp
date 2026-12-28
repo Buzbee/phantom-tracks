@@ -52,6 +52,8 @@ struct MenuState {
     int cinema_bars = 0;       // Cinema bars on the 3D view: 0 Off, 1 Cutscenes, 2 Always
     int cinema_dof = 0;        // Depth of field (OpenGL renderer): 0 Off, 1 Cutscenes, 2 Always
     bool rt_light = false;     // Real-time lighting (OpenGL renderer): sun shadows and light from flames/magic
+    int contact_shadows = 0;   // Contact shadows / AO (OpenGL renderer): 0 Off, 1 Soft, 2 Strong
+    int glow = 0;              // Glow / bloom (OpenGL renderer): 0 Off, 1 Soft, 2 Strong
     int screen_filter = 0;     // Post-processing screen filter (ScreenFilter, screen_filter.hpp): 0 None..10 DsColour
     int filter_strength = 100; // Screen filter strength percent: 0..100 (default 100)
     int master_volume = 100;   // Master audio volume percent: 0..100 (default 100)
@@ -196,7 +198,7 @@ enum MenuRowId {
     kRowResume, kRowContinue, kRowReport, kRowQuit, kRowLanguage, kRowMenuPause, kRowClock, kRowShip, kRowTrain, kRowTrainDetent, kRowTrainQueue,
     kRowAutoDuet, kRowAutoBlow, kRowFluteSong, kRowLid,
     kRowScreen, kRowFullscreen, kRowPicture, kRowHdText, kRowSubtitles, kRowMinimap, kRowMinimapHints, kRowVehicleHints, kRowMinimapEdit, kRowFps,
-    kRowRenderer, kRowResolution, kRowTextures, kRowFixes, kRowFrameRate, kRowSmoothCuts, kRowWide, kRowCinemaBars, kRowCinemaDof, kRowRtLight,
+    kRowRenderer, kRowResolution, kRowTextures, kRowFixes, kRowFrameRate, kRowSmoothCuts, kRowWide, kRowCinemaBars, kRowCinemaDof, kRowRtLight, kRowContactShadows, kRowGlow,
     kRowPadMode, kRowPadPlay, kRowStick, kRowPointerSpeed, kRowVirtualStylus, kRowChoiceSelect, kRowStartHold, kRowAimMode, kRowAimSpeed, kRowItemHold,
     kRowPadLayout, kRowPadPage, kRowKeyLayout, kRowKeyPage, kRowBindReset,
     kRowPadBind0, kRowPadBindLast = kRowPadBind0 + kPadSlots - 1, kRowPadReset,

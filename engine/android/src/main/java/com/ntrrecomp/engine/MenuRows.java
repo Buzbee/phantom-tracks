@@ -204,6 +204,12 @@ final class MenuRows {
         add("graphics.rt_light", GRAPHICS, MAIN, "LIGHTING", "Real-time lighting", TOGGLE,
                 "Sun shadows and light from flames and magic on the 3D scene, leaving dialogue text and the HUD untouched.",
                 false, BOTH_GAMES, "");
+        add("graphics.contact_shadows", GRAPHICS, MAIN, "", "Contact shadows", CHOICE,
+                "Soft darkening in corners and under characters, pots and bushes on the 3D scene.",
+                false, BOTH_GAMES, "");
+        add("graphics.glow", GRAPHICS, MAIN, "", "Glow", CHOICE,
+                "Soft bloom around flames, lava, lamps, warp pads, bright windows and the sun on the sea.",
+                false, BOTH_GAMES, "");
         add("graphics.screen_filter", GRAPHICS, MAIN, "SCREEN FILTER", "Screen filter", CHOICE,
                 "Post-processing screen shader on the DS picture: None (default, uses Picture's Sharp/Smooth), "
                         + "Sharp, Smooth, CRT, Scanlines, LCD Grid, Handheld Color, LCD + Handheld, CRT Plus, "

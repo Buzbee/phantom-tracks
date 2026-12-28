@@ -32,6 +32,8 @@ std::atomic<int> smooth_cuts{-1};
 std::atomic<int> cinema_bars{-1};
 std::atomic<int> cinema_dof{-1};
 std::atomic<int> rt_light{-1};
+std::atomic<int> contact_shadows{-1};
+std::atomic<int> glow{-1};
 std::atomic<int> compute{-1};
 std::atomic<bool> compute_failed{false};
 std::atomic<bool> resume_done{false};

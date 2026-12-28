@@ -89,6 +89,9 @@ bool burns(const TextureLook& t, bool lit, bool moves);
 // Whether an unlit solid surface indoors is a bright white light source or window (e.g. Zauz's window), so it stays
 // as bright as with lighting off instead of turning grey under shadow.
 bool is_bright_window(float r, float g, float b, bool lit, bool indoors);
+// Whether a see-through polygon is a flat nearly-opaque ground decal, level or on a gentle slope (e.g. Spirit Tracks rails drawn at
+// alpha 30 to layer over terrain without z-fighting). These never count as lights and take shadows like the ground.
+bool is_flat_ground_decal(const LightVec3* v, int n, int format, int alpha);
 // Whether a see-through polygon is a game's round blob shadow under a character or enemy: dark, soft-alpha (radial
 // gradient), roughly horizontal, and character-sized (not vertical smoke, not a huge floor sheet, not a bright effect).
 bool is_blob_shadow(const LightVec3* v, int n, const TextureLook& seen);
@@ -96,6 +99,29 @@ bool is_blob_shadow(const LightVec3* v, int n, const TextureLook& seen);
 // Fog-aware inverse of a darkened shadow pixel: undoes `(1 - alpha)` only on the un-fogged colour component so
 // fogged surfaces (e.g. snow in a blizzard) never brighten past the fog colour.
 LightVec3 lift_shadow_with_fog(LightVec3 color, float alpha, float remove_blob, float fog, LightVec3 fog_color);
+// Caps a lifted shadow pixel to the unshadowed ground right beside it when fog/haze is active so translucent haze drawn
+// over a shadow volume (e.g. Spirit Tracks' blizzard) never causes the inverse blend to overshoot into white patches.
+// In clear air (`fog <= 0`), returns `lifted` unchanged so nearby shadowed ground under trees or characters cannot clip it.
+LightVec3 clamp_lifted_to_ground(LightVec3 orig, LightVec3 lifted, LightVec3 ground, float fog);
+
+// Combines real-time sun shadow (0..1) and contact shadow occlusion (ao in 0..1, 1 = unoccluded) without double-darkening
+// where the sun shadow already falls. Fades out with fog and vanishes on self-lit surfaces (`own`).
+float combine_shadow_and_ao(float sun_shade, float sun_strength, float ao, float ao_strength, float own, float fog);
+
+// Bloom extraction weight (0..1) for a 3D pixel with colour `rgb`, opacity `alpha` (0..1), world depth `w` (4096 = empty),
+// and self-lit mask `own` (0..1). Only marked self-lit surfaces glow; empty depth is excluded; output is weighed by `alpha`.
+float bloom_extract_weight(LightVec3 rgb, float own, float alpha = 1.0f, float w = 10.0f);
+
+// Bloom halo attenuation (0..1) so the glow spreads around bright/self-lit areas instead of washing out their interior.
+float bloom_halo_weight(float own);
+
+// Normalized weights for the 3-level bloom upsample pyramid (half, quarter, eighth) that sum to 1.0.
+struct BloomWeights {
+    float half = 0.33f;
+    float quarter = 0.335f;
+    float eighth = 0.335f;
+};
+BloomWeights bloom_pyramid_weights();
 
 // DS hardware fog density (0..1) at world depth `w` (in 0..4096), matching GPU3D's fog table lookup.
 float ds_fog_density(float w, uint32_t fog_offset, uint32_t fog_shift, const uint8_t table[34]);

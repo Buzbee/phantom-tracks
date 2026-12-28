@@ -324,6 +324,14 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetLighting)(JN
     ntr::pad::rt_light.store(on != JNI_FALSE ? 1 : 0);
 }
 
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetContactShadows)(JNIEnv*, jclass, jint mode) {
+    ntr::pad::contact_shadows.store(std::clamp(int(mode), 0, 2));
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetGlow)(JNIEnv*, jclass, jint mode) {
+    ntr::pad::glow.store(std::clamp(int(mode), 0, 2));
+}
+
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSailSpeed)(JNIEnv*, jclass, jint speed) {
     ntr::pad::sail_speed.store(std::clamp(int(speed), 0, 2));
 }

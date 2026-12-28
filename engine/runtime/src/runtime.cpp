@@ -1537,6 +1537,24 @@ void RuntimeImpl::set_lighting_indoors(bool indoors) {
     if (lighting_) lighting_->set_indoors(indoors);
 }
 
+void RuntimeImpl::set_contact_shadows(int mode) {
+    if (!lighting_) {
+        if (mode <= 0) return;
+        lighting_ = std::make_unique<GlLighting>();
+        hook_post3d();
+    }
+    if (lighting_->set_ao(mode)) nds->GPU.GPU3D.RenderFrameIdentical = false;
+}
+
+void RuntimeImpl::set_glow(int mode) {
+    if (!lighting_) {
+        if (mode <= 0) return;
+        lighting_ = std::make_unique<GlLighting>();
+        hook_post3d();
+    }
+    if (lighting_->set_glow(mode)) nds->GPU.GPU3D.RenderFrameIdentical = false;
+}
+
 void RuntimeImpl::hook_post3d() {
     melonDS::FfccPost3DContext = this;
     melonDS::FfccPost3DHook = [](void* self, unsigned color, unsigned depth, int w, int h, int scale) {

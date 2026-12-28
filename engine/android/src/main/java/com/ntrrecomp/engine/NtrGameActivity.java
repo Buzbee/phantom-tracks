@@ -137,6 +137,16 @@ public class NtrGameActivity extends SDLActivity {
         if (ScopedPrefs.getRtLight(prefs)) {
             args.add("--lighting");
         }
+        final int contactShadows = ScopedPrefs.getContactShadows(prefs);
+        if (contactShadows > 0) {
+            args.add("--contact-shadows");
+            args.add(String.valueOf(contactShadows));
+        }
+        final int glowMode = ScopedPrefs.getGlow(prefs);
+        if (glowMode > 0) {
+            args.add("--glow");
+            args.add(String.valueOf(glowMode));
+        }
         // Developer option (the launcher's Settings, Developer): the frame timing log in log.txt too (perf_log.hpp).
         if (prefs.getBoolean("perf_log", false)) args.add("--perf-log");
         return args.toArray(new String[0]);
@@ -290,6 +300,8 @@ public class NtrGameActivity extends SDLActivity {
         NativeInput.nativeSetSmoothCuts(prefs.getBoolean("smooth_cuts", false));
         NativeInput.nativeSetCinema(ScopedPrefs.getCinemaBars(prefs), ScopedPrefs.getCinemaDof(prefs));
         NativeInput.nativeSetLighting(ScopedPrefs.getRtLight(prefs));
+        NativeInput.nativeSetContactShadows(ScopedPrefs.getContactShadows(prefs));
+        NativeInput.nativeSetGlow(ScopedPrefs.getGlow(prefs));
         if (c.boatControls) {
             NativeInput.nativeSetSailSpeed(prefs.getInt("sail_speed", 0));
             NativeInput.nativeSetSeaCamInvert(prefs.getBoolean("sea_cam_invert", false));

@@ -147,6 +147,20 @@ static void test_burns() {
     CHECK(!is_bright_window(0.95f, 0.95f, 0.95f, true, true));   // lit white wall still takes shadows
     CHECK(!is_bright_window(0.95f, 0.95f, 0.95f, false, false)); // outdoor snow still takes shadows
     CHECK(!is_bright_window(0.60f, 0.60f, 0.60f, false, true));  // grey wall indoors still takes shadows
+    // Flat nearly-opaque ground decals (Spirit Tracks rails drawn at format 5, alpha 30): never lights, take shadows.
+    const LightVec3 rail[4] = {{0, 0.01f, 0}, {1.5f, 0.01f, 0}, {1.5f, 0.015f, 0.4f}, {0, 0.015f, 0.4f}};
+    CHECK(is_flat_ground_decal(rail, 4, 5, 30));
+    CHECK(is_flat_ground_decal(rail, 4, 3, 29));
+    // Rails going uphill are the same decal: one end of a piece is higher than the other.
+    const LightVec3 uphill[4] = {{0, 1.1f, 0}, {0.4f, 1.1f, 0}, {0.4f, 1.25f, 1.5f}, {0, 1.25f, 1.5f}};
+    CHECK(is_flat_ground_decal(uphill, 4, 5, 30));
+    // Soft-alpha horizontal effects (format 1/6) or clearly translucent overlays (alpha < 28) are NOT ground decals.
+    CHECK(!is_flat_ground_decal(rail, 4, 1, 30));
+    CHECK(!is_flat_ground_decal(rail, 4, 6, 30));
+    CHECK(!is_flat_ground_decal(rail, 4, 5, 20));
+    // Vertical flame billboards are NOT ground decals.
+    const LightVec3 flame_quad[4] = {{0, 0, 0}, {0.5f, 0, 0}, {0.5f, 0.8f, 0}, {0, 0.8f, 0}};
+    CHECK(!is_flat_ground_decal(flame_quad, 4, 5, 30));
 }
 
 static void test_tracker() {
@@ -328,12 +342,77 @@ static void test_fog_density() {
     CHECK(mid1 > 0.0f && mid1 < mid2 && mid2 < 1.0f);
 }
 
+static void test_blizzard_shadow_lift_cap() {
+    // Spirit Tracks blizzard (R/y-bliz, pixel 868,379): haze drawn over the shadow weakens it in the picture, so lifting
+    // with the unattenuated mark overshoots (248,252,252) above the snow beside it (220,232,244).
+    const LightVec3 orig{200.0f / 255.0f, 212.0f / 255.0f, 220.0f / 255.0f};
+    const LightVec3 ground{220.0f / 255.0f, 232.0f / 255.0f, 244.0f / 255.0f};
+    const LightVec3 fog_col{0.9f, 0.94f, 0.98f};
+    const LightVec3 lifted = lift_shadow_with_fog(orig, 0.25f, 1.0f, 0.05f, fog_col);
+    CHECK(lifted.x > ground.x && lifted.y > ground.y);  // demonstrates the overshoot
+    const LightVec3 capped = clamp_lifted_to_ground(orig, lifted, ground, 0.05f);
+    CHECK(near_to(capped, ground));
+    // Never darkens below the original pixel even if a darker neighbour was sampled.
+    const LightVec3 dark_ground{0.4f, 0.4f, 0.4f};
+    const LightVec3 kept = clamp_lifted_to_ground(orig, lifted, dark_ground, 0.05f);
+    CHECK(near_to(kept, orig));
+    // In clear air (fog == 0), never clip the lift to a nearby shadowed ground sample (e.g. under trees or Link).
+    const LightVec3 clear_lifted = lift_shadow_with_fog(orig, 0.25f, 1.0f, 0.0f, fog_col);
+    const LightVec3 shadowed_ground{0.5f, 0.5f, 0.5f};
+    const LightVec3 unclamped = clamp_lifted_to_ground(orig, clear_lifted, shadowed_ground, 0.0f);
+    CHECK(near_to(unclamped, clear_lifted));
+}
+
+static void test_combine_shadow_and_ao() {
+    // Sunlit pixel with AO: AO darkens it.
+    CHECK(near_to(combine_shadow_and_ao(0.0f, 1.0f, 0.4f, 0.5f, 0.0f, 0.0f), 0.3f));
+    // Already in full sun shadow: AO does not double-darken beyond the sun shadow.
+    CHECK(near_to(combine_shadow_and_ao(1.0f, 0.8f, 0.4f, 0.5f, 0.0f, 0.0f), 0.8f));
+    // Lighting off (sun_shade = 0): AO works on its own.
+    CHECK(near_to(combine_shadow_and_ao(0.0f, 0.0f, 0.2f, 0.75f, 0.0f, 0.0f), 0.6f));
+    // Self-lit surface (own = 1) or full fog (fog = 1): no darkening.
+    CHECK(near_to(combine_shadow_and_ao(0.5f, 1.0f, 0.2f, 0.75f, 1.0f, 0.0f), 0.0f));
+    CHECK(near_to(combine_shadow_and_ao(0.5f, 1.0f, 0.2f, 0.75f, 0.0f, 1.0f), 0.0f));
+    // Partial fog fades AO proportionally.
+    CHECK(near_to(combine_shadow_and_ao(0.0f, 0.0f, 0.0f, 0.8f, 0.0f, 0.5f), 0.4f));
+}
+
+static void test_bloom_extract_weight() {
+    // Snow, sand, white cloth, Link's hair: must NOT glow when not self-lit.
+    CHECK(near_to(bloom_extract_weight({220.0f / 255.0f, 232.0f / 255.0f, 244.0f / 255.0f}, 0.0f), 0.0f));  // snow
+    CHECK(near_to(bloom_extract_weight({235.0f / 255.0f, 215.0f / 255.0f, 170.0f / 255.0f}, 0.0f), 0.0f));  // sand
+    CHECK(near_to(bloom_extract_weight({235.0f / 255.0f, 235.0f / 255.0f, 235.0f / 255.0f}, 0.0f), 0.0f));  // white cloth
+    CHECK(near_to(bloom_extract_weight({245.0f / 255.0f, 220.0f / 255.0f, 90.0f / 255.0f}, 0.0f), 0.0f));   // Link's hair
+    // Self-lit surfaces: lava, purple warp pad, bright window must glow.
+    CHECK(bloom_extract_weight({1.0f, 0.45f, 0.05f}, 1.0f) > 0.8f);
+    CHECK(bloom_extract_weight({0.65f, 0.35f, 1.0f}, 1.0f) > 0.8f);
+    CHECK(bloom_extract_weight({0.98f, 0.98f, 0.95f}, 1.0f) > 0.8f);
+    // Plain white non-self-lit surfaces (speech bubbles, steam, rails, clouds) must NOT glow.
+    CHECK(near_to(bloom_extract_weight({1.0f, 1.0f, 0.98f}, 0.0f), 0.0f));
+    CHECK(near_to(bloom_extract_weight({1.0f, 1.0f, 1.0f}, 0.0f, 1.0f, 10.0f), 0.0f));
+    // Nearly transparent self-lit pixel: weighed by alpha.
+    CHECK(bloom_extract_weight({1.0f, 1.0f, 1.0f}, 1.0f, 0.05f, 10.0f) < 0.06f);
+    // Empty depth (harbour water / background clear plane, w >= 4095.9): excluded from bloom.
+    CHECK(near_to(bloom_extract_weight({1.0f, 1.0f, 1.0f}, 1.0f, 1.0f, 4096.0f), 0.0f));
+    CHECK(near_to(bloom_extract_weight({1.0f, 1.0f, 1.0f}, 0.0f, 1.0f, 4095.95f), 0.0f));
+    // Normalized 3-level bloom pyramid weights sum to 1.0 (not 3.0).
+    const BloomWeights bw = bloom_pyramid_weights();
+    CHECK(near_to(bw.half + bw.quarter + bw.eighth, 1.0f, 0.005f));
+    // Large self-lit area (lava, own = 1) keeps its interior colour; dark rock beside it (own = 0) gets full glow.
+    CHECK(near_to(bloom_halo_weight(1.0f), 0.0f));
+    CHECK(near_to(bloom_halo_weight(0.0f), 1.0f));
+    CHECK(bloom_halo_weight(0.45f) > 0.2f && bloom_halo_weight(0.45f) < 0.8f);
+}
+
 int main() {
     test_unproject();
     test_sides();
     test_flat_sheet();
     test_fog_density();
     test_blob_shadow();
+    test_blizzard_shadow_lift_cap();
+    test_combine_shadow_and_ao();
+    test_bloom_extract_weight();
     test_indoors_and_sun_style();
     test_shadow_view();
     test_glow();

@@ -154,6 +154,182 @@ void main() {
 }
 )";
 
+// Half-res world-space contact shadows (ambient occlusion): 8-tap deterministic spiral disk whose UV radius is derived
+// from a fixed world-space radius (0.95 world units, roughly the height of a pot) via Unproject, so it looks identical
+// at 1x, 4x and 8x. Higher angle bias (0.22) keeps open ground and flat walls untouched; smooth range falloff prevents
+// dark halos around characters against a far background; sky and near-plane HUD are left at 1.0.
+constexpr const char* kAoFragment = R"(
+in vec2 uv;
+out vec4 color;
+uniform sampler2D uDepth;
+uniform vec3 uWorldX, uWorldY, uWorldDepth, uWorldOrigin;
+uniform vec4 uViewport;
+uniform float uNear;
+uniform vec2 uWorldScale;  // (length(uWorldX) * 2 / uViewport.z, length(uWorldY) * 2 / uViewport.w)
+
+ivec2 dsize;
+float depth_at(ivec2 p) { return texelFetch(uDepth, clamp(p, ivec2(0), dsize - 1), 0).r * 4096.0; }
+vec3 world(ivec2 p, float w) {
+    vec2 at = ((vec2(p) + 0.5) / vec2(dsize) - uViewport.xy) / uViewport.zw;
+    return uWorldX * ((at.x * 2.0 - 1.0) * w) + uWorldY * ((1.0 - at.y * 2.0) * w) + uWorldDepth * w + uWorldOrigin;
+}
+vec3 along(ivec2 p, ivec2 step, vec3 here, float w) {
+    float a1 = depth_at(p + step), a2 = depth_at(p + step * 2), b1 = depth_at(p - step), b2 = depth_at(p - step * 2);
+    float a = abs(2.0 / a1 - 1.0 / a2 - 1.0 / w), b = abs(2.0 / b1 - 1.0 / b2 - 1.0 / w);
+    return a < b ? world(p + step, a1) - here : here - world(p - step, b1);
+}
+void main() {
+    dsize = textureSize(uDepth, 0);
+    ivec2 p = min(ivec2(gl_FragCoord.xy) * 2, dsize - 1);
+    float w = depth_at(p);
+    if (w >= 4095.9 || w < uNear) {
+        color = vec4(1.0);
+        return;
+    }
+    vec3 at = world(p, w);
+    vec3 n = normalize(cross(along(p, ivec2(1, 0), at, w), along(p, ivec2(0, 1), at, w)) + vec3(1e-9));
+    if (dot(n, at - uWorldOrigin) > 0.0) n = -n;
+    const float R = 0.95;
+    vec2 uv_rad = clamp(vec2(R) / max(uWorldScale * w, vec2(1e-4)), vec2(1.5) / vec2(dsize), vec2(0.06));
+    const vec2 taps[8] = vec2[8](
+        vec2( 0.35,  0.00), vec2(-0.25,  0.25), vec2( 0.00, -0.50), vec2( 0.45,  0.45),
+        vec2(-0.70,  0.15), vec2( 0.20, -0.82), vec2(-0.65, -0.65), vec2( 0.92, -0.25)
+    );
+    float occ = 0.0;
+    for (int i = 0; i < 8; i++) {
+        ivec2 q = clamp(p + ivec2(taps[i] * uv_rad * vec2(dsize)), ivec2(0), dsize - 1);
+        float wq = depth_at(q);
+        if (wq >= 4095.9 || wq < uNear) continue;
+        vec3 diff = world(q, wq) - at;
+        float dist = length(diff);
+        if (dist < 1e-4 || dist > R) continue;
+        float cos_a = dot(n, diff / dist);
+        float range = 1.0 - smoothstep(R * 0.30, R, dist);
+        occ += max(cos_a - 0.22, 0.0) * range;
+    }
+    float ao = clamp(1.0 - occ * 0.62, 0.0, 1.0);
+    color = vec4(ao, 0.0, 0.0, 1.0);
+}
+)";
+
+// Edge-preserving separable bilateral blur for half-res contact shadows.
+constexpr const char* kAoBlurFragment = R"(
+in vec2 uv;
+out vec4 color;
+uniform sampler2D uAoIn;
+uniform sampler2D uDepth;
+uniform vec2 uDir;  // (1/hw, 0) or (0, 1/hh)
+
+void main() {
+    ivec2 dsize = textureSize(uDepth, 0);
+    ivec2 hp = ivec2(gl_FragCoord.xy);
+    float cw = texelFetch(uDepth, min(hp * 2, dsize - 1), 0).r * 4096.0;
+    float sum = texture(uAoIn, uv).r * 0.26;
+    float wsum = 0.26;
+    const float weights[2] = float[2](0.24, 0.13);
+    for (int i = 1; i <= 2; i++) {
+        float fi = float(i);
+        for (int s = -1; s <= 1; s += 2) {
+            vec2 suv = clamp(uv + uDir * (fi * float(s)), vec2(0.0), vec2(1.0));
+            ivec2 sq = clamp(ivec2(suv * vec2(dsize)), ivec2(0), dsize - 1);
+            float sw = texelFetch(uDepth, sq, 0).r * 4096.0;
+            float dw = exp(-abs(sw - cw) / max(cw * 0.035, 0.03));
+            float wt = weights[i - 1] * dw;
+            sum += texture(uAoIn, suv).r * wt;
+            wsum += wt;
+        }
+    }
+    color = vec4(sum / max(wsum, 1e-4), 0.0, 0.0, 1.0);
+}
+)";
+
+// Bloom extract + 4-tap Karis-weighted downsample (full-res -> half-res) so sub-pixel highlights do not flicker while
+// the camera moves. Only marked self-lit surfaces (uGlow.r) glow, weighed by alpha (what is seen), excluding empty depth.
+constexpr const char* kBloomExtractFragment = R"(
+in vec2 uv;
+out vec4 color;
+uniform sampler2D uColor;
+uniform sampler2D uGlow;
+uniform sampler2D uDepth;
+uniform int uGlows;
+uniform vec2 uTexel;
+
+vec3 sample_bloom(vec2 p) {
+    if (uGlows == 0) return vec3(0.0);
+    vec4 c = texture(uColor, p);
+    if (c.a < 0.01) return vec3(0.0);
+    float w = texture(uDepth, p).r * 4096.0;
+    if (w >= 4095.9) return vec3(0.0);
+    float own = texture(uGlow, p).r;
+    if (own <= 0.0) return vec3(0.0);
+    float peak = max(c.r, max(c.g, c.b));
+    float self_w = own * smoothstep(0.30, 0.70, peak);
+    return (c.rgb * c.a) * self_w;
+}
+void main() {
+    vec2 h = uTexel * 0.5;
+    vec3 a = sample_bloom(uv + vec2(-h.x, -h.y));
+    vec3 b = sample_bloom(uv + vec2( h.x, -h.y));
+    vec3 c = sample_bloom(uv + vec2(-h.x,  h.y));
+    vec3 d = sample_bloom(uv + vec2( h.x,  h.y));
+    float wa = 1.0 / (1.0 + max(a.r, max(a.g, a.b)));
+    float wb = 1.0 / (1.0 + max(b.r, max(b.g, b.b)));
+    float wc = 1.0 / (1.0 + max(c.r, max(c.g, c.b)));
+    float wd = 1.0 / (1.0 + max(d.r, max(d.g, d.b)));
+    vec3 res = (a * wa + b * wb + c * wc + d * wd) / (wa + wb + wc + wd);
+    color = vec4(res, 1.0);
+}
+)";
+
+// 4-tap bilinear downsample for bloom pyramid (half -> quarter -> eighth).
+constexpr const char* kBloomDownFragment = R"(
+in vec2 uv;
+out vec4 color;
+uniform sampler2D uSrc;
+uniform vec2 uTexel;
+void main() {
+    vec2 h = uTexel;
+    vec3 s = texture(uSrc, uv + vec2(-h.x, -h.y)).rgb +
+             texture(uSrc, uv + vec2( h.x, -h.y)).rgb +
+             texture(uSrc, uv + vec2(-h.x,  h.y)).rgb +
+             texture(uSrc, uv + vec2( h.x,  h.y)).rgb;
+    color = vec4(s * 0.25, 1.0);
+}
+)";
+
+// 4-tap tent upsample (additive-blended onto the next larger mip).
+constexpr const char* kBloomUpFragment = R"(
+in vec2 uv;
+out vec4 color;
+uniform sampler2D uSrc;
+uniform vec2 uTexel;
+void main() {
+    vec2 h = uTexel * 0.75;
+    vec3 s = texture(uSrc, uv + vec2(-h.x, -h.y)).rgb +
+             texture(uSrc, uv + vec2( h.x, -h.y)).rgb +
+             texture(uSrc, uv + vec2(-h.x,  h.y)).rgb +
+             texture(uSrc, uv + vec2( h.x,  h.y)).rgb;
+    color = vec4(s * 0.25, 1.0);
+}
+)";
+
+// Final bloom composite (screen-blended onto the 3D colour buffer, preserving alpha for the 2D compositor).
+// Attenuates inside self-lit sources so large glowing areas (lava) keep their colour and drawn detail while bleeding
+// softly onto the surrounding surface.
+constexpr const char* kBloomAddFragment = R"(
+in vec2 uv;
+out vec4 color;
+uniform sampler2D uBloom;
+uniform sampler2D uGlow;
+uniform int uGlows;
+uniform float uStrength;
+void main() {
+    float own = uGlows != 0 ? texture(uGlow, uv).r : 0.0;
+    float halo = 1.0 - smoothstep(0.05, 0.85, own);
+    color = vec4(texture(uBloom, uv).rgb * (uStrength * halo), 1.0);
+}
+)";
+
 constexpr const char* kPictureVertex = R"(
 out vec2 uv;
 void main() {
@@ -177,6 +353,9 @@ uniform sampler2D uGlow;
 uniform int uGlows;
 uniform sampler2D uAttr;
 uniform int uAttrOn;
+uniform sampler2D uAo;
+uniform float uAoStrength;
+uniform int uLightingOn;
 uniform vec3 uWorldX, uWorldY, uWorldDepth, uWorldOrigin;  // (remaster::Unproject)
 uniform vec4 uViewport;     // left, top, width, height of the 3D's view in the picture, 0 to 1
 uniform float uNear;        // nearer than this is not the scene (what the game draws flat on the screen)
@@ -243,39 +422,75 @@ void main() {
     vec3 at = world(p, w);
     vec3 n = normalize(cross(along(p, ivec2(1, 0), at, w), along(p, ivec2(0, 1), at, w)) + vec3(1e-9));
     if (dot(n, at - uWorldOrigin) > 0.0) n = -n;
-    float faces = smoothstep(0.05, 0.35, dot(n, uToSun));
-    float shade = 0.0;
-    float inside = 0.0;
-    if (faces > 0.0) shade = (1.0 - sunlight(at + n * uShadowTexel * 2.0, inside)) * faces;
     vec2 gb = uGlows != 0 ? texture(uGlow, (vec2(p) + 0.5) / vec2(size)).rg : vec2(0.0);
     float own = gb.r;
-    vec4 attr = uAttrOn != 0 ? texelFetch(uAttr, p, 0) : vec4(0.0);
-    float blob = max(gb.g, attr.a);
     float fog = fog_at(w);
-    float remove_blob = inside * faces * (1.0 - own);
-    if (blob > 0.0 && remove_blob > 0.0) {
-        float fg = (uFogOn != 0 && (uAttrOn == 0 || attr.b > 0.5)) ? fog : 0.0;
-        vec3 base = max(c.rgb - uFogColor * fg, vec3(0.0));
-        c.rgb = min(uFogColor * fg + base / max(1.0 - blob * remove_blob, 0.25), vec3(1.0));
+    float shade = 0.0;
+    if (uLightingOn != 0) {
+        float faces = smoothstep(0.05, 0.35, dot(n, uToSun));
+        float inside = 0.0;
+        if (faces > 0.0) shade = (1.0 - sunlight(at + n * uShadowTexel * 2.0, inside)) * faces;
+        vec4 attr = uAttrOn != 0 ? texelFetch(uAttr, p, 0) : vec4(0.0);
+        float blob = max(gb.g, attr.a);
+        float remove_blob = inside * faces * (1.0 - own);
+        if (blob > 0.0 && remove_blob > 0.0) {
+            float fg = (uFogOn != 0 && (uAttrOn == 0 || attr.b > 0.5)) ? fog : 0.0;
+            vec3 base = max(c.rgb - uFogColor * fg, vec3(0.0));
+            vec3 lifted = min(uFogColor * fg + base / max(1.0 - blob * remove_blob, 0.25), vec3(1.0));
+            if (fg > 0.0) {
+                // Never lift a pixel above the unshadowed ground right beside the shadow when haze/fog is active
+                // (e.g. translucent blizzard haze drawn over a shadow volume weakens the darkened pixel without
+                // attenuating the shadow mark). In clear air, lifting must not be clipped by nearby shadowed ground.
+                vec3 ground_max = vec3(0.0);
+                int found = 0;
+                const vec2 dirs[8] = vec2[8](vec2(1.0, 0.0), vec2(-1.0, 0.0), vec2(0.0, 1.0), vec2(0.0, -1.0),
+                                             vec2(0.707, 0.707), vec2(-0.707, 0.707), vec2(0.707, -0.707), vec2(-0.707, -0.707));
+                float h_px = float(size.y);
+                for (int r = 0; r < 3 && found == 0; r++) {
+                    float rad = h_px * (r == 0 ? 0.025 : (r == 1 ? 0.055 : 0.10));
+                    for (int i = 0; i < 8; i++) {
+                        ivec2 q = clamp(p + ivec2(dirs[i] * rad), ivec2(0), size - 1);
+                        float wq = depth_at(q);
+                        if (abs(wq - w) > w * 0.08) continue;
+                        float bq = uGlows != 0 ? texture(uGlow, (vec2(q) + 0.5) / vec2(size)).g : 0.0;
+                        if (uAttrOn != 0) bq = max(bq, texelFetch(uAttr, q, 0).a);
+                        if (bq < 0.05) {
+                            ground_max = max(ground_max, texelFetch(uColor, q, 0).rgb);
+                            found++;
+                        }
+                    }
+                }
+                if (found > 0) lifted = min(lifted, max(c.rgb, ground_max));
+            }
+            c.rgb = lifted;
+        }
+        shade *= (1.0 - own) * (1.0 - fog);
     }
-    shade *= (1.0 - own) * (1.0 - fog);
+    float ao_dark = 0.0;
+    if (uAoStrength > 0.0) {
+        float ao = texture(uAo, (vec2(p) + 0.5) / vec2(size)).r;
+        ao_dark = (1.0 - ao) * uAoStrength * (1.0 - own) * (1.0 - fog);
+    }
+    float combined_shade = max(shade * uShadowStrength, ao_dark);
     float luma = dot(c.rgb, vec3(0.3, 0.59, 0.11));
-    vec3 result = c.rgb * mix(vec3(1.0), vec3(0.52, 0.56, 0.72), shade * uShadowStrength * smoothstep(0.03, 0.3, luma));
+    vec3 result = c.rgb * mix(vec3(1.0), vec3(0.52, 0.56, 0.72), combined_shade * smoothstep(0.03, 0.3, luma));
     vec3 glow = vec3(0.0);
-    for (int i = 0; i < uLights; i++) {
-        vec3 to = uLightAt[i].xyz + vec3(0.0, 0.6, 0.0) - at;  // (it shines from above its foot)
-        float d = length(to), k = clamp(1.0 - d / uLightAt[i].w, 0.0, 1.0);
-        glow += uLightColor[i].rgb * uLightColor[i].rgb * (uLightColor[i].a * k * k * max(0.35 + 0.65 * dot(n, to / max(d, 0.001)), 0.0));
+    if (uLightingOn != 0) {
+        for (int i = 0; i < uLights; i++) {
+            vec3 to = uLightAt[i].xyz + vec3(0.0, 0.6, 0.0) - at;  // (it shines from above its foot)
+            float d = length(to), k = clamp(1.0 - d / uLightAt[i].w, 0.0, 1.0);
+            glow += uLightColor[i].rgb * uLightColor[i].rgb * (uLightColor[i].a * k * k * max(0.35 + 0.65 * dot(n, to / max(d, 0.001)), 0.0));
+        }
+        // (partly on the picture's brightness instead of its colour, or blue light on an orange floor would not be seen; and
+        // on what is left up to white, so bright places do not burn out)
+        // (many lights close together must not add up to white, and what shines itself cannot be lit any further)
+        float most = max(glow.r, max(glow.g, glow.b));
+        if (most > 0.25) glow *= (0.25 + (most - 0.25) / (1.0 + (most - 0.25) / 0.3)) / most;
+        glow *= 1.0 - own;
+        vec3 lit = mix(c.rgb, vec3(luma), 0.4) * glow * 2.0;
+        result += lit * (1.0 - result);
     }
-    // (partly on the picture's brightness instead of its colour, or blue light on an orange floor would not be seen; and
-    // on what is left up to white, so bright places do not burn out)
-    // (many lights close together must not add up to white, and what shines itself cannot be lit any further)
-    float most = max(glow.r, max(glow.g, glow.b));
-    if (most > 0.25) glow *= (0.25 + (most - 0.25) / (1.0 + (most - 0.25) / 0.3)) / most;
-    glow *= 1.0 - own;
-    vec3 lit = mix(c.rgb, vec3(luma), 0.4) * glow * 2.0;
-    result += lit * (1.0 - result);
-    if (uDebug == 1) result = vec3(1.0 - shade);
+    if (uDebug == 1) result = vec3(1.0 - combined_shade);
     if (uDebug == 2) result = n * 0.5 + 0.5;
     if (uDebug == 3) result = glow;
     if (uDebug == 5) result = c.rgb;
@@ -323,8 +538,10 @@ GLuint link(const char* vertex, const char* fragment) {
 
 // The GL state the 3D renderer and the compositor after it rely on, put back at the end.
 struct KeepState {
-    static constexpr int kUnits = 5;
+    static constexpr int kUnits = 6;
     GLint draw = 0, read = 0, program = 0, vao = 0, buffer = 0, active = 0, viewport[4] = {}, depth_func = 0, equation[2] = {};
+    GLint blend_src_rgb = 0, blend_dst_rgb = 0, blend_src_a = 0, blend_dst_a = 0;
+    GLfloat blend_color[4] = {};
     GLint tex[kUnits] = {}, array[kUnits] = {}, sampler[kUnits] = {};
     GLboolean depth, stencil, blend, scissor, cull, depth_mask = GL_TRUE;
     KeepState() {
@@ -338,6 +555,11 @@ struct KeepState {
         glGetIntegerv(GL_DEPTH_FUNC, &depth_func);
         glGetIntegerv(GL_BLEND_EQUATION_RGB, &equation[0]);
         glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &equation[1]);
+        glGetIntegerv(GL_BLEND_SRC_RGB, &blend_src_rgb);
+        glGetIntegerv(GL_BLEND_DST_RGB, &blend_dst_rgb);
+        glGetIntegerv(GL_BLEND_SRC_ALPHA, &blend_src_a);
+        glGetIntegerv(GL_BLEND_DST_ALPHA, &blend_dst_a);
+        glGetFloatv(GL_BLEND_COLOR, blend_color);
         glGetBooleanv(GL_DEPTH_WRITEMASK, &depth_mask);
         for (int i = 0; i < kUnits; i++) {
             glActiveTexture(GLenum(GL_TEXTURE0 + i));
@@ -366,6 +588,8 @@ struct KeepState {
         glDepthFunc(GLenum(depth_func));
         glDepthMask(depth_mask);
         glBlendEquationSeparate(GLenum(equation[0]), GLenum(equation[1]));
+        glBlendFuncSeparate(GLenum(blend_src_rgb), GLenum(blend_dst_rgb), GLenum(blend_src_a), GLenum(blend_dst_a));
+        glBlendColor(blend_color[0], blend_color[1], blend_color[2], blend_color[3]);
         const auto put = [](GLenum what, GLboolean on) { on ? glEnable(what) : glDisable(what); };
         put(GL_DEPTH_TEST, depth), put(GL_STENCIL_TEST, stencil), put(GL_BLEND, blend), put(GL_SCISSOR_TEST, scissor);
         put(GL_CULL_FACE, cull);
@@ -397,6 +621,16 @@ void GlLighting::release() {
     if (glow_program_) glDeleteProgram(glow_program_);
     if (glow_tex_) glDeleteTextures(1, &glow_tex_);
     if (glow_fb_) glDeleteFramebuffers(1, &glow_fb_);
+    if (ao_program_) glDeleteProgram(ao_program_);
+    if (ao_blur_program_) glDeleteProgram(ao_blur_program_);
+    if (ao_tex_[0]) glDeleteTextures(2, ao_tex_);
+    if (ao_fb_) glDeleteFramebuffers(1, &ao_fb_);
+    if (bloom_extract_program_) glDeleteProgram(bloom_extract_program_);
+    if (bloom_down_program_) glDeleteProgram(bloom_down_program_);
+    if (bloom_up_program_) glDeleteProgram(bloom_up_program_);
+    if (bloom_add_program_) glDeleteProgram(bloom_add_program_);
+    if (bloom_tex_[0]) glDeleteTextures(3, bloom_tex_);
+    if (bloom_fb_) glDeleteFramebuffers(1, &bloom_fb_);
     if (vao_) glDeleteVertexArrays(1, &vao_);
     if (empty_vao_) glDeleteVertexArrays(1, &empty_vao_);
     if (vbo_) glDeleteBuffers(1, &vbo_);
@@ -411,6 +645,9 @@ void GlLighting::release() {
 void GlLighting::forget() {
     shadow_program_ = light_program_ = vao_ = empty_vao_ = vbo_ = shadow_tex_ = shadow_fb_ = copy_tex_ = copy_fb_ = fb_ = 0;
     glow_program_ = glow_tex_ = glow_fb_ = 0;
+    ao_program_ = ao_blur_program_ = ao_tex_[0] = ao_tex_[1] = ao_fb_ = 0;
+    bloom_extract_program_ = bloom_down_program_ = bloom_up_program_ = bloom_add_program_ = 0;
+    bloom_tex_[0] = bloom_tex_[1] = bloom_tex_[2] = bloom_fb_ = 0;
     w_ = h_ = 0, failed_ = false;
     looks_.clear();
     scenes_.reset();
@@ -419,8 +656,24 @@ void GlLighting::forget() {
 bool GlLighting::set(bool on) {
     if (on == on_) return false;
     on_ = on;
-    melonDS::FfccLightCapture = on;
+    melonDS::FfccLightCapture = any_on();
     if (!on) scenes_.reset();
+    return true;
+}
+
+bool GlLighting::set_ao(int mode) {
+    mode = std::clamp(mode, 0, 2);
+    if (mode == ao_mode_) return false;
+    ao_mode_ = mode;
+    melonDS::FfccLightCapture = any_on();
+    return true;
+}
+
+bool GlLighting::set_glow(int mode) {
+    mode = std::clamp(mode, 0, 2);
+    if (mode == glow_mode_) return false;
+    glow_mode_ = mode;
+    melonDS::FfccLightCapture = any_on();
     return true;
 }
 
@@ -430,7 +683,14 @@ bool GlLighting::ensure(int w, int h) {
         shadow_program_ = link(kShadowVertex, kShadowFragment);
         light_program_ = link(kPictureVertex, kPictureFragment);
         glow_program_ = link(kGlowVertex, kGlowFragment);
-        if (!shadow_program_ || !light_program_ || !glow_program_) {
+        ao_program_ = link(kPictureVertex, kAoFragment);
+        ao_blur_program_ = link(kPictureVertex, kAoBlurFragment);
+        bloom_extract_program_ = link(kPictureVertex, kBloomExtractFragment);
+        bloom_down_program_ = link(kPictureVertex, kBloomDownFragment);
+        bloom_up_program_ = link(kPictureVertex, kBloomUpFragment);
+        bloom_add_program_ = link(kPictureVertex, kBloomAddFragment);
+        if (!shadow_program_ || !light_program_ || !glow_program_ || !ao_program_ || !ao_blur_program_ ||
+            !bloom_extract_program_ || !bloom_down_program_ || !bloom_up_program_ || !bloom_add_program_) {
             failed_ = true;
             return false;
         }
@@ -461,6 +721,8 @@ bool GlLighting::ensure(int w, int h) {
         glGenFramebuffers(1, &copy_fb_);
         glGenFramebuffers(1, &fb_);
         glGenFramebuffers(1, &glow_fb_);
+        glGenFramebuffers(1, &ao_fb_);
+        glGenFramebuffers(1, &bloom_fb_);
     }
     if (w != w_ || h != h_) {
         if (!copy_tex_) glGenTextures(1, &copy_tex_);
@@ -475,6 +737,25 @@ bool GlLighting::ensure(int w, int h) {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        if (!ao_tex_[0]) glGenTextures(2, ao_tex_);
+        for (int i = 0; i < 2; i++) {
+            glBindTexture(GL_TEXTURE_2D, ao_tex_[i]);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, (w + 1) / 2, (h + 1) / 2, 0, GL_RED, GL_UNSIGNED_BYTE, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        }
+        if (!bloom_tex_[0]) glGenTextures(3, bloom_tex_);
+        for (int i = 0; i < 3; i++) {
+            const int bw = std::max(1, w >> (i + 1)), bh = std::max(1, h >> (i + 1));
+            glBindTexture(GL_TEXTURE_2D, bloom_tex_[i]);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, bw, bh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        }
         w_ = w, h_ = h;
     }
     return true;
@@ -597,9 +878,142 @@ void GlLighting::draw_glows(unsigned depth, const float viewport[4], int w, int 
     glDisable(GL_BLEND);
 }
 
+void GlLighting::draw_ao(unsigned depth, const Unproject& u, const float viewport[4], float near_w, int w, int h) {
+    const int hw = (w + 1) / 2, hh = (h + 1) / 2;
+    const GLenum attachment = GL_COLOR_ATTACHMENT0;
+    glBindFramebuffer(GL_FRAMEBUFFER, ao_fb_);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, ao_tex_[0], 0);
+    glDrawBuffers(1, &attachment);
+    glViewport(0, 0, hw, hh);
+    glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDisable(GL_BLEND);
+    glDisable(GL_DEPTH_TEST);
+    glBindVertexArray(empty_vao_);
+    glUseProgram(ao_program_);
+    const auto loc = [&](const char* name) { return glGetUniformLocation(ao_program_, name); };
+    const auto vec = [&](const char* name, LightVec3 v) { glUniform3f(loc(name), v.x, v.y, v.z); };
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, depth);
+    glUniform1i(loc("uDepth"), 0);
+    vec("uWorldX", u.x), vec("uWorldY", u.y), vec("uWorldDepth", u.depth), vec("uWorldOrigin", u.origin);
+    glUniform4fv(loc("uViewport"), 1, viewport);
+    glUniform1f(loc("uNear"), near_w);
+    const float sx = std::sqrt(remaster::dot(u.x, u.x)) * (2.0f / std::max(viewport[2], 1e-4f));
+    const float sy = std::sqrt(remaster::dot(u.y, u.y)) * (2.0f / std::max(viewport[3], 1e-4f));
+    glUniform2f(loc("uWorldScale"), sx, sy);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    // Separable edge-preserving bilateral blur: horizontal (ao_tex_[0] -> ao_tex_[1]), vertical (ao_tex_[1] -> ao_tex_[0]).
+    glUseProgram(ao_blur_program_);
+    const auto bloc = [&](const char* name) { return glGetUniformLocation(ao_blur_program_, name); };
+    glUniform1i(bloc("uAoIn"), 0);
+    glUniform1i(bloc("uDepth"), 1);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, depth);
+    glActiveTexture(GL_TEXTURE0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, ao_tex_[1], 0);
+    glBindTexture(GL_TEXTURE_2D, ao_tex_[0]);
+    glUniform2f(bloc("uDir"), 1.0f / float(hw), 0.0f);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, ao_tex_[0], 0);
+    glBindTexture(GL_TEXTURE_2D, ao_tex_[1]);
+    glUniform2f(bloc("uDir"), 0.0f, 1.0f / float(hh));
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+}
+
+void GlLighting::draw_bloom(unsigned color, unsigned depth, int w, int h) {
+    const int w0 = std::max(1, w >> 1), h0 = std::max(1, h >> 1);
+    const int w1 = std::max(1, w >> 2), h1 = std::max(1, h >> 2);
+    const int w2 = std::max(1, w >> 3), h2 = std::max(1, h >> 3);
+    const GLenum attachment = GL_COLOR_ATTACHMENT0;
+    glBindFramebuffer(GL_FRAMEBUFFER, bloom_fb_);
+    glDrawBuffers(1, &attachment);
+    glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDisable(GL_BLEND);
+    glDisable(GL_DEPTH_TEST);
+    glBindVertexArray(empty_vao_);
+
+    // 1. Extract + Karis-weighted downsample (full -> w/2).
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, bloom_tex_[0], 0);
+    glViewport(0, 0, w0, h0);
+    glUseProgram(bloom_extract_program_);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, color);
+    glUniform1i(glGetUniformLocation(bloom_extract_program_, "uColor"), 0);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, glow_tex_);
+    glUniform1i(glGetUniformLocation(bloom_extract_program_, "uGlow"), 1);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, depth);
+    glUniform1i(glGetUniformLocation(bloom_extract_program_, "uDepth"), 2);
+    glUniform1i(glGetUniformLocation(bloom_extract_program_, "uGlows"), int(glows_.size()));
+    glUniform2f(glGetUniformLocation(bloom_extract_program_, "uTexel"), 1.0f / float(w), 1.0f / float(h));
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    // 2. Downsample pyramid (w/2 -> w/4 -> w/8).
+    glUseProgram(bloom_down_program_);
+    const GLint d_src = glGetUniformLocation(bloom_down_program_, "uSrc");
+    const GLint d_tex = glGetUniformLocation(bloom_down_program_, "uTexel");
+    glActiveTexture(GL_TEXTURE0);
+    glUniform1i(d_src, 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, bloom_tex_[1], 0);
+    glViewport(0, 0, w1, h1);
+    glBindTexture(GL_TEXTURE_2D, bloom_tex_[0]);
+    glUniform2f(d_tex, 1.0f / float(w0), 1.0f / float(h0));
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, bloom_tex_[2], 0);
+    glViewport(0, 0, w2, h2);
+    glBindTexture(GL_TEXTURE_2D, bloom_tex_[1]);
+    glUniform2f(d_tex, 1.0f / float(w1), 1.0f / float(h1));
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    // 3. Normalized tent upsample (w/8 -> w/4 -> w/2): weights sum to 1.0 so large glowing areas do not triple.
+    //   B1' = 0.50 * B1 + 0.50 * tent(B2)
+    //   B0' = 0.33 * B0 + 0.67 * tent(B1') = 0.33 * B0 + 0.335 * B1 + 0.335 * B2
+    glEnable(GL_BLEND);
+    glBlendEquation(GL_FUNC_ADD);
+    glBlendFunc(GL_CONSTANT_ALPHA, GL_ONE_MINUS_CONSTANT_ALPHA);
+    glUseProgram(bloom_up_program_);
+    const GLint u_src = glGetUniformLocation(bloom_up_program_, "uSrc");
+    const GLint u_tex = glGetUniformLocation(bloom_up_program_, "uTexel");
+    glUniform1i(u_src, 0);
+    glBlendColor(0.0f, 0.0f, 0.0f, 0.50f);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, bloom_tex_[1], 0);
+    glViewport(0, 0, w1, h1);
+    glBindTexture(GL_TEXTURE_2D, bloom_tex_[2]);
+    glUniform2f(u_tex, 1.0f / float(w2), 1.0f / float(h2));
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glBlendColor(0.0f, 0.0f, 0.0f, 0.67f);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, bloom_tex_[0], 0);
+    glViewport(0, 0, w0, h0);
+    glBindTexture(GL_TEXTURE_2D, bloom_tex_[1]);
+    glUniform2f(u_tex, 1.0f / float(w1), 1.0f / float(h1));
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    // 4. Screen-blend onto the 3D colour buffer (preserves alpha for the 2D compositor).
+    glBindFramebuffer(GL_FRAMEBUFFER, fb_);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
+    glDrawBuffers(1, &attachment);
+    glViewport(0, 0, w, h);
+    glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+    glBlendFunc(GL_ONE_MINUS_DST_COLOR, GL_ONE);
+    glUseProgram(bloom_add_program_);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, bloom_tex_[0]);
+    glUniform1i(glGetUniformLocation(bloom_add_program_, "uBloom"), 0);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, glow_tex_);
+    glUniform1i(glGetUniformLocation(bloom_add_program_, "uGlow"), 1);
+    glUniform1i(glGetUniformLocation(bloom_add_program_, "uGlows"), int(glows_.size()));
+    glUniform1f(glGetUniformLocation(bloom_add_program_, "uStrength"), glow_mode_ == 2 ? 0.65f : 0.35f);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDisable(GL_BLEND);
+}
+
 // The scene's shadow casters as triangles in the world, by texture, and its glowing polygons.
 void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, const Unproject& u, float floor_y,
-                       LightVec3 to_sun, bool indoors) {
+                       LightVec3 to_sun, bool indoors, bool need_shadows) {
     vertices_.clear();
     batches_.clear();
     spots_.clear();
@@ -633,6 +1047,7 @@ void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, cons
                 put_glow(p, 2);
                 continue;
             }
+            if (remaster::is_flat_ground_decal(c, p.n, format, alpha)) continue;
             put_glow(p, 0);
             const float glow = remaster::glow_of(seen) * float(alpha) / 31;
             if (tell)
@@ -675,6 +1090,7 @@ void GlLighting::build(melonDS::GPU& gpu, const melonDS::FfccLightScene& s, cons
         } else if (remaster::is_bright_window(float(p.color[0]) / 31, float(p.color[1]) / 31, float(p.color[2]) / 31, lit, indoors)) {
             put_glow(p, 1);
         }
+        if (!need_shadows) continue;
         const bool holes = format != 0 && has_holes(p.texparam);
         LightVec3 c[4];
         for (int i = 0; i < p.n; i++) c[i] = to_world(u, p.pos[i]);
@@ -703,7 +1119,7 @@ void GlLighting::frame() {
 }
 
 void GlLighting::post(melonDS::GPU& gpu, unsigned color, unsigned depth, int w, int h) {
-    if (!on_ || !depth || w <= 0 || h <= 0) return;
+    if (!any_on() || !depth || w <= 0 || h <= 0) return;
     const auto& g = gpu.GPU3D;
     int at = -1;
     bool w_buffer = false;
@@ -745,8 +1161,8 @@ void GlLighting::post(melonDS::GPU& gpu, unsigned color, unsigned depth, int w, 
     float indoors = want_indoors ? 1.0f : 0.0f;
     // Update sun style first from current scene's indoor blend, then build shadow casters along that sun direction.
     const remaster::SunStyle pre_style = remaster::sun_style(indoors);
-    build(gpu, s, u, floor_y, pre_style.to_sun, want_indoors);
-    const float mean = scenes_.update(raw_mean, u, spots_, lights, want_indoors, &indoors);
+    build(gpu, s, u, floor_y, pre_style.to_sun, want_indoors, on_);
+    const float mean = on_ ? scenes_.update(raw_mean, u, spots_, lights, want_indoors, &indoors) : raw_mean;
     const remaster::SunStyle style = remaster::sun_style(indoors);
     const LightVec3 focus = u(0, 0, mean);
 
@@ -758,109 +1174,120 @@ void GlLighting::post(melonDS::GPU& gpu, unsigned color, unsigned depth, int w, 
     glDisable(GL_STENCIL_TEST);
     glDisable(GL_BLEND);
     glDisable(GL_CULL_FACE);
-    glEnable(GL_DEPTH_TEST);
-    glDepthFunc(GL_LESS);
-    glDepthMask(GL_TRUE);
-    glBindFramebuffer(GL_FRAMEBUFFER, shadow_fb_);
-    glViewport(0, 0, kShadowSize, kShadowSize);
-    glClear(GL_DEPTH_BUFFER_BIT);
-    glBindVertexArray(vao_);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
-    glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(vertices_.size() * sizeof(float)), vertices_.data(), GL_STREAM_DRAW);
-    glEnable(GL_POLYGON_OFFSET_FILL);
-    glPolygonOffset(1.5f, 2.0f);
-    glUseProgram(shadow_program_);
-    glUniformMatrix4fv(glGetUniformLocation(shadow_program_, "uSun"), 1, GL_FALSE, sun.m);
-    glUniform1i(glGetUniformLocation(shadow_program_, "uTexture"), 0);
-    const GLint layer_at = glGetUniformLocation(shadow_program_, "uLayer"), wrap_at = glGetUniformLocation(shadow_program_, "uWrap");
-    glActiveTexture(GL_TEXTURE0);
-    for (const Batch& b : batches_) {
-        unsigned tex = 0;
-        uint32_t layer = 0;
-        const uint32_t t = b.texparam;
-        const bool holes = b.texture && melonDS::FfccLightTexture &&
-                           melonDS::FfccLightTexture(melonDS::FfccLightRenderer, t, uint32_t(b.texture >> 32), &tex, &layer);
-        if (holes) {
-            glBindTexture(GL_TEXTURE_2D_ARRAY, tex);
-            glUniform4i(wrap_at, int(t >> 16 & 1), int(t >> 17 & 1), int(t >> 18 & 1), int(t >> 19 & 1));
+    if (on_) {
+        glEnable(GL_DEPTH_TEST);
+        glDepthFunc(GL_LESS);
+        glDepthMask(GL_TRUE);
+        glBindFramebuffer(GL_FRAMEBUFFER, shadow_fb_);
+        glViewport(0, 0, kShadowSize, kShadowSize);
+        glClear(GL_DEPTH_BUFFER_BIT);
+        glBindVertexArray(vao_);
+        glBindBuffer(GL_ARRAY_BUFFER, vbo_);
+        glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(vertices_.size() * sizeof(float)), vertices_.data(), GL_STREAM_DRAW);
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(1.5f, 2.0f);
+        glUseProgram(shadow_program_);
+        glUniformMatrix4fv(glGetUniformLocation(shadow_program_, "uSun"), 1, GL_FALSE, sun.m);
+        glUniform1i(glGetUniformLocation(shadow_program_, "uTexture"), 0);
+        const GLint layer_at = glGetUniformLocation(shadow_program_, "uLayer"), wrap_at = glGetUniformLocation(shadow_program_, "uWrap");
+        glActiveTexture(GL_TEXTURE0);
+        for (const Batch& b : batches_) {
+            unsigned tex = 0;
+            uint32_t layer = 0;
+            const uint32_t t = b.texparam;
+            const bool holes = b.texture && melonDS::FfccLightTexture &&
+                               melonDS::FfccLightTexture(melonDS::FfccLightRenderer, t, uint32_t(b.texture >> 32), &tex, &layer);
+            if (holes) {
+                glBindTexture(GL_TEXTURE_2D_ARRAY, tex);
+                glUniform4i(wrap_at, int(t >> 16 & 1), int(t >> 17 & 1), int(t >> 18 & 1), int(t >> 19 & 1));
+            }
+            glUniform1i(layer_at, holes ? int(layer) : -1);
+            glDrawArrays(GL_TRIANGLES, b.first, b.count);
         }
-        glUniform1i(layer_at, holes ? int(layer) : -1);
-        glDrawArrays(GL_TRIANGLES, b.first, b.count);
+        glDisable(GL_POLYGON_OFFSET_FILL);
+        glDisable(GL_DEPTH_TEST);
     }
-    glDisable(GL_POLYGON_OFFSET_FILL);
-    glDisable(GL_DEPTH_TEST);
 
     // (the 3D texture is as wide as the widescreen setting makes it, the scene's view maybe only its middle)
     const float full = 192.0f * float(w) / float(h);
     const float viewport[4] = {float(s.viewport[0]) / full, float(s.viewport[3]) / 192, float(s.viewport[4]) / full,
                                float(s.viewport[5]) / 192};
     if (!glows_.empty()) draw_glows(depth, viewport, w, h);
+    if (ao_mode_ > 0) draw_ao(depth, u, viewport, nearest * 0.8f, w, h);
 
-    // The picture as it is, to read from while writing over it.
-    glBindFramebuffer(GL_READ_FRAMEBUFFER, copy_fb_);
-    glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fb_);
-    glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, copy_tex_, 0);
-    const GLenum attachment = GL_COLOR_ATTACHMENT0;
-    glDrawBuffers(1, &attachment);
-    glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-    glBindFramebuffer(GL_FRAMEBUFFER, fb_);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
-    glViewport(0, 0, w, h);
-    glBindVertexArray(empty_vao_);
-    glUseProgram(light_program_);
-    const auto loc = [&](const char* name) { return glGetUniformLocation(light_program_, name); };
-    const auto vec = [&](const char* name, LightVec3 v) { glUniform3f(loc(name), v.x, v.y, v.z); };
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, copy_tex_);
-    glActiveTexture(GL_TEXTURE1);
-    glBindTexture(GL_TEXTURE_2D, depth);
-    glActiveTexture(GL_TEXTURE2);
-    glBindTexture(GL_TEXTURE_2D, shadow_tex_);
-    glActiveTexture(GL_TEXTURE3);
-    glBindTexture(GL_TEXTURE_2D, glow_tex_);
-    glUniform1i(loc("uGlow"), 3);
-    glUniform1i(loc("uGlows"), int(glows_.size()));
-    glActiveTexture(GL_TEXTURE4);
-    glBindTexture(GL_TEXTURE_2D, melonDS::FfccLightAttrTex);
-    glUniform1i(loc("uAttr"), 4);
-    glUniform1i(loc("uAttrOn"), melonDS::FfccLightAttrTex ? 1 : 0);
-    glUniform1i(loc("uColor"), 0);
-    glUniform1i(loc("uDepth"), 1);
-    glUniform1i(loc("uShadow"), 2);
-    vec("uWorldX", u.x), vec("uWorldY", u.y), vec("uWorldDepth", u.depth), vec("uWorldOrigin", u.origin);
-    glUniform4fv(loc("uViewport"), 1, viewport);
-    glUniform1f(loc("uNear"), nearest * 0.8f);
-    glUniformMatrix4fv(loc("uSun"), 1, GL_FALSE, sun.m);
-    vec("uToSun", style.to_sun);
-    glUniform1f(loc("uShadowTexel"), sun.texel);
-    glUniform2f(loc("uShadowPixel"), 1.0f / kShadowSize, 1.0f / kShadowSize);
-    glUniform1f(loc("uShadowSpread"), style.softness);
-    glUniform1f(loc("uShadowStrength"), style.strength);
-    float place[32] = {}, tint[32] = {};
-    for (size_t i = 0; i < lights.size(); i++) {
-        const remaster::PointLight& l = lights[i];
-        const float p4[4] = {l.at.x, l.at.y, l.at.z, l.radius}, c4[4] = {l.color.x, l.color.y, l.color.z, l.strength};
-        std::memcpy(place + i * 4, p4, sizeof p4), std::memcpy(tint + i * 4, c4, sizeof c4);
+    if (on_ || ao_mode_ > 0) {
+        // The picture as it is, to read from while writing over it.
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, copy_fb_);
+        glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fb_);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, copy_tex_, 0);
+        const GLenum attachment = GL_COLOR_ATTACHMENT0;
+        glDrawBuffers(1, &attachment);
+        glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, fb_);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
+        glViewport(0, 0, w, h);
+        glBindVertexArray(empty_vao_);
+        glUseProgram(light_program_);
+        const auto loc = [&](const char* name) { return glGetUniformLocation(light_program_, name); };
+        const auto vec = [&](const char* name, LightVec3 v) { glUniform3f(loc(name), v.x, v.y, v.z); };
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, copy_tex_);
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, depth);
+        glActiveTexture(GL_TEXTURE2);
+        glBindTexture(GL_TEXTURE_2D, shadow_tex_);
+        glActiveTexture(GL_TEXTURE3);
+        glBindTexture(GL_TEXTURE_2D, glow_tex_);
+        glUniform1i(loc("uGlow"), 3);
+        glUniform1i(loc("uGlows"), int(glows_.size()));
+        glActiveTexture(GL_TEXTURE4);
+        glBindTexture(GL_TEXTURE_2D, melonDS::FfccLightAttrTex);
+        glUniform1i(loc("uAttr"), 4);
+        glUniform1i(loc("uAttrOn"), melonDS::FfccLightAttrTex ? 1 : 0);
+        glActiveTexture(GL_TEXTURE5);
+        glBindTexture(GL_TEXTURE_2D, ao_tex_[0]);
+        glUniform1i(loc("uAo"), 5);
+        glUniform1f(loc("uAoStrength"), ao_mode_ == 2 ? 0.95f : (ao_mode_ == 1 ? 0.50f : 0.0f));
+        glUniform1i(loc("uLightingOn"), on_ ? 1 : 0);
+        glUniform1i(loc("uColor"), 0);
+        glUniform1i(loc("uDepth"), 1);
+        glUniform1i(loc("uShadow"), 2);
+        vec("uWorldX", u.x), vec("uWorldY", u.y), vec("uWorldDepth", u.depth), vec("uWorldOrigin", u.origin);
+        glUniform4fv(loc("uViewport"), 1, viewport);
+        glUniform1f(loc("uNear"), nearest * 0.8f);
+        glUniformMatrix4fv(loc("uSun"), 1, GL_FALSE, sun.m);
+        vec("uToSun", style.to_sun);
+        glUniform1f(loc("uShadowTexel"), sun.texel);
+        glUniform2f(loc("uShadowPixel"), 1.0f / kShadowSize, 1.0f / kShadowSize);
+        glUniform1f(loc("uShadowSpread"), style.softness);
+        glUniform1f(loc("uShadowStrength"), style.strength);
+        float place[32] = {}, tint[32] = {};
+        for (size_t i = 0; i < lights.size(); i++) {
+            const remaster::PointLight& l = lights[i];
+            const float p4[4] = {l.at.x, l.at.y, l.at.z, l.radius}, c4[4] = {l.color.x, l.color.y, l.color.z, l.strength};
+            std::memcpy(place + i * 4, p4, sizeof p4), std::memcpy(tint + i * 4, c4, sizeof c4);
+        }
+        glUniform1i(loc("uLights"), int(lights.size()));
+        glUniform4fv(loc("uLightAt"), 8, place);
+        glUniform4fv(loc("uLightColor"), 8, tint);
+        const bool fog_on = (g.RenderDispCnt & (1u << 7)) != 0;
+        glUniform1i(loc("uFogOn"), fog_on ? 1 : 0);
+        if (fog_on) {
+            glUniform1f(loc("uFogOffset"), float(g.RenderFogOffset));
+            glUniform1f(loc("uFogScale"), std::ldexp(1.0f, int(g.RenderFogShift) - 19));
+            float fog_table[34];
+            for (int i = 0; i < 34; i++)
+                fog_table[i] = g.RenderFogDensityTable[i] >= 127 ? 1.0f : float(g.RenderFogDensityTable[i]) / 128.0f;
+            glUniform1fv(loc("uFogTable"), 34, fog_table);
+            const uint32_t fc = g.RenderFogColor;
+            glUniform3f(loc("uFogColor"), float(fc & 31u) / 31.0f, float((fc >> 5) & 31u) / 31.0f, float((fc >> 10) & 31u) / 31.0f);
+        }
+        glUniform1i(loc("uDebug"), debug_view());
+        glDrawArrays(GL_TRIANGLES, 0, 3);
     }
-    glUniform1i(loc("uLights"), int(lights.size()));
-    glUniform4fv(loc("uLightAt"), 8, place);
-    glUniform4fv(loc("uLightColor"), 8, tint);
-    const bool fog_on = (g.RenderDispCnt & (1u << 7)) != 0;
-    glUniform1i(loc("uFogOn"), fog_on ? 1 : 0);
-    if (fog_on) {
-        glUniform1f(loc("uFogOffset"), float(g.RenderFogOffset));
-        glUniform1f(loc("uFogScale"), std::ldexp(1.0f, int(g.RenderFogShift) - 19));
-        float fog_table[34];
-        for (int i = 0; i < 34; i++)
-            fog_table[i] = g.RenderFogDensityTable[i] >= 127 ? 1.0f : float(g.RenderFogDensityTable[i]) / 128.0f;
-        glUniform1fv(loc("uFogTable"), 34, fog_table);
-        const uint32_t fc = g.RenderFogColor;
-        glUniform3f(loc("uFogColor"), float(fc & 31u) / 31.0f, float((fc >> 5) & 31u) / 31.0f, float((fc >> 10) & 31u) / 31.0f);
-    }
-    glUniform1i(loc("uDebug"), debug_view());
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    if (glow_mode_ > 0) draw_bloom(color, depth, w, h);
     timing().end();
 
     if (debug_view() && ++logged_ % 60 == 1) {

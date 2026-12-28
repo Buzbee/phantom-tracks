@@ -1354,6 +1354,20 @@ final class GameMenu {
             NativeInput.nativeSetLighting(on);
         });
         if (!opengl) lightItem.disable("Needs the OpenGL renderer. " + MenuRows.get("graphics.rt_light").help);
+        final int contactShadows = ScopedPrefs.getContactShadows(prefs);
+        final Item aoItem = choiceRow(list, "graphics.contact_shadows", null, ScopedPrefs.DEPTH_GLOW_NAMES,
+                opengl ? contactShadows : 0, new boolean[] {true, opengl, opengl}, i -> {
+                    prefs.edit().putInt("contact_shadows", i).apply();
+                    NativeInput.nativeSetContactShadows(i);
+                });
+        if (!opengl) aoItem.disable("Needs the OpenGL renderer. " + MenuRows.get("graphics.contact_shadows").help);
+        final int glowMode = ScopedPrefs.getGlow(prefs);
+        final Item glowItem = choiceRow(list, "graphics.glow", null, ScopedPrefs.DEPTH_GLOW_NAMES,
+                opengl ? glowMode : 0, new boolean[] {true, opengl, opengl}, i -> {
+                    prefs.edit().putInt("glow", i).apply();
+                    NativeInput.nativeSetGlow(i);
+                });
+        if (!opengl) glowItem.disable("Needs the OpenGL renderer. " + MenuRows.get("graphics.glow").help);
 
         final int sf = ScopedPrefs.getScreenFilter(prefs);
         choiceRow(list, "graphics.screen_filter", null, ScopedPrefs.SCREEN_FILTER_NAMES, sf, null, i -> {

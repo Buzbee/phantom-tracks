@@ -1446,6 +1446,32 @@ static void rt_light_row() {
         CHECK(it != rows.end() && it->usable() && it->chosen == 0);
         CHECK(choose_row(kRowRtLight, 1, s) == MenuResult::Changed && s.rt_light);
         CHECK(choose_row(kRowRtLight, 0, s) == MenuResult::Changed && !s.rt_light);
+
+        // Contact shadows and Glow: off by default, disabled on Software/Compute, Off/Soft/Strong on OpenGL.
+        CHECK(s.contact_shadows == 0 && s.glow == 0);
+        for (bool comp : {false, true}) {
+            s.gpu = comp;
+            s.compute = comp;
+            const auto r2 = build_rows(s, MenuTab::Graphics, MenuPage::Main, -1);
+            const auto ao = std::find_if(r2.begin(), r2.end(), [](const MenuRow& r) { return r.id == kRowContactShadows; });
+            const auto gl = std::find_if(r2.begin(), r2.end(), [](const MenuRow& r) { return r.id == kRowGlow; });
+            CHECK(ao != r2.end() && !ao->usable() && ao->chosen == 0 && ao->choices.size() == 3);
+            CHECK(gl != r2.end() && !gl->usable() && gl->chosen == 0 && gl->choices.size() == 3);
+            CHECK(choose_row(kRowContactShadows, 1, s) == MenuResult::None && s.contact_shadows == 0);
+            CHECK(choose_row(kRowGlow, 2, s) == MenuResult::None && s.glow == 0);
+        }
+        s.gpu = true, s.compute = false;
+        const auto r3 = build_rows(s, MenuTab::Graphics, MenuPage::Main, -1);
+        const auto ao = std::find_if(r3.begin(), r3.end(), [](const MenuRow& r) { return r.id == kRowContactShadows; });
+        const auto gl = std::find_if(r3.begin(), r3.end(), [](const MenuRow& r) { return r.id == kRowGlow; });
+        CHECK(ao != r3.end() && ao->usable() && ao->chosen == 0);
+        CHECK(gl != r3.end() && gl->usable() && gl->chosen == 0);
+        CHECK(choose_row(kRowContactShadows, 1, s) == MenuResult::Changed && s.contact_shadows == 1);
+        CHECK(choose_row(kRowContactShadows, 2, s) == MenuResult::Changed && s.contact_shadows == 2);
+        CHECK(choose_row(kRowContactShadows, 0, s) == MenuResult::Changed && s.contact_shadows == 0);
+        CHECK(choose_row(kRowGlow, 1, s) == MenuResult::Changed && s.glow == 1);
+        CHECK(choose_row(kRowGlow, 2, s) == MenuResult::Changed && s.glow == 2);
+        CHECK(choose_row(kRowGlow, 0, s) == MenuResult::Changed && s.glow == 0);
     }
 }
 

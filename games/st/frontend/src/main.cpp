@@ -443,7 +443,9 @@ struct Settings {
     bool smooth_cuts = false;  // smooth camera cuts within the same place (0.7 s move)
     int cinema_bars = 0;  // black bars: 0 off, 1 in cutscenes, 2 always (Runtime::set_cinema)
     int cinema_dof = 0;   // depth of field (OpenGL renderer): 0 off, 1 in cutscenes, 2 always
-    bool rt_light = false;  // real-time lighting (OpenGL renderer; Runtime::set_lighting). Prototype: no menu row yet
+    bool rt_light = false;  // real-time lighting (OpenGL renderer; Runtime::set_lighting)
+    int contact_shadows = 0;  // contact shadows / AO (0 Off, 1 Soft, 2 Strong)
+    int glow = 0;             // glow / bloom (0 Off, 1 Soft, 2 Strong)
     int screen_filter = 0;     // post-processing screen filter (ScreenFilter, screen_filter.hpp)
     int filter_strength = 100; // screen filter intensity percent (0..100)
     int master_volume = 100;   // host master audio volume percent (0..100)
@@ -515,6 +517,10 @@ Settings load_settings(const fs::path& p) {
             s.cinema_bars = std::clamp(std::atoi(v.c_str()), 0, 2);
         } else if (k == "rt_light") {
             s.rt_light = v == "1";
+        } else if (k == "contact_shadows") {
+            s.contact_shadows = std::clamp(std::atoi(v.c_str()), 0, 2);
+        } else if (k == "glow") {
+            s.glow = std::clamp(std::atoi(v.c_str()), 0, 2);
         } else if (k == "cinema_dof") {
             s.cinema_dof = std::clamp(std::atoi(v.c_str()), 0, 2);
         } else if (k == "screen_filter") {
@@ -645,6 +651,8 @@ bool save_settings(const fs::path& p, const Settings& s) {
     f << "cinema_bars=" << s.cinema_bars << "\n";
     f << "cinema_dof=" << s.cinema_dof << "\n";
     f << "rt_light=" << (s.rt_light ? 1 : 0) << "\n";
+    f << "contact_shadows=" << std::clamp(s.contact_shadows, 0, 2) << "\n";
+    f << "glow=" << std::clamp(s.glow, 0, 2) << "\n";
     f << "screen_filter=" << s.screen_filter << "\n";
     f << "filter_strength=" << s.filter_strength << "\n";
     f << "master_volume=" << s.master_volume << "\n";
@@ -3427,6 +3435,10 @@ private:
             const int dof = (view.gpu && !view.compute) ? std::clamp(view.cinema_dof, 0, 2) : 0;
             const bool light = view.rt_light && view.gpu && !view.compute;
             if (light != light_sent_) rt_->set_lighting(light_sent_ = light);
+            const int ao = (view.gpu && !view.compute) ? std::clamp(view.contact_shadows, 0, 2) : 0;
+            if (ao != ao_sent_) rt_->set_contact_shadows(ao_sent_ = ao);
+            const int gl = (view.gpu && !view.compute) ? std::clamp(view.glow, 0, 2) : 0;
+            if (gl != glow_sent_) rt_->set_glow(glow_sent_ = gl);
             if (light) {
                 rt_->set_lighting_indoors(
                     ntr::remaster::is_indoors_st(st::warp::course_name(st::warp::current_course()), st::warp::current_map()));
@@ -4090,6 +4102,8 @@ private:
             ms.cinema_bars = view.cinema_bars;
             ms.cinema_dof = view.cinema_dof;
             ms.rt_light = view.rt_light;
+            ms.contact_shadows = view.contact_shadows;
+            ms.glow = view.glow;
             ms.screen_filter = view.screen_filter;
             ms.filter_strength = view.filter_strength;
             ms.master_volume = view.master_volume;
@@ -4293,6 +4307,8 @@ private:
     double display_hz_ = 0;  // 3D at the display's rate: 120, 144, 165 or 240 pictures a second (0: off, or 60)
     std::array<int, 2> cinema_sent_{0, 0};
     bool light_sent_ = false;
+    int ao_sent_ = 0;
+    int glow_sent_ = 0;
     std::array<int, 4> audio_sent_{100, 100, 100, 100};  // master, music, effects, beep
     std::chrono::steady_clock::time_point next_sub_{};  // the next picture between frames (present_between)
 
@@ -5567,6 +5583,8 @@ int main(int argc, char** argv) {
     uint64_t gx_dump_arg = 0;
     std::string renderer_arg, textures_arg, frame_rate_arg, cinema_arg, screen_filter_arg;
     bool lighting_arg = false;
+    int ao_arg = -1;
+    int glow_arg = -1;
     std::string warp_arg;          // --warp SCENE
     int warp_map_arg = 0, warp_entrance_arg = 0;
     int scale_arg = 0, fixes_arg = -1, language_arg = -2, filter_strength_arg = -1, master_volume_arg = -1;
@@ -5611,6 +5629,8 @@ int main(int argc, char** argv) {
         else if (a == "--frame-rate" && has) frame_rate_arg = argv[++i];
         else if (a == "--cinema" && has) cinema_arg = argv[++i];
         else if (a == "--lighting") lighting_arg = true;
+        else if (a == "--contact-shadows" && i + 1 < argc) ao_arg = std::clamp(std::atoi(argv[++i]), 0, 2);
+        else if (a == "--glow" && i + 1 < argc) glow_arg = std::clamp(std::atoi(argv[++i]), 0, 2);
         else if (a == "--screen-filter" && has) screen_filter_arg = argv[++i];
         else if (a == "--filter-strength" && has) filter_strength_arg = std::atoi(argv[++i]);
         else if (a == "--volume" && has) master_volume_arg = std::atoi(argv[++i]);
@@ -5840,6 +5860,8 @@ int main(int argc, char** argv) {
     else if (frame_rate_arg == "240" || frame_rate_arg == "5") settings.frame_rate = 5;
     settings.interp = settings.frame_rate > 0;
     if (lighting_arg) settings.rt_light = true;
+    if (ao_arg >= 0) settings.contact_shadows = ao_arg;
+    if (glow_arg >= 0) settings.glow = glow_arg;
     if (!cinema_arg.empty()) {
         const size_t colon = cinema_arg.find(':');
         settings.cinema_bars = std::clamp(std::atoi(cinema_arg.substr(0, colon).c_str()), 0, 2);
@@ -6177,6 +6199,8 @@ int main(int argc, char** argv) {
         ms.cinema_bars = settings.cinema_bars;
         ms.cinema_dof = settings.cinema_dof;
         ms.rt_light = settings.rt_light;
+        ms.contact_shadows = settings.contact_shadows;
+        ms.glow = settings.glow;
         ms.screen_filter = settings.screen_filter;
         ms.filter_strength = settings.filter_strength;
         ms.master_volume = settings.master_volume;
@@ -6321,6 +6345,8 @@ int main(int argc, char** argv) {
         settings.cinema_bars = std::clamp(ms.cinema_bars, 0, 2);
         settings.cinema_dof = std::clamp(ms.cinema_dof, 0, 2);
         settings.rt_light = ms.rt_light;
+        settings.contact_shadows = ms.contact_shadows;
+        settings.glow = ms.glow;
         settings.screen_filter = std::clamp(ms.screen_filter, 0, ntr::kScreenFilterCount - 1);
         settings.filter_strength = std::clamp(ms.filter_strength, 0, 100);
         settings.master_volume = std::clamp(ms.master_volume, 0, 100);
@@ -7762,6 +7788,10 @@ int main(int argc, char** argv) {
             settings.cinema_dof = want, changed = true;
         if (const int want = ntr::pad::rt_light.exchange(-1); want >= 0 && (want != 0) != settings.rt_light)
             settings.rt_light = want != 0, changed = true;
+        if (const int want = ntr::pad::contact_shadows.exchange(-1); want >= 0 && want != settings.contact_shadows)
+            settings.contact_shadows = std::clamp(want, 0, 2), changed = true;
+        if (const int want = ntr::pad::glow.exchange(-1); want >= 0 && want != settings.glow)
+            settings.glow = std::clamp(want, 0, 2), changed = true;
         if (const int want = ntr::pad::frame_rate.exchange(-1); want >= 0 && want <= 5) {
             ntr::pad::interpolate.exchange(-1);
             if (want != settings.frame_rate || (want > 0) != settings.interp) {
