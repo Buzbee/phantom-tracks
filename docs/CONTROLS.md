@@ -427,6 +427,10 @@ the mouse, click where it should land. The train's other controls do nothing unt
 The mouse still works the lever, the whistle's cord, the rail switch, Menu and Route as the stylus does: a press that
 starts on one of them drags it, anywhere else it fires. The crosshair follows the mouse everywhere, over them too.
 
+**Cannon aim assist** (Settings, Controls; off by default) helps the stick's crosshair on the train and, in the USA
+release of Phantom Hourglass, at sea: it slows over an enemy, settles on it once the stick is let go, turns orange and
+goes along with it, and the shot goes to the enemy. The mouse and touch are never helped.
+
 Braking stops at Stop before Reverse (press again after a short pause), and on the USA release
 a track switch can be chosen before the fork; pressing the same direction again cancels it.
 Both behaviours have settings. Other releases keep their own gear count and switch right away.
