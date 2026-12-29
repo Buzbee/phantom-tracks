@@ -1579,6 +1579,9 @@ final class LauncherLook {
                 {"alvarosanes", "Smooth 3D at a real 120 Hz on Android, picture fixes in both games, and European release improvements."},
                 {"Vizpok", "A lot of PC improvement work, still being ported over."},
         }, null);
+        aboutCard(wrap, "Playtesters", new String[][]{
+                {"Crasben and Funky Monky", "Played test builds and told us what was wrong."},
+        }, null);
         aboutCard(wrap, "Built on earlier work", new String[][]{
                 {"JonathanDC64", "FFCCEOT-Recomp, whose game-agnostic recompiler and DS runtime this engine grew from."},
                 {"Shabbypenguin", "Four Swords Recomp, the origin of our recompiled ARM7 (the DS's second processor), and of our own event scheduler and SPI bus."},

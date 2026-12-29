@@ -24,6 +24,13 @@ This is an unofficial fan project. It is not made by, affiliated with or endorse
   and the European Phantom Hourglass improvements.
 - [Vizpok](https://github.com/Vizpok): a lot of PC improvement work, still being ported over.
 
+## Playtesters
+
+They played test builds and told us what was wrong:
+
+- Crasben
+- Funky Monky
+
 ## Built on earlier work
 
 - [JonathanDC64](https://github.com/JonathanDC64)'s
