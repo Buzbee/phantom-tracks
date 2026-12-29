@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cctype>
 
+#ifndef __ANDROID__
 #include "menu_model.hpp"
+#endif
 
 namespace st::flute_buttons {
 namespace {
@@ -27,7 +29,10 @@ std::string fallback_key_name(int scancode) {
     if (scancode >= 30 && scancode <= 38) return std::string(1, char('1' + (scancode - 30)));
     if (scancode == 39) return "0";
     if (scancode >= 4 && scancode <= 29) return std::string(1, char('A' + (scancode - 4)));
-    return ntr::menu_key_name ? ntr::menu_key_name(scancode) : ("Key " + std::to_string(scancode));
+#ifndef __ANDROID__
+    if (ntr::menu_key_name) return ntr::menu_key_name(scancode);
+#endif
+    return "Key " + std::to_string(scancode);
 }
 
 int face_label_for_pad(int pad_button, const std::array<int, 4>& pad_face) {
@@ -181,7 +186,20 @@ std::string pipe_label(int pipe, InputDevice device, ntr::icons::Family family, 
         const int face = face_label_for_pad(pad, pad_face);
         if (const std::string ic = ntr::icons::button_icon(family, pad, face); !ic.empty()) return ic;
     }
+#ifdef __ANDROID__
+    if (pad == ntr::kPadLeft) return "Left";
+    if (pad == ntr::kPadUp) return "Up";
+    if (pad == ntr::kPadRight) return "Right";
+    if (pad == ntr::kPadDown) return "Down";
+    if (pad == ntr::kPadLeftShoulder) return "LB";
+    if (pad == ntr::kPadRightShoulder) return "RB";
+    if (pad == ntr::kPadStart) return "Start";
+    if (pad == ntr::kPadBack) return "Back";
+    if (is_face_button(pad)) return std::to_string(pipe + 1);
+    return "";
+#else
     return ntr::pad_label(pad_face, pad);
+#endif
 }
 
 int probe_staff_diamond_pipe(const ntr::ObjRect& /*obj*/, int /*screen*/, NoteState& out_state) {
