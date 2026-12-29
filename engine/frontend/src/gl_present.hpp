@@ -99,7 +99,16 @@ public:
     static constexpr int kImageSlots = 6;
     // Widescreen, the GPU renderer: keeps a copy of this frame's wide screen (layer frame.wide_layer, engine A's
     // picture), for screen(..., held) on later frames. Call before begin().
-    void hold_wide(const ntr::Frame& frame);
+    // `pair`: the two screens are shown joined as one picture. The games draw a tick's touch screen first and its top
+    // screen a frame later: the touch screen's new picture then waits for the top one's (waiting(): screen(..., held)
+    // still has the one before), so the picture never has halves of two ticks.
+    // `tick` (a game frame's number, 1 or more; 0: off): when the picture's width changes, the renderer's first pictures
+    // are partly the old ones. The last whole pair then stays until both screens have a new picture: changing(), both
+    // screens `held`, held_extra() columns at each side. Any width, 0 too.
+    void hold_wide(const ntr::Frame& frame, bool pair = false, uint64_t tick = 0);
+    bool waiting() const { return waiting_; }
+    bool changing() const { return changing_; }
+    int held_extra() const { return held_extra_; }
     // Two-screen 3D at the display's rate (Runtime::render_dual): keeps that screen of `frame` for the next frame's
     // picture `slot`, when the game draws the other one; hold_ahead() makes it the one screen(..., held) shows. False when
     // there is none (each is shown once).
@@ -234,11 +243,24 @@ private:
     // hold_wide(): each screen's last wide picture, a one-layer texture each (an Adreno 710 driver copies nothing into
     // a second layer), and a framebuffer to copy with
     unsigned held_tex_[2] = {0, 0}, held_fbo_ = 0;
-    int held_w_ = 0, held_h_ = 0;
-    unsigned ahead_tex_[2][kAhead] = {};
+    unsigned wait_tex_ = 0;  // (the touch screen's, waiting for the top one's: hold_wide's `pair`)
+    bool waiting_ = false;
+    int held_w_ = 0, held_h_ = 0, held_extra_ = 0;
+    uint64_t held_at_[2] = {0, 0};  // (the tick each was kept at)
+    // (hold_wide's `tick`: the pair at the new width, until it is whole)
+    static constexpr int kNextSkip = 2, kNextMax = 20;
+    bool hold_next(const ntr::Frame& frame, int w, int h, uint64_t tick);
+    void drop_next();
+    int ds_extra(const ntr::Frame& frame, bool from_held) const {
+        return std::max(0, from_held && changing_ ? held_extra_ : frame.wide_extra);
+    }
+    unsigned next_tex_[2] = {0, 0};
+    int next_w_ = 0, next_h_ = 0, next_extra_ = 0, next_run_ = 0;
+    bool changing_ = false, next_touch_ = false;
+    unsigned ahead_tex_[2][kAhead] = {};  // (keep_ahead, all of one size)
     bool ahead_have_[2][kAhead] = {};
-    bool copy_wide(const ntr::Frame& frame, unsigned& to);
-    void forget_held(bool delete_them);
+    int ahead_w_ = 0, ahead_h_ = 0;
+    void drop_ahead(bool delete_them);
     static constexpr int kBlurSteps = 4;
     unsigned blur_tex_[kBlurSteps] = {};  // backdrop()'s, each half the one before
     struct {

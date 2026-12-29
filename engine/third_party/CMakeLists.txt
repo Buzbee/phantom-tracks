@@ -78,7 +78,7 @@ ffcc_patch(gpu3d_src GPU3D.cpp "void GPU3D::SubmitPolygon() noexcept\n{\n"
 ffcc_patch(gpu3d_src GPU3D.cpp "#include <algorithm>\n"
   "#include <algorithm>\n#include <cmath>\n")
 ffcc_patch(gpu3d_src GPU3D.cpp "bool FfccGxReplaying = false;\n"
-  "bool FfccGxReplaying = false;\nint FfccStableUV = 0; // ffcc patch\nint FfccTexFilter = 0; // ffcc patch: the texture filter (third_party/texfilter: 0 off, 1 smooth, 2-4 xBR, 5-7 HQx)\nstatic bool ffcc_subdividing = false;\nstatic int ffcc_added_p = 0, ffcc_added_v = 0, ffcc_replay_added_p = 0, ffcc_replay_added_v = 0, ffcc_base_p = 0, ffcc_base_v = 0, ffcc_last_p = 0, ffcc_last_v = 0;\n#define FFCC_UV_GRID 4\n")
+  "bool FfccGxReplaying = false;\nint FfccStableUV = 0; // ffcc patch\nint FfccTexFilter = 0; // ffcc patch: the texture filter (third_party/texfilter: 0 off, 1 smooth, 2-4 xBR, 5-7 HQx)\nstatic bool ffcc_subdividing = false;\nstatic int ffcc_added_p = 0, ffcc_added_v = 0, ffcc_replay_added_p = 0, ffcc_replay_added_v = 0, ffcc_base_p = 0, ffcc_base_v = 0, ffcc_last_p = 0, ffcc_last_v = 0, ffcc_before_p = 0, ffcc_before_v = 0;\n#define FFCC_UV_GRID 4\n")
 # Two-screen 3D shown joined (the frontend sets ffcc_join_screens: Spirit Tracks): the game splits one tall view between
 # the screens, the top one's projection shifted up by 2.19 screen heights (_21 = 8960) for the DS's gap between them.
 # Shown one above the other that gap was a seam; shifted by exactly 2 (8192) the two halves meet.
@@ -123,8 +123,8 @@ ffcc_patch(gpu3d_src GPU3D.cpp "added_p + 16 + ffcc_base_p + ffcc_base_p / 8 + 1
   "added_p + 16 + ffcc_base[0] + ffcc_base[0] / 8 + 128 <= 2048")
 ffcc_patch(gpu3d_src GPU3D.cpp "added_v + 54 + ffcc_base_v + ffcc_base_v / 8 + 384 <= 6144"
   "added_v + 54 + ffcc_base[1] + ffcc_base[1] / 8 + 384 <= 6144")
-ffcc_patch(gpu3d_src GPU3D.cpp "ffcc_base_p = ffcc_last_p - ffcc_added_p;" "FfccSceneBase[0] = ffcc_last_p - ffcc_added_p;")
-ffcc_patch(gpu3d_src GPU3D.cpp "ffcc_base_v = ffcc_last_v - ffcc_added_v;" "FfccSceneBase[1] = ffcc_last_v - ffcc_added_v;")
+ffcc_patch(gpu3d_src GPU3D.cpp "ffcc_base_p = std::max(own_p, ffcc_before_p);" "FfccSceneBase[0] = std::max(own_p, ffcc_before_p);")
+ffcc_patch(gpu3d_src GPU3D.cpp "ffcc_base_v = std::max(own_v, ffcc_before_v);" "FfccSceneBase[1] = std::max(own_v, ffcc_before_v);")
 ffcc_patch(gpu3d_src GPU3D.cpp "    int& added_p = FFCC_REPLAY ?"
   "    const int* ffcc_base = FFCC_OTHER ? FfccOtherBase : FfccSceneBase;\n    int& added_p = FFCC_REPLAY ?")
 ffcc_patch(gpu3d_src GPU3D.cpp "static int (&ph_iris_now)[3] = FfccIrisNow, &ph_iris_fill = FfccIrisNow[2];\n"
@@ -139,6 +139,25 @@ ffcc_patch(gpu3d_src GPU3D.cpp "if (ffcc_seam_build_half >= 0) ffcc_seam_build_h
   "if (!FFCC_OTHER && ffcc_seam_build_half >= 0) ffcc_seam_build_half ^= 1;")
 ffcc_patch(gpu3d_src GPU3D.cpp "    {   // ffcc patch: the union's key\n"
   "    if (!FFCC_OTHER) {   // ffcc patch: the union's key\n")
+# Real-time lighting (runtime/include/ntr/light_capture.h): the scene's polygons before culling and clipping, its camera
+# and its projection, kept while FfccLightCapture is set (ffcc_light_capture.inc); each stored polygon says whose it is.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/ffcc_light_capture.inc)
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/ffcc_light_capture.inc ffcc_light_capture_body)
+string(REPLACE "\r\n" "\n" ffcc_light_capture_body "${ffcc_light_capture_body}")
+ffcc_patch(gpu3d_src GPU3D.cpp "bool FfccGxReplaying = false;\n"
+  "bool FfccGxReplaying = false;\n${ffcc_light_capture_body}")
+ffcc_patch(gpu3d_src GPU3D.cpp "#include <algorithm>\n"
+  "#include <algorithm>\n#include \"ntr/light_capture.h\"\n")
+ffcc_patch(gpu3d_src GPU3D.cpp "void GPU3D::SubmitPolygon() noexcept\n{\n"
+  "void GPU3D::SubmitPolygon() noexcept\n{\n    if (FfccLightCapture && !FFCC_OTHER && !ffcc_subdividing) ffcc_light_poly(TempVertexBuffer, PolygonMode & 0x1 ? 4 : 3, ProjMatrix, Viewport, FFCC_WIDE_ACTIVE ? FfccWideExtra : 0, CurPolygonAttr, TexParam, TexPalette); // ffcc patch\n")
+ffcc_patch(gpu3d_src GPU3D.cpp "    poly->Attr = CurPolygonAttr;\n"
+  "    poly->Attr = (CurPolygonAttr & ~kLightAttrMask) | (FFCC_OTHER ? 0 : ffcc_light_tag()); // ffcc patch\n")
+foreach(n 4x4 4x3)
+  ffcc_patch(gpu3d_src GPU3D.cpp "MatrixLoad${n}(PosMatrix, (s32*)ExecParams);\n"
+    "MatrixLoad${n}(PosMatrix, (s32*)ExecParams);\n                        if (FfccLightCapture && !FFCC_OTHER) ffcc_light_camera(PosMatrix); // ffcc patch\n")
+endforeach()
+ffcc_patch(gpu3d_src GPU3D.cpp "        if (FlushRequest)\n        {\n            if (!FFCC_OTHER && ffcc_seam_build_half >= 0)"
+  "        if (FlushRequest)\n        {\n            if (!FFCC_OTHER) ffcc_light_flush(); // ffcc patch\n            if (!FFCC_OTHER && ffcc_seam_build_half >= 0)")
 ffcc_write_patched(gpu3d_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D.cpp)
 
 # GPU3D_OpenGL.cpp: with FfccWideExtra set, the 3D texture is (256 + 2 * extra) pixels wide (a widescreen picture; the
@@ -241,14 +260,20 @@ ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "    glDrawElements(GL_LINES, numindice
 # Post-3D hook for cinema bars and depth of field (engine/runtime/src/gl_cinema.cpp): runs before engine A composites 3D
 # with 2D, so dialogue text and the HUD stay sharp on top.
 ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "void GLRenderer3D::RenderFrame()\n{\n"
-  "extern bool FfccSeamSkip3D; // ffcc patch\nbool FfccMaySkip3D = false, FfccOwed3D = false, FfccShown3D = false; // ffcc patch\nvoid (*FfccPost3DHook)(void*, unsigned, unsigned, int, int, int) = nullptr; // ffcc patch\nvoid* FfccPost3DContext = nullptr; // ffcc patch\nvoid GLRenderer3D::RenderFrame()\n{\n    if (FfccSeamSkip3D) return; // ffcc patch: the seam camera shows the other screen's view\n    if (FfccMaySkip3D && !FfccShown3D && (FfccOwed3D || !GPU3D.RenderFrameIdentical)) { FfccOwed3D = true; return; } // ffcc patch: the pictures between frames show it\n    if (FfccOwed3D && !FfccShown3D) { GPU3D.RenderFrameIdentical = false; FfccOwed3D = false; }\n")
+  "extern bool FfccSeamSkip3D; // ffcc patch\nextern bool FfccLightCapture; // ffcc patch\nbool (*FfccLightTexture)(void* renderer, u32 texparam, u32 texpal, unsigned* texture, u32* layer) = nullptr; // ffcc patch (runtime/include/ntr/light_capture.h)\nvoid* FfccLightRenderer = nullptr;\nbool FfccMaySkip3D = false, FfccOwed3D = false, FfccShown3D = false; // ffcc patch\nunsigned FfccLightAttrTex = 0; // ffcc patch: AttrBufferTex (alpha = exact stencil-tested shadow volume alpha)\nvoid (*FfccPost3DHook)(void*, unsigned, unsigned, int, int, int) = nullptr; // ffcc patch\nvoid* FfccPost3DContext = nullptr; // ffcc patch\nvoid GLRenderer3D::RenderFrame()\n{\n    if (FfccSeamSkip3D) return; // ffcc patch: the seam camera shows the other screen's view\n    if (FfccMaySkip3D && !FfccShown3D && (FfccOwed3D || !GPU3D.RenderFrameIdentical)) { FfccOwed3D = true; return; } // ffcc patch: the pictures between frames show it\n    if (FfccOwed3D && !FfccShown3D) { GPU3D.RenderFrameIdentical = false; FfccOwed3D = false; }\n")
 ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "        RenderSceneChunk(0, 192);\n    }\n}\n"
-  "        RenderSceneChunk(0, 192);\n    }\n    FfccDofBackTex = DepthBufferTex, FfccDofAlphaTex = FfccDofDepthFresh ? FfccDofAlphaTexOwn : 0; // ffcc patch\n    if (FfccPost3DHook) FfccPost3DHook(FfccPost3DContext, ColorBufferTex, FfccDofDepthFresh ? FfccDofDepthTex : DepthBufferTex, ScreenW, ScreenH, ScaleFactor); // ffcc patch\n    FfccDofDepthFresh = false; // ffcc patch\n}\n")
+  "        RenderSceneChunk(0, 192);\n    }\n    FfccLightRenderer = this; FfccLightAttrTex = AttrBufferTex; FfccLightTexture = [](void* r, u32 param, u32 pal, unsigned* tex, u32* layer) { GLuint id = 0; u32* last = nullptr; static_cast<GLRenderer3D*>(r)->Texcache.GetTexture(param, pal, id, *layer, last); *tex = id; return id != 0; }; // ffcc patch\n    FfccDofBackTex = DepthBufferTex, FfccDofAlphaTex = FfccDofDepthFresh ? FfccDofAlphaTexOwn : 0; // ffcc patch\n    if (FfccPost3DHook) FfccPost3DHook(FfccPost3DContext, ColorBufferTex, FfccDofDepthFresh ? FfccDofDepthTex : DepthBufferTex, ScreenW, ScreenH, ScaleFactor); // ffcc patch\n    FfccDofDepthFresh = false; // ffcc patch\n}\n")
+# When real-time lighting is on, record the exact stencil- and depth-tested alpha of dark DS shadow volumes into the unused
+# alpha channel of AttrBufferTex so gl_lighting.cpp can lift only the exact pixels the game darkened.
+ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "    glBindTexture(GL_TEXTURE_2D, AttrBufferTex);\n    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, ScreenW, ScreenH, 0, GL_RGB, GL_UNSIGNED_BYTE, NULL);\n"
+  "    glBindTexture(GL_TEXTURE_2D, AttrBufferTex);\n    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, ScreenW, ScreenH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL); // ffcc patch: keep .a for shadow volume mask\n")
+ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "                    glColorMaski(1, GL_FALSE, GL_FALSE, transfog, GL_FALSE);\n\n                    // render where bit7 is set (ie. shadow mask)\n"
+  "                    glColorMaski(1, GL_FALSE, GL_FALSE, transfog, FfccLightCapture ? GL_TRUE : GL_FALSE); // ffcc patch\n                    glDisablei(GL_BLEND, 1); // ffcc patch: .a is no opacity here, and must not weigh the fog flag (.b)\n\n                    // render where bit7 is set (ie. shadow mask)\n")
 # Translucent depth pass for DOF (enabled by FfccTranslucentDepth, set by gl_cinema.cpp): records the frontmost
 # translucent polygon's depth and alpha (skipping shadow masks/shadows, faint alpha < 2/31, and screen-wide veils > 25%)
 # so smoke/steam blurs by alpha between its own depth and what is behind it. Uses GLES 3.0-safe calls.
 ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "GLRenderer3D::~GLRenderer3D()\n{\n"
-  "int FfccTranslucentDepth = 0; // ffcc patch: the depth of field wants the translucent polygons' depth\nstatic GLuint FfccDofDepthTex = 0, FfccDofDepthFB = 0; // ffcc patch\nstatic int FfccDofDepthW = 0, FfccDofDepthH = 0;\nstatic bool FfccDofDepthFresh = false;\nstatic GLuint FfccDofAlphaTexOwn = 0; // ffcc patch: the frontmost translucent polygon's alpha, where one is\nunsigned FfccDofBackTex = 0, FfccDofAlphaTex = 0; // ffcc patch: opaque depth and that alpha (0: none this frame)\n\nGLRenderer3D::~GLRenderer3D()\n{\n    if (FfccDofDepthTex) { glDeleteTextures(1, &FfccDofDepthTex); glDeleteTextures(1, &FfccDofAlphaTexOwn); glDeleteFramebuffers(1, &FfccDofDepthFB); } // ffcc patch\n    FfccDofDepthTex = FfccDofDepthFB = FfccDofAlphaTexOwn = 0, FfccDofDepthW = FfccDofDepthH = 0, FfccDofDepthFresh = false;\n")
+  "extern bool FfccLightCapture; // ffcc patch\nint FfccTranslucentDepth = 0; // ffcc patch: the depth of field wants the translucent polygons' depth\nstatic GLuint FfccDofDepthTex = 0, FfccDofDepthFB = 0; // ffcc patch\nstatic int FfccDofDepthW = 0, FfccDofDepthH = 0;\nstatic bool FfccDofDepthFresh = false;\nstatic GLuint FfccDofAlphaTexOwn = 0; // ffcc patch: the frontmost translucent polygon's alpha, where one is\nunsigned FfccDofBackTex = 0, FfccDofAlphaTex = 0; // ffcc patch: opaque depth and that alpha (0: none this frame)\n\nGLRenderer3D::~GLRenderer3D()\n{\n    if (FfccDofDepthTex) { glDeleteTextures(1, &FfccDofDepthTex); glDeleteTextures(1, &FfccDofAlphaTexOwn); glDeleteFramebuffers(1, &FfccDofDepthFB); } // ffcc patch\n    FfccDofDepthTex = FfccDofDepthFB = FfccDofAlphaTexOwn = 0, FfccDofDepthW = FfccDofDepthH = 0, FfccDofDepthFresh = false;\n")
 ffcc_patch(gpu3d_gl_src GPU3D_OpenGL.cpp "            glDrawArrays(GL_TRIANGLES, 0, 2*3);\n        }\n    }\n}\n"
   "            glDrawArrays(GL_TRIANGLES, 0, 2*3);\n        }\n    }\n    if (FfccTranslucentDepth) // ffcc patch\n    {\n        if (!FfccDofDepthTex || FfccDofDepthW != ScreenW || FfccDofDepthH != ScreenH)\n        {\n            if (!FfccDofDepthTex) { glGenTextures(1, &FfccDofDepthTex); glGenTextures(1, &FfccDofAlphaTexOwn); glGenFramebuffers(1, &FfccDofDepthFB); }\n            glBindTexture(GL_TEXTURE_2D, FfccDofAlphaTexOwn);\n            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);\n            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);\n            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);\n            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);\n            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, ScreenW, ScreenH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);\n            glBindTexture(GL_TEXTURE_2D, FfccDofDepthTex);\n            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);\n            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);\n            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);\n            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);\n            glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, ScreenW, ScreenH, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, NULL);\n            glBindFramebuffer(GL_FRAMEBUFFER, FfccDofDepthFB);\n            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, FfccDofDepthTex, 0);\n            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, FfccDofAlphaTexOwn, 0);\n            const GLenum bufs[2] = {GL_COLOR_ATTACHMENT0, GL_NONE};\n            glDrawBuffers(2, bufs);\n            glReadBuffer(GL_NONE);\n            FfccDofDepthW = ScreenW, FfccDofDepthH = ScreenH;\n        }\n        glBindFramebuffer(GL_READ_FRAMEBUFFER, MainFramebuffer);\n        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, FfccDofDepthFB);\n        glBlitFramebuffer(0, 0, ScreenW, ScreenH, 0, 0, ScreenW, ScreenH, GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT, GL_NEAREST);\n        glBindFramebuffer(GL_FRAMEBUFFER, FfccDofDepthFB);\n        { const GLfloat zero[4] = {0, 0, 0, 0}; glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE); glClearBufferfv(GL_COLOR, 0, zero); }\n        CurShaderID = -1; // (edge marking and fog passes just used their own programs: UseRenderShader would skip)\n        UseRenderShader(flags);\n        glUniform1i(RenderModeULoc, RenderMode_Translucent);\n        glBindVertexArray(VertexArrayID);\n        glDisable(GL_BLEND);\n        glDisable(GL_STENCIL_TEST);\n        glDepthMask(GL_TRUE);\n        for (int i = 0; i < NumFinalPolys; i++)\n        {\n            const RendererPolygon* rp = &PolygonList[i];\n            if (!rp->PolyData->Translucent || rp->PolyData->IsShadowMask || rp->PolyData->IsShadow) continue;\n            if (((rp->PolyData->Attr >> 16) & 0x1F) < 2) continue;\n            { // (a veil over the picture, fog or a shadow: more than a quarter of the screen, left out)\n                s32 x0 = 1 << 30, y0 = 1 << 30, x1 = -(1 << 30), y1 = -(1 << 30);\n                for (u32 j = 0; j < rp->PolyData->NumVertices; j++)\n                {\n                    const s32* f = rp->PolyData->Vertices[j]->FinalPosition;\n                    x0 = std::min(x0, f[0]), x1 = std::max(x1, f[0]), y0 = std::min(y0, f[1]), y1 = std::max(y1, f[1]);\n                }\n                if (s64(std::min(x1, 256) - std::max(x0, 0)) * (std::min(y1, 192) - std::max(y0, 0)) > 256 * 192 / 4) continue;\n            }\n            glDepthFunc((rp->PolyData->Attr & (1<<14)) ? GL_LEQUAL : GL_LESS);\n            RenderSinglePolygon(i);\n        }\n        glEnable(GL_STENCIL_TEST);\n        glEnable(GL_BLEND);\n        glBindFramebuffer(GL_FRAMEBUFFER, MainFramebuffer);\n        FfccDofDepthFresh = true;\n    }\n}\n")
 # The edge and fog passes read the depth and attribute textures: into a framebuffer of the colour alone. melonDS leaves them
@@ -719,6 +744,17 @@ file(READ ${MS}/SPU.cpp spu_src)
 string(REPLACE "\r\n" "\n" spu_src "${spu_src}")
 # SPU.cpp: host-only master and per-channel gain scaling (audio_gain.hpp) plus event batching (spu_batch).
 # Guest mixer left/right (and SPU Capture) are never modified so guest state stays exact.
+ffcc_patch(spu_src SPU.cpp "namespace melonDS\n{\n" "#include \"ntr/recorded_mix.hpp\" // ffcc patch (audio_gain)\n\nnamespace melonDS\n{\n")
+# What the console records of its own mix, a second time with the volumes in it (ntr/recorded_mix.hpp).
+foreach(side 0 1)
+  if(side EQUAL 0)
+    set(ffcc_heard ffcc_hleft)
+  else()
+    set(ffcc_heard ffcc_hright)
+  endif()
+  ffcc_patch(spu_src SPU.cpp "            Capture[${side}].Run(spucycles, val);\n"
+    "            const s32 ffcc_at = Capture[${side}].Pos; // ffcc patch (audio_gain)\n            const u32 ffcc_was = Capture[${side}].Timer;\n            Capture[${side}].Run(spucycles, val);\n            if (ffcc_per_ch && !(Capture[${side}].Cnt & 0x08) && ((ffcc_was + spucycles) >> 16))\n                ntr::recorded_mix.record(${side}, Capture[${side}].DstAddr, Capture[${side}].Length >> 1, u32(ffcc_at) >> 1, val, ${ffcc_heard} >> 8);\n")
+endforeach()
 ffcc_patch(spu_src SPU.cpp "void SPU::Mix(u32 spucycles)\n{\n" [=[
 int FfccSpuBatch = 1; // ffcc patch (spu_batch)
 static bool FfccSpuInner = false;
@@ -773,7 +809,9 @@ ffcc_patch(spu_src SPU.cpp [=[
         }
 ]=] [=[
     s32 ffcc_hleft = 0, ffcc_hright = 0; // ffcc patch (audio_gain)
-    const bool ffcc_per_ch = FfccAudioPerChannel;
+    const bool ffcc_per_ch = ntr::recorded_mix.wanted(FfccAudioPerChannel);
+    if (ffcc_per_ch && !FfccAudioPerChannel)
+        for (u32& ffcc_gain : FfccAudioChannelGainQ16) ffcc_gain = 65536u;
     if (Cnt & (1<<15))
     {
         if (FfccAudioKeyOnHook)
@@ -783,6 +821,19 @@ ffcc_patch(spu_src SPU.cpp [=[
         s32 ch1 = Channels[1].DoRun(spucycles);
         s32 ch2 = Channels[2].DoRun(spucycles);
         s32 ch3 = Channels[3].DoRun(spucycles);
+        // A channel that plays what the console records has every sound in it; any other has its own volume.
+        const auto ffcc_heard = [&](int side, s32 sample)
+        {
+            const SPUChannel& chan = Channels[1 + side * 2];
+            const SPUCaptureUnit& rec = Capture[side];
+            if (!ffcc_per_ch) return sample;
+            if (!(rec.Cnt & 0x80) || (rec.Cnt & 0x08) || !(chan.Cnt & (1<<31)) || ((chan.Cnt >> 29) & 3) != 1 || chan.SrcAddr != rec.DstAddr)
+                return FfccScaleAudio(sample, FfccAudioChannelGainQ16[1 + side * 2]);
+            if (chan.Pos < 0) return sample;
+            return sample + (ntr::recorded_mix.correction(side, chan.SrcAddr, u32(chan.Pos), chan.CurSample, (Cnt & (side ? 0x0C00 : 0x0300)) != 0) << chan.VolumeShift) * s32(chan.Volume);
+        };
+        s32 ffcc_ch1 = ffcc_heard(0, ch1);
+        s32 ffcc_ch3 = ffcc_heard(1, ch3);
 
         // TODO: addition from capture registers
         Channels[0].PanOutput(ch0, left, right);
@@ -796,12 +847,12 @@ ffcc_patch(spu_src SPU.cpp [=[
         if (!(Cnt & (1<<12)))
         {
             Channels[1].PanOutput(ch1, left, right);
-            if (ffcc_per_ch) Channels[1].PanOutput(FfccScaleAudio(ch1, FfccAudioChannelGainQ16[1]), ffcc_hleft, ffcc_hright);
+            if (ffcc_per_ch) Channels[1].PanOutput(ffcc_ch1, ffcc_hleft, ffcc_hright);
         }
         if (!(Cnt & (1<<13)))
         {
             Channels[3].PanOutput(ch3, left, right);
-            if (ffcc_per_ch) Channels[3].PanOutput(FfccScaleAudio(ch3, FfccAudioChannelGainQ16[3]), ffcc_hleft, ffcc_hright);
+            if (ffcc_per_ch) Channels[3].PanOutput(ffcc_ch3, ffcc_hleft, ffcc_hright);
         }
 
         for (int i = 4; i < 16; i++)
@@ -866,8 +917,6 @@ ffcc_patch(spu_src SPU.cpp [=[
             break;
         }
 ]=] [=[
-        s32 ffcc_ch1 = ffcc_per_ch ? FfccScaleAudio(ch1, FfccAudioChannelGainQ16[1]) : ch1;
-        s32 ffcc_ch3 = ffcc_per_ch ? FfccScaleAudio(ch3, FfccAudioChannelGainQ16[3]) : ch3;
         switch (Cnt & 0x0300)
         {
         case 0x0000: // left mixer
@@ -1480,7 +1529,40 @@ ffcc_patch(shader_2DSpriteVS 2DSpriteVS.glsl "    vec2 fbsize = vec2(256, 192);\
   "    vec2 fbsize = vec2(256 + 2 * uExtra, 192);\n")
 ffcc_patch(shader_2DSpriteVS 2DSpriteVS.glsl "    gl_Position = vec4(((vec2(vPosition) * 2) / fbsize) - 1, z, 1);\n"
   "    vec4 hud = uHud[vSpriteIndex];\n    vec2 pos = hud.xy + (vec2(vPosition) - hud.xy) * hud.w + vec2(hud.z, 0);\n    gl_Position = vec4((((pos + vec2(uExtra, 0)) * 2) / fbsize) - 1, z, 1);\n")
+# Issue #282: the Adreno 650's driver (Retroid Pocket 5, OpenGL ES 3.2 V@0746) draws every sprite through a rotation
+# matrix when the fragment shader reads the sprite's settings from the uniform buffer, though the vertex shader reads the
+# same buffer right. The vertex shader hands them on instead (flat: every pixel of a sprite has the same ones), on every GPU.
+ffcc_patch(shader_2DSpriteVS 2DSpriteVS.glsl "flat out int fSpriteIndex;\n" [=[
+flat out int fSpriteIndex;
+flat out ivec4 fSprite0; // ph patch (issue #282): width, height, mode, type
+flat out ivec4 fSprite1; // palette offset, tile offset, tile stride, matrix (-1: not rotated)
+flat out ivec4 fSprite2; // BG priority, mosaic
+flat out ivec4 fRotscale;
+]=])
+ffcc_patch(shader_2DSpriteVS 2DSpriteVS.glsl "    fSpriteIndex = vSpriteIndex;\n" [=[
+    fSpriteIndex = vSpriteIndex;
+    int rot = uOAM[vSpriteIndex].Rotscale; // ph patch (issue #282)
+    fSprite0 = ivec4(uOAM[vSpriteIndex].Size, uOAM[vSpriteIndex].OBJMode, uOAM[vSpriteIndex].Type);
+    fSprite1 = ivec4(uOAM[vSpriteIndex].PalOffset, uOAM[vSpriteIndex].TileOffset, uOAM[vSpriteIndex].TileStride, rot);
+    fSprite2 = ivec4(uOAM[vSpriteIndex].BGPrio, uOAM[vSpriteIndex].Mosaic ? 1 : 0, 0, 0);
+    fRotscale = ivec4(256, 0, 0, 256);
+    if (rot != -1) fRotscale = uRotscale[rot];
+]=])
 ffcc_write_patched(shader_2DSpriteVS ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/2DSpriteVS.glsl)
+file(READ ${MS}/OpenGL_shaders/2DSpriteFS.glsl shader_2DSpriteFS)
+string(REPLACE "\r\n" "\n" shader_2DSpriteFS "${shader_2DSpriteFS}")
+ffcc_patch(shader_2DSpriteFS 2DSpriteFS.glsl "layout(std140) uniform ubSpriteConfig\n{\n    int uVRAMMask;\n    ivec4 uRotscale[32];\n    sOAM uOAM[128];\n};\n\n" "")
+ffcc_patch(shader_2DSpriteFS 2DSpriteFS.glsl "flat in int fSpriteIndex;\n"
+  "flat in int fSpriteIndex;\nflat in ivec4 fSprite0, fSprite1, fSprite2, fRotscale; // ph patch (issue #282): see 2DSpriteVS\n")
+ffcc_patch(shader_2DSpriteFS 2DSpriteFS.glsl "uRotscale[uOAM[fSpriteIndex].Rotscale]" "fRotscale")
+foreach(field "Size|fSprite0.xy" "OBJMode|fSprite0.z" "Type|fSprite0.w" "PalOffset|fSprite1.x" "TileOffset|fSprite1.y"
+        "TileStride|fSprite1.z" "Rotscale|fSprite1.w" "BGPrio|fSprite2.x" "Mosaic|(fSprite2.y != 0)")
+  string(REPLACE "|" ";" field "${field}")
+  list(GET field 0 from)
+  list(GET field 1 to)
+  ffcc_patch(shader_2DSpriteFS 2DSpriteFS.glsl "uOAM[fSpriteIndex].${from}" "${to}")
+endforeach()
+ffcc_write_patched(shader_2DSpriteFS ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/2DSpriteFS.glsl)
 file(READ ${MS}/OpenGL_shaders/FinalPassFS.glsl shader_FinalPassFS)
 string(REPLACE "\r\n" "\n" shader_FinalPassFS "${shader_FinalPassFS}")
 ffcc_patch(shader_FinalPassFS FinalPassFS.glsl "uniform sampler2DArray AuxInputTex;\n"
@@ -1508,7 +1590,17 @@ ffcc_patch(shader_3DRenderFS 3DRenderFS.glsl "vec4 FinalColor()\n{\n" "${ffcc_sm
 ffcc_patch(shader_3DRenderFS 3DRenderFS.glsl "            tcol = vec4(texture(CurTexture, texcoord)) / vec4(63,63,63,31);\n"
   "            tcol = texture(CurTexture, texcoord) * kTexScale;\n        else if ((fPolygonAttr.z & 3) == 3) // ffcc patch: smoothed\n            tcol = SmoothTexel(texcoord);\n")
 ffcc_patch(shader_3DRenderFS 3DRenderFS.glsl "uniform usampler2DArray CurTexture;\n" "uniform sampler2DArray CurTexture; // ffcc patch: normalised\n")
+ffcc_patch(shader_3DRenderFS 3DRenderFS.glsl "            oAttr.b = 0;\n            oAttr.a = 1;\n"
+  "            oAttr.b = 0;\n            oAttr.a = 1;\n            if (((fPolygonAttr.x >> 4) & 0x3) == 3) // ffcc patch: a dark shadow volume's alpha for the lighting\n                oAttr.a = max(col.r, max(col.g, col.b)) < 0.15 ? col.a : 0.0;\n")
 ffcc_write_patched(shader_3DRenderFS ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/3DRenderFS.glsl)
+file(READ ${MS}/OpenGL_shaders/3DClearFS.glsl shader_3DClearFS)
+string(REPLACE "\r\n" "\n" shader_3DClearFS "${shader_3DClearFS}")
+ffcc_patch(shader_3DClearFS 3DClearFS.glsl "    oAttr.a = 1;\n" "    oAttr.a = 0.0; // ffcc patch\n")
+ffcc_write_patched(shader_3DClearFS ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/3DClearFS.glsl)
+file(READ ${MS}/OpenGL_shaders/3DClearBitmapFS.glsl shader_3DClearBitmapFS)
+string(REPLACE "\r\n" "\n" shader_3DClearBitmapFS "${shader_3DClearBitmapFS}")
+ffcc_patch(shader_3DClearBitmapFS 3DClearBitmapFS.glsl "    oAttr.a = 1;\n" "    oAttr.a = 0.0; // ffcc patch\n")
+ffcc_write_patched(shader_3DClearBitmapFS ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/3DClearBitmapFS.glsl)
 # 3DRenderVS: the DS's "depth equal" test (polygon attribute bit 14) passes within a margin (0x200 in Z-buffer mode, 0xFF
 # in W-buffer mode); melonDS's OpenGL renderer uses plain GL_LEQUAL ("TODO: proper 'equal' depth test!" in
 # GPU3D_OpenGL.cpp), so a coplanar piece a hair behind wins and loses from frame to frame: flicker (PH's cut grass,
@@ -1544,7 +1636,7 @@ set(melonds_shader_headers)
 foreach(sh ${MELONDS_SHADERS})
   set(out ${CMAKE_CURRENT_BINARY_DIR}/melonds_gen/OpenGL_shaders/${sh}.h)
   set(in ${MS}/OpenGL_shaders/${sh}.glsl)
-  if(sh MATCHES "^(2DCompositorVS|2DCompositorFS|2DSpriteVS|FinalPassFS|CaptureFS|3DRenderVS|3DRenderFS)$")
+  if(sh MATCHES "^(2DCompositorVS|2DCompositorFS|2DSpriteVS|2DSpriteFS|FinalPassFS|CaptureFS|3DClearFS|3DClearBitmapFS|3DRenderVS|3DRenderFS)$")
     set(in ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/${sh}.glsl)
   endif()
   if(ANDROID OR NTR_GLES_SHADERS)

@@ -2,6 +2,7 @@
 // command streams.
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <vector>
@@ -624,6 +625,27 @@ void test_row_with_whole_matrices_camera_turns() {
     CHECK(trees == 4);
 }
 
+// 1500 things of one model that stand still, all within a step of each other, and the first goes out of view: each
+// still pairs with itself, and soon. (The model's were all gone through again for every pair: seconds, not a blink.)
+void test_many_alike_stand_still() {
+    std::vector<ntr::gx::Chunk> a;
+    for (int k = 0; k < 1500; k++) {
+        ntr::gx::Chunk c;
+        c.key = 1, c.model = 2, c.entries = 5, c.head = 5, c.has_pose = c.placed = true;
+        c.world = {float(k % 10) * 0.1f, float(k / 10 % 10) * 0.1f, float(k / 100) * 0.1f};
+        c.tx = std::lround(c.world[0] * 4096), c.ty = std::lround(c.world[1] * 4096), c.tz = std::lround(c.world[2] * 4096);
+        a.push_back(c);
+    }
+    std::vector<ntr::gx::Chunk> b(a.begin() + 1, a.end());
+    for (auto& c : b) c.tx += 8;  // (the camera moved: no matrix is the same)
+    const auto start = std::chrono::steady_clock::now();
+    const auto pairs = ntr::gx::align(a, b);
+    const std::chrono::duration<double> took = std::chrono::steady_clock::now() - start;
+    CHECK(pairs.size() == b.size());
+    for (const auto& [i, j] : pairs) CHECK(i == j + 1);
+    CHECK(took.count() < 3.0);  // (far above what it takes, so that a busy machine passes)
+}
+
 // The same things drawn in another order (the game sorts what it draws): all blended, none left out.
 void test_drawn_in_another_order() {
     const auto a = scene(0, {{1, 0x1000}, {2, 0x2000}, {3, 0x3000}, {4, 0x4000}});
@@ -1125,6 +1147,43 @@ void test_bone_written_another_way() {
     }
 }
 
+// Two people stand apart, each drawn from bones stored first. As the first goes out of view the other's bones are set up
+// the way the first one's were: they are not blended with those (she stood half way between the two for a picture).
+void test_next_figure_keeps_her_bones() {
+    const auto people = [](const std::vector<int32_t>& at, bool camera_again) {
+        std::vector<Entry> e = {{0x10, 2}};
+        const auto add = [&](std::initializer_list<Entry> v) { e.insert(e.end(), v); };
+        const auto camera = [&] {
+            for (uint32_t k = 0; k < 12; k++) e.push_back({0x17, k % 4 == 0 && k < 9 ? 0x1000u : 0u});
+        };
+        camera();
+        add({{0x11, 0}, {0x29, 1}, {0x40, 0}, {0x24, 0x7}, {0x24, 0x8}, {0x24, 0x9}, {0x41, 0}});  // the room
+        for (size_t i = 0; i < at.size(); i++) {
+            if (i && camera_again) camera();
+            else add({{0x12, 1}, {0x11, 0}});
+            add({{0x1C, uint32_t(at[i])}, {0x1C, 0}, {0x1C, 0}, {0x13, 1}, {0x1C, 0}, {0x1C, 0x400}, {0x1C, 0}, {0x13, 2}});
+            for (const uint32_t bone : {1u, 2u})
+                add({{0x14, bone}, {0x29, 0x80 + bone + (at[i] > 0 ? 8u : 0u)}, {0x40, 0}, {0x24, bone}, {0x24, 0x00100010},
+                     {0x24, 0x00200020}, {0x41, 0}});
+        }
+        add({{0x50, 0}});
+        return e;
+    };
+    const auto a = people({-0x4800, 0x1800}, true), b = people({0x1810}, false);
+    for (int t = 1; t < 4; t++) {
+        auto out = b;
+        ntr::gx::blend(a, b, out, t, 4);
+        bool there = false;
+        for (size_t i = 0; i < out.size(); i += size_t(ntr::gx::entry_count(out[i].op)))
+            if (out[i].op == 0x1C && out[i + 1].param == 0) {
+                const auto x = int32_t(out[i].param);
+                there |= x >= 0x1800 && x <= 0x1810;
+                CHECK((x >= 0x1800 && x <= 0x1810) || (t < 2 && x == -0x4800));
+            }
+        CHECK(there);
+    }
+}
+
 int main() {
     test_param_counts();
     test_same_opcodes_blend();
@@ -1156,6 +1215,7 @@ int main() {
     test_halfway_vanishing_skinned();
     test_one_leaves_as_its_like_enters();
     test_row_with_whole_matrices_camera_turns();
+    test_many_alike_stand_still();
     test_drawn_in_another_order();
     test_puff_of_smoke_gone();
     test_unsure_pairs_not_blended();
@@ -1172,6 +1232,7 @@ int main() {
     test_next_tree_does_not_slide();
     test_bone_written_another_way();
     test_flame_stays_in_its_bowl();
+    test_next_figure_keeps_her_bones();
     {
         using namespace ntr::gx;
         // Pairs cache produces identical blended output across sub-frames and consecutive scenes.

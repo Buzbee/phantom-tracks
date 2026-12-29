@@ -336,8 +336,13 @@ void GlPresenter::shutdown() {
     if (!context_) return;
     glDeleteFramebuffers(1, &read_fbo_);
     if (held_fbo_) glDeleteFramebuffers(1, &held_fbo_);
-    forget_held(true);
+    glDeleteTextures(2, held_tex_);  // (0s are left alone)
+    held_tex_[0] = held_tex_[1] = 0, held_w_ = held_h_ = 0;
+    drop_ahead(true);
     held_fbo_ = 0;
+    if (wait_tex_) glDeleteTextures(1, &wait_tex_);
+    wait_tex_ = 0, waiting_ = false;
+    drop_next();
     if (blur_tex_[0]) glDeleteTextures(kBlurSteps, blur_tex_);
     for (unsigned& t : blur_tex_) t = 0;
     if (kept_tex_) glDeleteTextures(1, &kept_tex_);
@@ -430,46 +435,18 @@ void GlPresenter::quad(const Rect& r, float u0, float v0, float u1, float v1, fl
     glDrawArrays(GL_TRIANGLES, 0, 6);
 }
 
-void GlPresenter::hold_wide(const ntr::Frame& frame) {
-    if (frame.wide_layer == 0 || frame.wide_layer == 1) copy_wide(frame, held_tex_[frame.wide_layer]);
-}
-
+// Two-screen 3D at the display's rate: a screen's picture for a moment of the next frame, kept beside the held one.
 void GlPresenter::keep_ahead(const ntr::Frame& frame, int slot) {
-    if (slot < 0 || slot >= kAhead || (frame.wide_layer != 0 && frame.wide_layer != 1)) return;
-    if (copy_wide(frame, ahead_tex_[frame.wide_layer][slot])) ahead_have_[frame.wide_layer][slot] = true;
-}
-
-bool GlPresenter::hold_ahead(int layer, int slot) {
-    if (slot < 0 || slot >= kAhead || layer < 0 || layer > 1 || !ahead_have_[layer][slot]) return false;
-    std::swap(held_tex_[layer], ahead_tex_[layer][slot]);
-    ahead_have_[layer][slot] = false;
-    return true;
-}
-
-void GlPresenter::forget_held(bool delete_them) {
-    if (delete_them) {
-        glDeleteTextures(2, held_tex_);  // (0s are left alone)
-        glDeleteTextures(2 * kAhead, ahead_tex_[0]);
-    }
-    held_tex_[0] = held_tex_[1] = 0;
-    for (int i = 0; i < 2; i++) {
-        for (unsigned& t : ahead_tex_[i]) t = 0;
-        forget_ahead(i);
-    }
-    held_w_ = held_h_ = 0;
-}
-
-// Copies the frame's screen with the 3D, whole, into the texture `to` (made here when it is 0).
-bool GlPresenter::copy_wide(const ntr::Frame& frame, unsigned& to) {
-    if (!frame.gl_texture) return false;
+    if (slot < 0 || slot >= kAhead || (frame.wide_layer != 0 && frame.wide_layer != 1) || !frame.gl_texture) return;
     int w = 0, h = 0;
     glBindTexture(GL_TEXTURE_2D_ARRAY, frame.gl_texture);
     glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &w);
     glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_HEIGHT, &h);
-    if (w <= 0 || h <= 0) return false;
-    if (w != held_w_ || h != held_h_) forget_held(true);
-    held_w_ = w, held_h_ = h;
+    if (w <= 0 || h <= 0) return;
+    if (w != ahead_w_ || h != ahead_h_) drop_ahead(true);
+    ahead_w_ = w, ahead_h_ = h;
     if (!held_fbo_) glGenFramebuffers(1, &held_fbo_);
+    unsigned& to = ahead_tex_[frame.wide_layer][slot];
     if (!to) {
         glGenTextures(1, &to);
         glBindTexture(GL_TEXTURE_2D_ARRAY, to);
@@ -489,7 +466,147 @@ bool GlPresenter::copy_wide(const ntr::Frame& frame, unsigned& to) {
     glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    ahead_have_[frame.wide_layer][slot] = true;
+}
+
+bool GlPresenter::hold_ahead(int layer, int slot) {
+    if (slot < 0 || slot >= kAhead || layer < 0 || layer > 1 || !ahead_have_[layer][slot]) return false;
+    // (the width is changing, or has just changed: the kept pair is the one to show)
+    if (changing_ || waiting_ || !held_tex_[layer] || ahead_w_ != held_w_ || ahead_h_ != held_h_) return false;
+    std::swap(held_tex_[layer], ahead_tex_[layer][slot]);
+    ahead_have_[layer][slot] = false;
     return true;
+}
+
+void GlPresenter::drop_ahead(bool delete_them) {
+    if (delete_them) glDeleteTextures(2 * kAhead, ahead_tex_[0]);  // (0s are left alone)
+    for (int i = 0; i < 2; i++) {
+        for (unsigned& t : ahead_tex_[i]) t = 0;
+        forget_ahead(i);
+    }
+    ahead_w_ = ahead_h_ = 0;
+}
+
+void GlPresenter::drop_next() {
+    for (unsigned& t : next_tex_)
+        if (t) glDeleteTextures(1, &t), t = 0;
+    changing_ = next_touch_ = false;
+    next_run_ = 0;
+}
+
+// The width has changed, or is changing: true while the old pair is still shown. A pair is a tick's: the touch screen's
+// picture, then the top one's.
+bool GlPresenter::hold_next(const ntr::Frame& frame, int w, int h, uint64_t tick) {
+    if (!changing_) {
+        const auto fresh = [&](int i) { return held_tex_[i] && held_at_[i] && tick - held_at_[i] <= 3; };
+        if (!fresh(0) || !fresh(1)) return false;
+        waiting_ = false;  // (the pair shown stays as it is)
+    }
+    if (!changing_ || w != next_w_ || h != next_h_ || frame.wide_extra != next_extra_) {
+        drop_next();
+        next_w_ = w, next_h_ = h, next_extra_ = frame.wide_extra;
+        changing_ = true;
+    }
+    if (++next_run_ <= kNextSkip) return true;
+    const int layer = frame.wide_layer;
+    if (next_run_ > kNextMax) return drop_next(), false;  // (one screen gets no new picture)
+    if (layer == 0 && !next_touch_) return true;
+    if (!next_tex_[layer]) {
+        glGenTextures(1, &next_tex_[layer]);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, next_tex_[layer]);
+        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, w, h, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    }
+    glDisable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, read_fbo_);
+    glFramebufferTextureLayer(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, frame.gl_texture, 0, layer);
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, held_fbo_);
+    glFramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, next_tex_[layer], 0, 0);
+    const GLenum attachment = GL_COLOR_ATTACHMENT0;
+    glDrawBuffers(1, &attachment);
+    glInvalidateFramebuffer(GL_DRAW_FRAMEBUFFER, 1, &attachment);
+    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    if (layer == 1) return next_touch_ = true;
+    std::swap(held_tex_, next_tex_);
+    held_w_ = w, held_h_ = h, held_extra_ = frame.wide_extra;
+    held_at_[0] = held_at_[1] = tick;
+    if (wait_tex_) glDeleteTextures(1, &wait_tex_), wait_tex_ = 0;
+    drop_next();
+    return true;
+}
+
+void GlPresenter::hold_wide(const ntr::Frame& frame, bool pair, uint64_t tick) {
+    if (!frame.gl_texture || frame.wide_layer < 0 || frame.wide_layer > 1) return;
+    int w = 0, h = 0;
+    glBindTexture(GL_TEXTURE_2D_ARRAY, frame.gl_texture);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &w);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_HEIGHT, &h);
+    if (w <= 0 || h <= 0) return;
+    if (!tick && changing_) drop_next();
+    if (tick && (changing_ || w != held_w_ || h != held_h_ || frame.wide_extra != held_extra_) &&
+        hold_next(frame, w, h, tick))
+        return;
+    held_extra_ = std::max(0, frame.wide_extra), held_at_[frame.wide_layer] = tick;
+    const auto make = [&](unsigned& t) {
+        if (!t) glGenTextures(1, &t);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, t);
+        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, w, h, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    };
+    // (what waited is the touch screen's picture now; `pair` or not, so nothing old is left when it ends)
+    if (waiting_) std::swap(held_tex_[1], wait_tex_), waiting_ = false;
+    bool wait = pair && frame.wide_layer == 1;
+    if (!held_tex_[0] || w != held_w_ || h != held_h_) {
+        if (!held_fbo_) glGenFramebuffers(1, &held_fbo_);
+        // (the new ones begin with the pictures there were, or black: a new texture's content is
+        // whatever the driver had there, and the other screen's is shown before this one's next)
+        glDisable(GL_SCISSOR_TEST);
+        for (unsigned& t : held_tex_) {
+            const unsigned old = t;
+            t = 0, make(t);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, held_fbo_);
+            glFramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, t, 0, 0);
+            const GLenum to = GL_COLOR_ATTACHMENT0;
+            glDrawBuffers(1, &to);
+            glClearColor(0, 0, 0, 1);
+            glClear(GL_COLOR_BUFFER_BIT);
+            if (!old) continue;
+            if (held_w_ > 0 && held_h_ > 0) {
+                const int as_wide = int(int64_t(held_w_) * h / held_h_), x0 = (w - as_wide) / 2;
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, read_fbo_);
+                glFramebufferTextureLayer(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, old, 0, 0);
+                glReadBuffer(GL_COLOR_ATTACHMENT0);
+                glBlitFramebuffer(0, 0, held_w_, held_h_, x0, 0, x0 + as_wide, h, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+                if (x0 > 0) {  // (wider now: its edges carried on to the new sides)
+                    glBlitFramebuffer(0, 0, 1, held_h_, 0, 0, x0, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+                    glBlitFramebuffer(held_w_ - 1, 0, held_w_, held_h_, x0 + as_wide, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+                }
+            }
+            glDeleteTextures(1, &old);
+        }
+        if (wait_tex_) glDeleteTextures(1, &wait_tex_), wait_tex_ = 0;
+        held_w_ = w, held_h_ = h;
+        wait = false;  // (no picture before this one)
+    }
+    if (wait && !wait_tex_) make(wait_tex_);
+    glDisable(GL_SCISSOR_TEST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, read_fbo_);
+    glFramebufferTextureLayer(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, frame.gl_texture, 0, frame.wide_layer);
+    glReadBuffer(GL_COLOR_ATTACHMENT0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, held_fbo_);
+    glFramebufferTextureLayer(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
+                              wait ? wait_tex_ : held_tex_[frame.wide_layer], 0, 0);
+    const GLenum attachment = GL_COLOR_ATTACHMENT0;
+    glDrawBuffers(1, &attachment);
+    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+    waiting_ = wait;
 }
 
 bool GlPresenter::keep_screen(const ntr::Frame& frame, int layer, bool held) {
@@ -502,7 +619,7 @@ bool GlPresenter::keep_screen(const ntr::Frame& frame, int layer, bool held) {
     glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &w);
     glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_HEIGHT, &h);
     // (a wide picture: the DS's 256 pixels are its middle ones)
-    const int extra = std::max(0, frame.wide_extra);
+    const int extra = ds_extra(frame, from_held);
     const int x0 = w * extra / (256 + 2 * extra), cw = w - 2 * x0;
     if (cw <= 0 || h <= 0) return false;
     if (!held_fbo_) glGenFramebuffers(1, &held_fbo_);
@@ -649,7 +766,7 @@ void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, 
         glBindTexture(GL_TEXTURE_2D_ARRAY, held_tex_[layer]);
         tex_w = held_w_ > 0 ? held_w_ : 256;
         tex_h = held_h_ > 0 ? held_h_ : 192;
-        ds_w = 256 + 2 * std::max(0, frame.wide_extra);
+        ds_w = 256 + 2 * ds_extra(frame, true);
     } else if (frame.top && frame.bottom) {
         glBindTexture(GL_TEXTURE_2D_ARRAY, soft_tex_);
         glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, 256, 192, 1, kEs ? GL_RGBA : GL_BGRA, GL_UNSIGNED_BYTE,
@@ -666,9 +783,9 @@ void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, 
     // A widened picture (the GPU renderer's wide_extra) has the screen's 256 pixels in the middle; the wide screen
     // itself is shown whole when asked for (widescreen).
     float u0 = 0, u1 = 1;
-    if (frame.wide_extra > 0 && !(wide && (layer == frame.wide_layer || from_held))) {
-        const float total = 256.0f + 2.0f * float(frame.wide_extra);
-        u0 = float(frame.wide_extra) / total;
+    if (const int more = ds_extra(frame, from_held); more > 0 && !(wide && (layer == frame.wide_layer || from_held))) {
+        const float total = 256.0f + 2.0f * float(more);
+        u0 = float(more) / total;
         u1 = 1 - u0;
     }
     if (c0 != 0.0f || c1 != 1.0f) {  // (a part of the picture across: the Single layout's minimap)
@@ -758,8 +875,8 @@ void GlPresenter::backdrop(const ntr::Frame& frame, int layer, const Rect& where
     glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &w);
     glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_HEIGHT, &h);
     int x0 = 0, x1 = w;
-    if (frame.wide_extra > 0 && !wide) {  // (the DS's 256 pixels, the middle ones)
-        x0 = w * frame.wide_extra / (256 + 2 * frame.wide_extra);
+    if (const int more = ds_extra(frame, from_held); more > 0 && !wide) {  // (the DS's 256 pixels, the middle ones)
+        x0 = w * more / (256 + 2 * more);
         x1 = w - x0;
     }
     if (x1 <= x0 || h <= 0) return;
@@ -803,8 +920,8 @@ void GlPresenter::backdrop(const ntr::Frame& frame, int layer, const Rect& where
 }
 
 void GlPresenter::continue_sides(const ntr::Frame& frame, int layer, const Rect& where, bool held, int half, uint32_t deep) {
-    const int extra = frame.wide_extra, edge = 128 + extra - half;
     const bool from_held = held && layer >= 0 && layer <= 1 && held_tex_[layer];
+    const int extra = ds_extra(frame, from_held), edge = 128 + extra - half;
     if (edge <= 0 || (!from_held && !frame.gl_texture)) return;
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D_ARRAY, from_held ? held_tex_[layer] : frame.gl_texture);
@@ -1877,8 +1994,10 @@ bool GlPresenter::recover(std::string& error) {
     ui_glyphs_.clear();
     for (unsigned& t : ui_image_tex_) t = 0;
     for (int& w : ui_image_w_) w = 0;
-    forget_held(false);
-    held_fbo_ = 0;
+    drop_ahead(false);
+    held_tex_[0] = held_tex_[1] = held_fbo_ = 0;
+    wait_tex_ = 0, waiting_ = false;
+    next_tex_[0] = next_tex_[1] = 0, changing_ = false;
     for (unsigned& t : blur_tex_) t = 0;
     kept_tex_ = 0, kept_w_ = kept_h_ = 0;
     label_tex_ = 0;

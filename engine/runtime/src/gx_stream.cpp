@@ -9,6 +9,7 @@
 
 #include "GPU.h"
 #include "gx_hook.hpp"
+#include "ntr/light_capture.h"
 #include "ntr/seam_camera.h"
 #include "ntr/seam_union.h"
 #include "runtime_internal.hpp"
@@ -163,7 +164,7 @@ void Streams::vblank_hook(void* self, bool flushed) {
     // The emulated frame's own 3D, drawn a little after this: left out while nothing shows it.
     bool layers = false;  // (a layer picture with the 3D in it)
     for (int k = 0; k < melonDS::FfccLayerJobCount; k++) layers |= melonDS::FfccLayerJobEngine[k] == 0 && (melonDS::FfccLayerJobMask[k] & 1);
-    melonDS::FfccMaySkip3D = !layers && static_cast<Streams*>(self)->steady();
+    melonDS::FfccMaySkip3D = !layers && !melonDS::FfccLightCapture && static_cast<Streams*>(self)->steady();
 }
 
 void Streams::on_command(uint8_t op, uint32_t param) {
@@ -416,7 +417,7 @@ bool Streams::pair_ok(const Scene& a, bool have_a, const Scene& b) const {
     return b.vblank > a.vblank && gap <= 4 && blendable(a, b);
 }
 
-bool Streams::own_engine() const { return !cut_.on && ffcc_seam_k < 0 && !ffcc_seam_union; }
+bool Streams::own_engine() const { return !cut_.on && ffcc_seam_k < 0 && !ffcc_seam_union && !melonDS::FfccLightCapture; }
 
 uint32_t Streams::render_made(const Ahead::Picture& p, const std::function<uint32_t()>& render) {
     if (!p.made) return 0;
