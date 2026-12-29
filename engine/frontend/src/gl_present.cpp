@@ -283,7 +283,8 @@ bool GlPresenter::init(SDL_Window* window, std::string& error) {
     glGenBuffers(1, &vbo_);
     glBindVertexArray(vao_);
     glBindBuffer(GL_ARRAY_BUFFER, vbo_);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(float) * 24, nullptr, GL_DYNAMIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(float) * 4 * kVertices, nullptr, GL_STREAM_DRAW);
+    vertex_at_ = 0;
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4, reinterpret_cast<void*>(0));
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4, reinterpret_cast<void*>(sizeof(float) * 2));
     glEnableVertexAttribArray(0);
@@ -417,6 +418,25 @@ void GlPresenter::ui_layer(float alpha, float dy) {
     glUniform1f(u_shift_, dy);
 }
 
+// Puts `count` vertices (x, y, u, v) where no earlier draw has its own, and returns the first one's number. (One small
+// buffer, written again for each quad, makes a driver wait until the GPU has drawn the one before, or copy it: Apple's.)
+int GlPresenter::vertices(const float* v, int count) {
+    const GLsizeiptr size = sizeof(float) * 4;
+    if (vertex_at_ + count > kVertices) {
+        glBufferData(GL_ARRAY_BUFFER, size * kVertices, nullptr, GL_STREAM_DRAW);  // (new storage; the old one is the GPU's)
+        vertex_at_ = 0;
+    }
+    const int first = vertex_at_;
+    vertex_at_ += count;
+    if (void* to = glMapBufferRange(GL_ARRAY_BUFFER, size * first, size * count,
+                                    GL_MAP_WRITE_BIT | GL_MAP_UNSYNCHRONIZED_BIT | GL_MAP_INVALIDATE_RANGE_BIT)) {
+        std::memcpy(to, v, size_t(size * count));
+        if (glUnmapBuffer(GL_ARRAY_BUFFER)) return first;
+    }
+    glBufferSubData(GL_ARRAY_BUFFER, size * first, size * count, v);
+    return first;
+}
+
 void GlPresenter::quad(const Rect& r, float u0, float v0, float u1, float v1, float angle) {
     const float x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h;
     float v[24] = {x0, y0, u0, v0, x1, y0, u1, v0, x1, y1, u1, v1,
@@ -431,8 +451,7 @@ void GlPresenter::quad(const Rect& r, float u0, float v0, float u1, float v1, fl
     }
     if (over_bend_ > 0.0f)
         for (int i = 0; i < 24; i += 4) unbend_point(over_, over_bend_, v[i], v[i + 1]);
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof v, v);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glDrawArrays(GL_TRIANGLES, vertices(v, 6), 6);
 }
 
 // Two-screen 3D at the display's rate: a screen's picture for a moment of the next frame, kept beside the held one.
@@ -1602,8 +1621,7 @@ void GlPresenter::triangle(float x0, float y0, float x1, float y1, float x2, flo
     glUniform1i(u_mode_, 1);
     set_color(u_color_, argb);
     const float v[12] = {x0, y0, 0, 0, x1, y1, 0, 0, x2, y2, 0, 0};
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof v, v);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glDrawArrays(GL_TRIANGLES, vertices(v, 3), 3);
 }
 
 void GlPresenter::clip(const Rect* where) {
