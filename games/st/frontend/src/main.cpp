@@ -7641,12 +7641,15 @@ int main(int argc, char** argv) {
             {
 #ifdef __ANDROID__
                 const auto fdev = hint_pad ? st::flute_buttons::InputDevice::Pad : st::flute_buttons::InputDevice::Touch;
+                shared.flute_input_device = int(fdev);
+                shared.flute_pad_family = int(hint_pad ? ntr::icons::pad_family(hint_pad) : ntr::icons::Family::Xbox);
+                const auto pf = hint_pad ? ntr::menu_pad_face(hint_pad) : std::array<int, 4>{1, 2, 3, 4};
 #else
                 const auto fdev = hint_pad ? st::flute_buttons::InputDevice::Pad : st::flute_buttons::InputDevice::Keyboard;
-#endif
                 shared.flute_input_device = int(fdev);
                 shared.flute_pad_family = int(hint_pad ? ntr::icons::pad_family(hint_pad) : menu.pad_family);
                 const auto pf = hint_pad ? ntr::menu_pad_face(hint_pad) : menu.pad_face;
+#endif
                 shared.flute_pad_face = uint32_t(pf[0] & 0xFF) | (uint32_t(pf[1] & 0xFF) << 8) |
                                         (uint32_t(pf[2] & 0xFF) << 16) | (uint32_t(pf[3] & 0xFF) << 24);
             }
