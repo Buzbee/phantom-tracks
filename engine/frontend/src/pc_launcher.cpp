@@ -2673,6 +2673,9 @@ void Window::draw_about(const View& view, const std::vector<Stop>& stops, uint32
     heading("Built on earlier work");
     entry("JonathanDC64's FFCCEOT-Recomp",
           "The game-agnostic recompiler and DS runtime this engine grew from.");
+    entry("Shabbypenguin's Four Swords Recomp",
+          "The origin of our recompiled ARM7 (the DS's second processor), and of our own event "
+          "scheduler and SPI bus.");
     entry("LinkFarore's PH-PC-Recomp and ST-PC-Recomp",
           "An inspiration for this project, and the origin of a long list of features and methods, "
           "credited part by part in the NOTICE files.");

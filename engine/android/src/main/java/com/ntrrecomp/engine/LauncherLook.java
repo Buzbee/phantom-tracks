@@ -1581,6 +1581,7 @@ final class LauncherLook {
         }, null);
         aboutCard(wrap, "Built on earlier work", new String[][]{
                 {"JonathanDC64", "FFCCEOT-Recomp, whose game-agnostic recompiler and DS runtime this engine grew from."},
+                {"Shabbypenguin", "Four Swords Recomp, the origin of our recompiled ARM7 (the DS's second processor), and of our own event scheduler and SPI bus."},
                 {"LinkFarore", "PH-PC-Recomp and ST-PC-Recomp, an inspiration for this project and the origin of a long list of features and methods, credited part by part in the NOTICE files."},
                 {"zeldaret", "The zeldaret/ph and zeldaret/st decompilation projects, for names and other facts."},
                 {"melonDS", "For the parts of the DS that are not recompiled."},

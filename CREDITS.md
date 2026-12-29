@@ -29,6 +29,10 @@ This is an unofficial fan project. It is not made by, affiliated with or endorse
 - [JonathanDC64](https://github.com/JonathanDC64)'s
   [FFCCEOT-Recomp](https://github.com/JonathanDC64/FFCCEOT-Recomp), whose game-agnostic recompiler and DS runtime
   this engine grew from.
+- [Shabbypenguin](https://github.com/Shabbypenguin)'s
+  [Four Swords Recomp](https://github.com/Shabbypenguin/FSAE-Recomp) and
+  [ntr-recomp-dsi](https://github.com/Shabbypenguin/ntr-recomp-dsi), the origin of our recompiled ARM7 (the DS's
+  second processor) and of our own event scheduler and SPI bus.
 - [LinkFarore](https://github.com/LinkFarore)'s [PH-PC-Recomp](https://github.com/LinkFarore/PH-PC-Recomp) and
   [ST-PC-Recomp](https://github.com/LinkFarore/ST-PC-Recomp), an inspiration for this project and the origin of
   a long list of features and methods, credited part by part in the NOTICE files.
