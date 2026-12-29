@@ -422,6 +422,11 @@ void GlPresenter::ui_layer(float alpha, float dy) {
 // buffer, written again for each quad, makes a driver wait until the GPU has drawn the one before, or copy it: Apple's.)
 int GlPresenter::vertices(const float* v, int count) {
     const GLsizeiptr size = sizeof(float) * 4;
+#ifdef __ANDROID__
+    // (An Adreno is the other way round: a map for each quad took 10 ms a frame at sea, and the small buffer nothing.)
+    glBufferSubData(GL_ARRAY_BUFFER, 0, size * count, v);
+    return 0;
+#else
     if (vertex_at_ + count > kVertices) {
         glBufferData(GL_ARRAY_BUFFER, size * kVertices, nullptr, GL_STREAM_DRAW);  // (new storage; the old one is the GPU's)
         vertex_at_ = 0;
@@ -435,6 +440,7 @@ int GlPresenter::vertices(const float* v, int count) {
     }
     glBufferSubData(GL_ARRAY_BUFFER, size * first, size * count, v);
     return first;
+#endif
 }
 
 void GlPresenter::quad(const Rect& r, float u0, float v0, float u1, float v1, float angle) {

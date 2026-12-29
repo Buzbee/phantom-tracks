@@ -312,7 +312,11 @@ private:
     bool gpu_ok_ = false;
     int errors_logged_ = 0;
     bool vsync_asked_ = false, vsync_ = false;
+#ifdef __ANDROID__
+    static constexpr int kVertices = 6;  // (written again for each quad)
+#else
     static constexpr int kVertices = 6 * 4096;
+#endif
     int vertex_at_ = 0;  // vertices(): the next free one
     int vertices(const float* v, int count);
     double swap_ms_ = 0;  // the last SDL_GL_SwapWindow (the frame timing log)
