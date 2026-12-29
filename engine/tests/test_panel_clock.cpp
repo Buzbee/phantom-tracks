@@ -40,7 +40,35 @@ static void run(double hz, double wanted, int per_frame, int64_t offset) {
     CHECK(off <= 1);
 }
 
+// The wait on a 60 Hz panel: how many seconds until it has grown to `extra`, with one picture in `every` late (0: never).
+static int grows(int extra, int every, int seconds) {
+    ntr::PanelLead lead;
+    int n = 0;
+    for (int s = 1; s <= seconds; s++)
+        for (int i = 0; i < 60; i++) {
+            n++;
+            lead.shown(1, every && n % every == 0);
+            if (lead.extra() >= extra) return s;
+        }
+    return -1;
+}
+
 int main() {
+    CHECK(grows(1, 0, 600) == -1);                         // none late: it stays short
+    CHECK(grows(1, 8, 600) > 0 && grows(1, 8, 600) <= 4);  // one in eight: within seconds
+    CHECK(grows(1, 25, 600) > 0 && grows(1, 25, 600) <= 6);
+    CHECK(grows(2, 60, 60) > 0);                           // one a second is seen too
+    CHECK(grows(1, 200, 600) == -1);                       // one now and then is not worth a longer wait
+    {
+        ntr::PanelLead lead;
+        for (int s = 0; s < 100; s++) lead.shown(60, s % 10 ? 0 : 20);  // a hitch every ten seconds
+        CHECK(lead.extra() == 0);
+        lead.unknown();
+        CHECK(lead.settled() && lead.extra() == 2 && !lead.shown(60, 60));
+        const ntr::PanelRefresh at60{1000000000, 1.0 / 60}, at120{1000000000, 1.0 / 120};
+        CHECK(ntr::plan_panel(at60, 5000000000, 120, kFrame, 2).first - ntr::plan_panel(at60, 5000000000, 120, kFrame).first == 2);
+        CHECK(ntr::plan_panel(at120, 5000000000, 120, kFrame, 2).first == ntr::plan_panel(at120, 5000000000, 120, kFrame).first);
+    }
     for (const int64_t offset : {0ll, 1000000ll, 4166000ll, 8000000ll, 12500000ll}) {
         run(120.0, 120, 2, offset), run(119.9, 120, 2, offset), run(120.3, 120, 2, offset);
         run(60.0, 120, 1, offset), run(240.0, 120, 2, offset), run(240.0, 240, 4, offset);

@@ -4789,12 +4789,17 @@ private:
     // In step with the panel (panel_clock.hpp): all of the frame's pictures now, each for its refresh. False: the
     // panel's refresh does not suit, or is not known (a PC): present() and present_between() by the clock.
     bool panel_present(const ntr::Frame& frame) {
+        const bool was_locked = locked_;
         locked_ = false;
         const ntr::PanelRefresh panel{ntr::pad::panel_at.load(), ntr::pad::panel_every.load()};
         if (display_hz_ > 0 && gl_ && !runs_free() && s_.debug_speed.load() == 0 && next_.time_since_epoch().count()) {
             using clock = std::chrono::steady_clock;  // (CLOCK_MONOTONIC, as the panel's)
             const auto ns = [](clock::time_point t) { return int64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count()); };
-            panel_ = ntr::plan_panel(panel, ns(next_), display_hz_, kFrameSeconds);
+            // (one refresh a frame: the wait grows on a phone that shows its pictures late)
+            const ntr::second::Shown shown = ntr::second::window_shown(was_locked && panel_.refreshes == 1 && !lead_.settled());
+            if (!shown.known) lead_.unknown();
+            else if (lead_.shown(shown.pictures, shown.late)) std::fprintf(stderr, "video: pictures come late, they wait %d refreshes now\n", ntr::PanelPlan::kLead + lead_.extra());
+            panel_ = ntr::plan_panel(panel, ns(next_), display_hz_, kFrameSeconds, lead_.extra());
             locked_ = panel_.locked;
             if (locked_) {
                 next_ += std::chrono::duration_cast<clock::duration>(std::chrono::nanoseconds(panel_.shift));
@@ -4856,6 +4861,7 @@ private:
     ntr::SwapBudget swaps_;  // VSync: the pictures the monitor has room for
     ntr::SwapWatch swap_watch_;  // (and whether waiting for it holds the game up)
     ntr::PanelPlan panel_;       // this frame's pictures, in step with the panel (panel_present)
+    ntr::PanelLead lead_;        // how much longer they wait on a 60 Hz panel
     bool locked_ = false;        // ... it is
     int64_t picture_at_ = 0;     // the moment the picture being drawn is for (0: at once)
     bool swap_later_ = false, swap_due_ = false;  // hand_over()

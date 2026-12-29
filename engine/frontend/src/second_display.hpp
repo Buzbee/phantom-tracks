@@ -40,6 +40,13 @@ void timing(int64_t at, bool skip);
 bool skipped();
 // The same for SDL's window, current on this thread: just before its swap.
 void window_timing(SDL_Window* window, int64_t at);
+// The main window's stamped pictures that Android has shown since the last call, and how many of them came after their
+// refresh. `watch`: count them (false: nothing is asked of Android). `known` false: this phone does not tell.
+struct Shown {
+    int pictures = 0, late = 0;
+    bool known = true;
+};
+Shown window_shown(bool watch);
 // The app goes to the background or the game ends: the EGL surface goes (the window is kept for later).
 void release();
 #else
@@ -53,6 +60,11 @@ inline void end() {}
 inline void timing(int64_t, bool) {}
 inline bool skipped() { return false; }
 inline void window_timing(SDL_Window*, int64_t) {}
+struct Shown {
+    int pictures = 0, late = 0;
+    bool known = true;
+};
+inline Shown window_shown(bool) { return {}; }
 inline void release() {}
 #endif
 

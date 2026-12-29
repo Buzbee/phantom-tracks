@@ -17,6 +17,34 @@ struct PanelRefresh {
     double every = 0;
 };
 
+// On a 60 Hz panel two of the game's frames are two refreshes, which not every phone keeps to: a Galaxy S10+ showed one
+// picture in eight late. So the wait begins there and grows, by a refresh at a time up to four in all, on a phone whose
+// pictures do come late (second::window_shown). At 120 Hz it is four refreshes already.
+class PanelLead {
+public:
+    static constexpr int kMost = 2;
+    int extra() const { return extra_; }
+    bool settled() const { return extra_ >= kMost; }
+    // The display's times cannot be had: the wait that is long enough for all.
+    void unknown() { extra_ = kMost; }
+    // `pictures` more were shown, `late` of them after their refresh. True: the wait has grown. A second with a hitch (an
+    // area that loads) is not enough for it, late ones second after second are.
+    bool shown(int pictures, int late) {
+        if (settled()) return false;
+        pictures_ += pictures, late_ += late;
+        if (pictures_ < 60) return false;
+        score_ = std::max(0, score_ + (late_ ? std::min(late_, 3) : -1));
+        pictures_ = late_ = 0;
+        if (score_ < 8) return false;
+        score_ = 0;
+        extra_++;
+        return true;
+    }
+
+private:
+    int extra_ = 0, pictures_ = 0, late_ = 0, score_ = 0;
+};
+
 struct PanelPlan {
     // From the start of a frame's emulation to its first picture, in the game's frames: one to emulate it in, however
     // long it takes, and one for the GPU and for Android, which wants a picture a refresh or so before it shows it.
@@ -38,8 +66,8 @@ struct PanelPlan {
 };
 
 // `start`: when the frame began (ns, the panel's clock); `hz`: the pictures a second asked for; `ds_frame`: the DS's
-// frame (s).
-inline PanelPlan plan_panel(const PanelRefresh& panel, int64_t start, double hz, double ds_frame) {
+// frame (s); `extra`: PanelLead's, for a panel with one refresh a frame.
+inline PanelPlan plan_panel(const PanelRefresh& panel, int64_t start, double hz, double ds_frame, int extra = 0) {
     PanelPlan r;
     r.frame = ds_frame;
     if (panel.every <= 0 || hz <= 0) return r;
@@ -54,7 +82,7 @@ inline PanelPlan plan_panel(const PanelRefresh& panel, int64_t start, double hz,
     r.phase = (s - at) * panel.every;
     // (A second display of 60 Hz takes a picture for every two refreshes: always beginning at an even one.)
     if (n % 2 == 0 && (int64_t(at) & 1)) at += 1, r.shift = int64_t(panel.every * 1e9);
-    r.first = at + PanelPlan::kLead * n;
+    r.first = at + PanelPlan::kLead * n + (n == 1 ? extra : 0);
     return r;
 }
 

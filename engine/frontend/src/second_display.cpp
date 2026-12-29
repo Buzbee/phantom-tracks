@@ -15,6 +15,7 @@
 
 #include <condition_variable>
 #include <cstdio>
+#include <deque>
 #include <mutex>
 
 namespace ntr::second {
@@ -207,12 +208,80 @@ void more_buffers(SDL_Window* sdl) {
 }
 }  // namespace
 
+namespace {
+// When each stamped picture was really shown (EGL_ANDROID_get_frame_timestamps, Android 8).
+struct Watch {
+    static constexpr EGLint kTimestamps = 0x3430, kPresent = 0x343A;
+    static constexpr int64_t kPending = -2, kInvalid = -1;
+    struct Picture {
+        uint64_t id;
+        int64_t at;
+    };
+    EGLBoolean (*next_id)(EGLDisplay, EGLSurface, uint64_t*) = nullptr;
+    EGLBoolean (*times)(EGLDisplay, EGLSurface, uint64_t, EGLint, const EGLint*, int64_t*) = nullptr;
+    EGLBoolean (*supported)(EGLDisplay, EGLSurface, EGLint) = nullptr;
+    bool on = false, known = true;
+    EGLSurface surface = EGL_NO_SURFACE;
+    std::deque<Picture> waiting;
+    int64_t last_at = 0, last_shown = 0;
+    Shown sum;
+
+    void forget() { surface = EGL_NO_SURFACE, waiting.clear(), last_at = last_shown = 0; }
+
+    // Before the swap of a picture stamped `at`.
+    void picture(EGLDisplay display, EGLSurface s, int64_t at) {
+        if (!on || !known) return;
+        if (s != surface) {
+            forget();
+            next_id = reinterpret_cast<decltype(next_id)>(eglGetProcAddress("eglGetNextFrameIdANDROID"));
+            times = reinterpret_cast<decltype(times)>(eglGetProcAddress("eglGetFrameTimestampsANDROID"));
+            supported = reinterpret_cast<decltype(supported)>(eglGetProcAddress("eglGetFrameTimestampSupportedANDROID"));
+            known = next_id && times && supported && eglSurfaceAttrib(display, s, kTimestamps, EGL_TRUE) && supported(display, s, kPresent);
+            std::fprintf(stderr, "video: when pictures are shown: %s\n", known ? "told" : "not told");
+            if (!known) return;
+            surface = s;
+        }
+        uint64_t id = 0;
+        if (next_id(display, s, &id)) waiting.push_back({id, at});
+        while (waiting.size() > 6) {  // (told some frames after it was shown)
+            int64_t shown = kInvalid;
+            if (!times(display, s, waiting.front().id, 1, &kPresent, &shown)) shown = kInvalid;
+            if (shown == kPending && waiting.size() < 12) break;
+            const int64_t stamped = waiting.front().at;
+            waiting.pop_front();
+            // Late: never shown, as the one after it was ready for the same refresh; or longer after the one before than it
+            // was stamped after it. (Not after a pause.)
+            if (shown <= 0) {
+                sum.pictures++, sum.late++;
+                last_shown = 0;
+                continue;
+            }
+            const int64_t asked = stamped - last_at;
+            if (last_shown && asked > 0 && asked < 100000000) {
+                sum.pictures++;
+                if (shown - last_shown > asked + asked / 2) sum.late++;
+            }
+            last_at = stamped, last_shown = shown;
+        }
+    }
+} shown_times;
+}  // namespace
+
+Shown window_shown(bool watch) {
+    if (watch != shown_times.on) shown_times.on = watch, shown_times.forget();
+    Shown r = shown_times.sum;
+    r.known = shown_times.known;
+    shown_times.sum = {};
+    return r;
+}
+
 void window_timing(SDL_Window* sdl, int64_t at) {
     const EGLSurface s = eglGetCurrentSurface(EGL_DRAW);
     if (s == EGL_NO_SURFACE) return;
     if (!at && s != buffered) return;  // (never stamped: as SDL has it)
     if (s != buffered) buffered = s, window_interval = -1, more_buffers(sdl);
     if (at && stamp()) stamp()(eglGetCurrentDisplay(), s, at);
+    if (at) shown_times.picture(eglGetCurrentDisplay(), s, at);
     if (const int want = at ? 1 : 0; want != window_interval) SDL_GL_SetSwapInterval(window_interval = want);
 }
 
@@ -227,6 +296,7 @@ void end() {
 void release() {
     std::lock_guard<std::mutex> lock(mutex);
     buffered = EGL_NO_SURFACE;  // (SDL's surface goes too)
+    shown_times.forget();
     // The window stays for begin() to draw into again unless Java has taken it away meanwhile.
     drop_surface(!(has_pending && !pending));
     if (has_pending && !pending) has_pending = false, width = 0, height = 0;
