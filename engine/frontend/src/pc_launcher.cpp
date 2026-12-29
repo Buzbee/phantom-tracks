@@ -2670,6 +2670,8 @@ void Window::draw_about(const View& view, const std::vector<Stop>& stops, uint32
           "Smooth 3D at a real 120 Hz on Android, picture fixes in both games, "
           "and European release improvements.");
     entry("Vizpok", "A lot of PC improvement work, still being ported over.");
+    heading("Playtesters");
+    entry("Crasben and Funky Monky", "Played test builds and told us what was wrong.");
     heading("Built on earlier work");
     entry("JonathanDC64's FFCCEOT-Recomp",
           "The game-agnostic recompiler and DS runtime this engine grew from.");
