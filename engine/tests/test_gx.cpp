@@ -1184,6 +1184,46 @@ void test_next_figure_keeps_her_bones() {
     }
 }
 
+// A mine whose pieces hang from one matrix set before them (they have none of their own). One leaves at one side as another
+// comes in at the other, 3 units away: two mines, and none is drawn in the middle (Phantom Hourglass's salvage dive).
+// Half a unit is one that moved.
+void test_pieces_of_another_mine() {
+    const auto fx = [](double v) { return uint32_t(int32_t(std::lround(v * 4096.0))); };
+    const auto make = [&](double x) {
+        std::vector<Entry> e = scene(0, {{1, 0}});
+        e.pop_back();
+        e.push_back({0x14, 0});
+        for (const double v : {x, 0.0, 0.0}) e.push_back({0x1C, fx(v)});
+        e.push_back({0x13, 5});
+        for (uint32_t piece = 0; piece < 2; piece++) {
+            e.push_back({0x14, 5});
+            e.push_back({0x29, 7 + piece});
+            e.push_back({0x40, 0});
+            for (const uint32_t v : {0x00200020u, 0x20u + piece}) e.push_back({0x23, v});
+            e.push_back({0x41, 0});
+        }
+        e.push_back({0x50, 0});
+        return e;
+    };
+    const auto places = [](const std::vector<Entry>& e) {
+        std::vector<double> x;
+        for (const auto& c : ntr::gx::chunks(e))
+            if (c.placed && c.model != ntr::gx::chunks(scene(0, {{1, 0}}))[1].model) x.push_back(c.world[0]);
+        return x;
+    };
+    for (int t = 1; t < 4; t++) {
+        const auto a = make(0), far = make(3), near = make(0.5);
+        std::vector<Entry> out = far;
+        ntr::gx::blend(a, far, out, t, 4);
+        CHECK(places(out).size() == 2);
+        for (const double x : places(out)) CHECK(std::abs(x) < 0.01 || std::abs(x - 3) < 0.01);
+        out = near;
+        ntr::gx::blend(a, near, out, t, 4);
+        CHECK(places(out).size() == 2);
+        for (const double x : places(out)) CHECK(std::abs(x - t / 8.0) < 0.01);
+    }
+}
+
 int main() {
     test_param_counts();
     test_same_opcodes_blend();
@@ -1233,6 +1273,7 @@ int main() {
     test_bone_written_another_way();
     test_flame_stays_in_its_bowl();
     test_next_figure_keeps_her_bones();
+    test_pieces_of_another_mine();
     {
         using namespace ntr::gx;
         // Pairs cache produces identical blended output across sub-frames and consecutive scenes.
