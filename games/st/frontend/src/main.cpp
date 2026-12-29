@@ -2346,6 +2346,7 @@ public:
                                menu_button_up(left_handed);
         if (flute_buttons_on) {
             const bool stone_listen = listen_frames_ > 20 && !cutscene && !seq_busy && !game_bar;
+            const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
             st::prompt::Matrices cam;
             const bool have_cam = st::prompt::camera().get(peek, cam);
             stone_tracker_.update(stone_listen, flute_active, rt_->peek32(st::kSceneState), false, peek,

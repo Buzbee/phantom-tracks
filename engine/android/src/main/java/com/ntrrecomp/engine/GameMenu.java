@@ -1520,6 +1520,7 @@ final class GameMenu {
         if (st) {
             toggleRow(list, "flute.blow", null, pad.autoBlow(), pad::setAutoBlow);
             toggleRow(list, "flute.duet", null, pad.autoDuet(), pad::setAutoDuet);
+            final boolean eur = LauncherLook.isEuropeRom(gameFilesDir(), cfg.romRelPath, cfg.europeGameCode);
             final boolean fluteButtonsOk = !eur && NativeInput.nativeFluteButtonsOk();
             final Item fb = toggleRow(list, "flute.buttons", null, fluteButtonsOk && pad.fluteButtons(), on -> {
                 if (!fluteButtonsOk) return;

@@ -11,6 +11,8 @@
 #include "obj_rect.hpp"
 #include "st_actions.hpp"
 #include "st_flute_buttons.hpp"
+#define STB_TRUETYPE_IMPLEMENTATION
+#include "stb_truetype.h"
 
 namespace {
 
