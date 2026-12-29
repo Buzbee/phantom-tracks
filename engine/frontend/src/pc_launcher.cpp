@@ -2668,7 +2668,7 @@ void Window::draw_about(const View& view, const std::vector<Stop>& stops, uint32
     entry("Juevan", "Brazilian Portuguese release support, subtitles, and HD text fixes.");
     entry("alvarosanes",
           "Smooth 3D at a real 120 Hz on Android, picture fixes in both games, "
-          "and the European Phantom Hourglass improvements.");
+          "and European release improvements.");
     entry("Vizpok", "A lot of PC improvement work, still being ported over.");
     heading("Built on earlier work");
     entry("JonathanDC64's FFCCEOT-Recomp",
