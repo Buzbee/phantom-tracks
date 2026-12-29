@@ -7,6 +7,7 @@
 #include "ph_pad_hooks.hpp"
 #include "ph_sea_calls.hpp"
 #include "ph_text.hpp"
+#include "text_speed.hpp"
 
 extern "C" int ph_find_exit(NtrCpu* c);  // ph_temple.cpp
 extern "C" void ph_camera_update(NtrCpu* c, const uint32_t* args);  // ph_freecam.cpp
@@ -65,6 +66,30 @@ extern "C" void ph_perspective_aspect(NtrCpu* c) {
 // against them (0x02088014, Europe 0x02088074): NPCs, grass, signs outside the 4:3 view are not drawn. Widescreen
 // gives the camera the wide aspect while it builds its planes, so they take in the whole wide picture; the first test
 // after that gives it back its 4:3 (whatever else the game works out with it is the DS's, and so are its save states).
+// Faster text (engine text_speed.hpp): the step that types a message, run again in the same frame for its next letters.
+// main 0x0203B220 (`after`; Europe 0x0203B264): UnkStruct_020397f8::vfunc_18, `this` typing while +0x122, its next
+// character at +0x12C.
+extern "C" void ph_text_step(NtrCpu* c, const uint32_t* args) {
+    static bool again = false;
+    static ntr::text_speed::PageGuard guard;
+    const int more = ntr::text_speed::g_setting.load(std::memory_order_relaxed);
+    const uint32_t self = args[0];
+    if (again || more <= 0 || self < 0x02000000u || self >= 0x02400000u) return;
+    const uint32_t step = A == &kEur ? 0x0203B264u : 0x0203B220u;
+    const auto peek16 = [c](uint32_t a) { return ntr_rd16(c, a); };
+    bool go = ntr_rd8(c, self + 0x122u) != 0 && guard.own_call(ntr_rd32(c, self + 0x12Cu), peek16);
+    if (!go) return;
+    const uint32_t r0 = c->r[0], r1 = c->r[1], r2 = c->r[2], r3 = c->r[3], r12 = c->r[12], r14 = c->r[14];
+    again = true;
+    for (int k = 0; k < more && go; k++) {
+        for (int i = 0; i < 4; i++) c->r[i] = args[i];
+        ntr_call(c, step);
+        go = ntr_rd8(c, self + 0x122u) != 0 && guard.early_call(ntr_rd32(c, self + 0x12Cu), peek16);
+    }
+    again = false;
+    c->r[0] = r0, c->r[1] = r1, c->r[2] = r2, c->r[3] = r3, c->r[12] = r12, c->r[14] = r14;
+}
+
 extern "C" void ph_camera_planes(NtrCpu* c) {
     const uint32_t aspect = g_aspect.load(std::memory_order_relaxed);
     const uint32_t field = c->r[0] + 8u;
@@ -186,6 +211,7 @@ void* find_hook(const char* name) {
         {"ph_keys_collection", reinterpret_cast<void*>(&ph_keys_collection)},
         {"ph_keys_screens2_load", reinterpret_cast<void*>(&ph_keys_screens2_load)},
         {"ph_keys_screens2_right", reinterpret_cast<void*>(&ph_keys_screens2_right)},
+        {"ph_text_step", reinterpret_cast<void*>(&ph_text_step)},
         {"ph_bmg_load", reinterpret_cast<void*>(&ph_bmg_load)},
         {"ph_bmg_entry", reinterpret_cast<void*>(&ph_bmg_entry)},
     };
