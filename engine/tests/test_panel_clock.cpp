@@ -1,4 +1,5 @@
 // The pictures in step with the panel (panel_clock.hpp): each refresh gets one, whenever the game's frames begin.
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <set>
@@ -27,6 +28,8 @@ static void run(double hz, double wanted, int per_frame, int64_t offset) {
         for (int k = 0; k < p.pictures; k++) {
             const int64_t at = p.at(panel, k);
             CHECK(at > next);  // (still to come when the frame begins)
+            // A frame's first picture is two of the game's frames after it began, whatever the panel's rate.
+            if (k == 0 && f > 200) CHECK(std::fabs(double(at - next) / 1e9 + 0.5 / hz - 2 * p.frame) < 0.001);
             const long long refresh = std::llround(double(at - panel.at) / 1e9 * hz + 0.5);
             if (k == 0 && p.refreshes % 2 == 0) CHECK(refresh % 2 == 0);
             if (last >= 0 && refresh - last != p.refreshes / p.pictures) off++;

@@ -18,7 +18,11 @@ struct PanelRefresh {
 };
 
 struct PanelPlan {
-    static constexpr int kLead = 4;  // refreshes from the start of a frame's emulation to its first picture
+    // From the start of a frame's emulation to its first picture, in the game's frames: one to emulate it in, however
+    // long it takes, and one for the GPU and for Android, which wants a picture a refresh or so before it shows it.
+    // Counted in refreshes it was twice as long on a 60 Hz panel, and a button press showed that much later. Less than
+    // this at 120 Hz (3 refreshes, or 2) made a third of the pictures on an AYN Thor uneven.
+    static constexpr int kLead = 2;
     bool locked = false;  // false: the panel's rate does not suit (or is not known): paced by the clock alone
     double frame = 0;     // how long the game's frame lasts (s)
     double phase = 0;     // how late the frame began for its refresh (s): taken back little by little
@@ -50,7 +54,7 @@ inline PanelPlan plan_panel(const PanelRefresh& panel, int64_t start, double hz,
     r.phase = (s - at) * panel.every;
     // (A second display of 60 Hz takes a picture for every two refreshes: always beginning at an even one.)
     if (n % 2 == 0 && (int64_t(at) & 1)) at += 1, r.shift = int64_t(panel.every * 1e9);
-    r.first = at + PanelPlan::kLead;
+    r.first = at + PanelPlan::kLead * n;
     return r;
 }
 
