@@ -461,6 +461,14 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFluteAutoBlo
     ntr::pad::flute_auto_blow.store(on != JNI_FALSE);
 }
 
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFluteButtons)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::flute_buttons.store(on != JNI_FALSE);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeFluteButtonsOk)(JNIEnv*, jclass) {
+    return ntr::pad::flute_buttons_ok.load() ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeResumeDone)(JNIEnv*, jclass) {
     return ntr::pad::resume_done.load() && !ntr::pad::resume_request.load() ? JNI_TRUE : JNI_FALSE;
 }

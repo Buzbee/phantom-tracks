@@ -172,6 +172,7 @@ public final class DsPad extends View {
         stickMode = prefs.getBoolean("stick", false);
         autoDuet = prefs.getBoolean("auto_duet", false);
         autoBlow = prefs.getBoolean("auto_blow", true);
+        fluteButtons = prefs.getBoolean("flute_buttons", false);
         stickFloat = prefs.getBoolean("stick_float", false);
     }
 
@@ -559,6 +560,11 @@ public final class DsPad extends View {
     private boolean autoDuet;
     private final RectF fluteSongsBtn = new RectF();
     private final RectF fluteAutoDuetBtn = new RectF();
+    private final RectF[] flutePipeBtns = {
+            new RectF(), new RectF(), new RectF(), new RectF(), new RectF(), new RectF()
+    };
+    private int flutePipePointer = -1;
+    private int flutePipeDown = -1;
     private final RectF[] fluteSongRects = {
             new RectF(), new RectF(), new RectF(), new RectF(), new RectF()
     };
@@ -603,6 +609,22 @@ public final class DsPad extends View {
         autoBlow = on;
         prefs.edit().putBoolean("auto_blow", on).apply();
         NativeInput.nativeSetFluteAutoBlow(on);
+    }
+
+    /** Flute buttons (the menu's row, kept as "flute_buttons"): per-pipe buttons & prompts (default off). */
+    private boolean fluteButtons = false;
+    boolean fluteButtons() { return fluteButtons; }
+
+    void setFluteButtons(boolean on) {
+        fluteButtons = on;
+        prefs.edit().putBoolean("flute_buttons", on).apply();
+        NativeInput.nativeSetFluteButtons(on);
+        if (!on && flutePipeDown >= 0) {
+            flutePipeDown = -1;
+            flutePipePointer = -1;
+            NativeInput.nativeSetFlutePipe(-1);
+        }
+        invalidate();
     }
 
     // The minimap as drawn now: its place, slid up above a text box.
@@ -941,6 +963,16 @@ public final class DsPad extends View {
                 ry += rowH + gap;
             }
             fluteAutoDuetBtn.set(rx, ry, rx + rowW, ry + rowH);
+            // Six round 1..6 pipe buttons placed cleanly in the left/mid top band, clear of pipes, back arrow and SONGS.
+            final float pSize = Math.min(h * 0.115f, (w * 0.56f) / 6.8f);
+            final float pGap = pSize * 0.18f;
+            final float totalW = 6f * pSize + 5f * pGap;
+            final float px0 = Math.max(margin, (w - totalW) * 0.5f - btnW * 0.35f);
+            final float py0 = h * 0.045f;
+            for (int i = 0; i < 6; i++) {
+                final float x0 = px0 + i * (pSize + pGap);
+                flutePipeBtns[i].set(x0, py0, x0 + pSize, py0 + pSize);
+            }
         } else {
             final float padX = w * 0.03f, gap = w * 0.015f;
             final float btnW = (w - 2f * padX - 5f * gap) / 6f;
@@ -961,6 +993,15 @@ public final class DsPad extends View {
             final float ax0 = padX + col * (colW + dGap);
             final float ay0 = rowY + dGap * 1.5f + row * (dRowH + dGap);
             fluteAutoDuetBtn.set(ax0, ay0, ax0 + colW, ay0 + dRowH);
+            // Portrait: six round 1..6 pipe buttons in the control strip below the flute screen, clear of pipes/back/SONGS.
+            final float pSize = Math.min(btnW, btnH);
+            final float totalW = 6f * pSize + 5f * gap;
+            final float px0 = (w - totalW) * 0.5f;
+            final float py0 = rowY;
+            for (int i = 0; i < 6; i++) {
+                final float x0 = px0 + i * (pSize + gap);
+                flutePipeBtns[i].set(x0, py0, x0 + pSize, py0 + pSize);
+            }
         }
     }
 
@@ -977,6 +1018,21 @@ public final class DsPad extends View {
         text.setTextSize(fluteSongsBtn.height() * 0.42f);
         canvas.drawText(songDrawerOpen ? "CLOSE" : "SONGS", fluteSongsBtn.centerX(),
                 fluteSongsBtn.centerY() + fluteSongsBtn.height() * 0.14f, text);
+        if (fluteButtons && !hiddenForController && !songDrawerOpen) {
+            for (int i = 0; i < 6; i++) {
+                final RectF r = flutePipeBtns[i];
+                final float rad = r.height() * 0.5f;
+                final boolean lit = flutePipeDown == i;
+                fill.setColor(lit ? 0xF02B3A55 : 0xE6181A22);
+                canvas.drawRoundRect(r, rad, rad, fill);
+                edge.setColor(lit ? 0xFFFFE066 : 0xFFEAF0F8);
+                edge.setStrokeWidth(stroke);
+                canvas.drawRoundRect(r, rad, rad, edge);
+                text.setColor(lit ? 0xFFFFF4B8 : 0xFFFFFFFF);
+                text.setTextSize(r.height() * 0.48f);
+                canvas.drawText(Integer.toString(i + 1), r.centerX(), r.centerY() + r.height() * 0.17f, text);
+            }
+        }
         if (songDrawerOpen) {
             for (int i = 0; i < SONG_LABELS.length; i++) {
                 final RectF r = fluteSongRects[i];
@@ -1004,11 +1060,42 @@ public final class DsPad extends View {
     }
 
     private boolean fluteTouch(MotionEvent e, int action) {
-        if (!fluteActive) return false;
+        if (!fluteActive) {
+            if (flutePipeDown >= 0) {
+                flutePipeDown = -1;
+                flutePipePointer = -1;
+                NativeInput.nativeSetFlutePipe(-1);
+            }
+            return false;
+        }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_POINTER_UP
+                || action == MotionEvent.ACTION_CANCEL) {
+            if (flutePipeDown >= 0 && (action == MotionEvent.ACTION_CANCEL
+                    || e.getPointerId(e.getActionIndex()) == flutePipePointer)) {
+                flutePipeDown = -1;
+                flutePipePointer = -1;
+                NativeInput.nativeSetFlutePipe(-1);
+                invalidate();
+                return true;
+            }
+            return false;
+        }
         if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_POINTER_DOWN) return false;
         layoutFluteUi();
         final int idx = e.getActionIndex();
         final float x = e.getX(idx), y = e.getY(idx);
+        if (fluteButtons && !hiddenForController && !songDrawerOpen) {
+            for (int i = 0; i < 6; i++) {
+                if (flutePipeBtns[i].contains(x, y)) {
+                    flutePipeDown = i;
+                    flutePipePointer = e.getPointerId(idx);
+                    NativeInput.nativeSetFlutePipe(i);
+                    performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    invalidate();
+                    return true;
+                }
+            }
+        }
         if (fluteSongsBtn.contains(x, y)) {
             songDrawerOpen = !songDrawerOpen;
             performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);

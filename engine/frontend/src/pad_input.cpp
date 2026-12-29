@@ -113,6 +113,8 @@ std::atomic<int> flute_song{-1};
 std::atomic<int> flute_single{1};
 std::atomic<bool> flute_auto_duet{false};
 std::atomic<bool> flute_auto_blow{true};
+std::atomic<bool> flute_buttons{false};
+std::atomic<bool> flute_buttons_ok{true};
 
 std::mutex key_map_mutex;
 std::string key_map_text;
