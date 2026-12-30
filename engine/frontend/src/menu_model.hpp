@@ -140,6 +140,9 @@ struct MenuState {
     int latest_slot = 0;       // States: the slot saved last, by its file (1-12, 0: none; slot_time has no year)
     bool flute_buttons = false;    // Per-pipe flute buttons & prompts (Off by default)
     bool flute_buttons_ok = true;  // False on releases without flute hooks (greys out the row)
+    int text_speed = 0;        // Text speed: 0 as on the DS, 1 Fast, 2 Faster (text_speed.hpp)
+    bool dizziness = true;     // Dizziness: rolls or spins in a row leave Link dazed, as on the DS
+    bool cannon_assist = false;  // Cannon aim assist (cannon_aim.hpp)
 };
 
 // The pictures the menu can show from the player's own ROM (rom_art.hpp), as the presenter's UI images (slot = the
@@ -201,7 +204,7 @@ enum MenuRowId {
     kRowAutoDuet, kRowAutoBlow, kRowFluteButtons, kRowFluteSong, kRowLid,
     kRowScreen, kRowFullscreen, kRowPicture, kRowHdText, kRowSubtitles, kRowMinimap, kRowMinimapHints, kRowVehicleHints, kRowMinimapEdit, kRowFps,
     kRowRenderer, kRowResolution, kRowTextures, kRowFixes, kRowFrameRate, kRowSmoothCuts, kRowWide, kRowCinemaBars, kRowCinemaDof, kRowRtLight, kRowContactShadows, kRowGlow,
-    kRowPadMode, kRowPadPlay, kRowStick, kRowPointerSpeed, kRowVirtualStylus, kRowChoiceSelect, kRowStartHold, kRowAimMode, kRowAimSpeed, kRowItemHold,
+    kRowPadMode, kRowPadPlay, kRowStick, kRowPointerSpeed, kRowVirtualStylus, kRowChoiceSelect, kRowStartHold, kRowAimMode, kRowAimSpeed, kRowItemHold, kRowCannonAssist,
     kRowPadLayout, kRowPadPage, kRowKeyLayout, kRowKeyPage, kRowBindReset,
     kRowPadBind0, kRowPadBindLast = kRowPadBind0 + kPadSlots - 1, kRowPadReset,
     kRowKeyBind0, kRowKeyBindLast = kRowKeyBind0 + kDsButtons - 1, kRowKeyBlow, kRowKeyLid, kRowKeyReset,
@@ -210,7 +213,7 @@ enum MenuRowId {
     kRowSailSpeed, kRowSeaCam, kRowFreeSailing, kRowFreeCam, kRowRumble, kRowActionPrompt, kRowButtonText, kRowButtonIcons,
     kRowZeldaMove, kRowKeyZelda, kRowTwoScreen, kRowPromptStyle, kRowAdventureMenu,
     kRowVsync, kRowAutosave,
-    kRowMouse, kRowScreenFilter, kRowFilterStrength, kRowMasterVolume, kRowMusicVolume, kRowSfxVolume, kRowBeepVolume, kRowMuteBackground, kRowAudioReset, kRowQuickCycle, kRowFishing, kRowGoron, kRowLockOn, kRowAutoHourglass, kRowAutoPuzzles,
+    kRowMouse, kRowScreenFilter, kRowFilterStrength, kRowMasterVolume, kRowMusicVolume, kRowSfxVolume, kRowBeepVolume, kRowMuteBackground, kRowAudioReset, kRowTextSpeed, kRowDizziness, kRowQuickCycle, kRowFishing, kRowGoron, kRowLockOn, kRowAutoHourglass, kRowAutoPuzzles,
     kRowSailingCalls,
     kRowMouseCursor, kRowKeyCursor,
     kRowWheelCycle,
