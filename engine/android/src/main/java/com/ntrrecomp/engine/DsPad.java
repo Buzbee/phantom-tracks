@@ -993,11 +993,12 @@ public final class DsPad extends View {
             final float ax0 = padX + col * (colW + dGap);
             final float ay0 = rowY + dGap * 1.5f + row * (dRowH + dGap);
             fluteAutoDuetBtn.set(ax0, ay0, ax0 + colW, ay0 + dRowH);
-            // Portrait: six round 1..6 pipe buttons in the control strip below the flute screen, clear of pipes/back/SONGS.
+            // Portrait: six round 1..6 pipe buttons below the two 4:3 screens and the small round buttons under them, so the
+            // back arrow in the picture's corner stays free.
             final float pSize = Math.min(btnW, btnH);
             final float totalW = 6f * pSize + 5f * gap;
             final float px0 = (w - totalW) * 0.5f;
-            final float py0 = rowY;
+            final float py0 = Math.min(Math.max(rowY, w * 1.5f + h * 0.08f), h - pSize - gap);
             for (int i = 0; i < 6; i++) {
                 final float x0 = px0 + i * (pSize + gap);
                 flutePipeBtns[i].set(x0, py0, x0 + pSize, py0 + pSize);
