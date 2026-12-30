@@ -849,6 +849,12 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
                          {"1", "2", "3", "4", "5"}, s.aim_speed,
                          tr("How fast the stick draws a path or moves the reticle while aiming an item.",
                             "Qué tan rápido traza una ruta o mueve la mira la palanca al apuntar.")));
+    out.push_back(toggle(kRowCannonAssist, "controls.cannon_assist", tr("Cannon aim assist", "Ayuda de puntería del cañón"),
+                         s.cannon_assist,
+                         ph ? tr("At sea, the stick's crosshair slows over an enemy, settles on it and follows it, and the shot goes to it. USA release.",
+                                 "En el mar, la mira de la palanca frena sobre un enemigo, se fija en él y lo sigue, y el disparo va hacia él. Edición EE. UU.")
+                            : tr("On the train, the stick's crosshair slows over an enemy or a rabbit, settles on it and follows it, and the shot goes to it.",
+                                 "En el tren, la mira de la palanca frena sobre un enemigo o un conejo, se fija en él y lo sigue, y el disparo va hacia él.")));
     out.push_back(toggle(kRowQuickCycle, "controls.quick_cycle", tr("D-pad quick-cycle", "Cambio rápido con cruceta"),
                          s.quick_cycle,
                          tr("On foot, a tap on D-pad Left or Right takes the item before or after. Holding Right (F on a keyboard) opens the item wheel.",
@@ -1428,6 +1434,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowAimMode: s.aim_mode = std::clamp(c, 0, 1); break;
         case kRowAimSpeed: s.aim_speed = std::clamp(c, 0, 4); break;
         case kRowItemHold: s.item_hold = std::clamp(c, 0, 1); break;
+        case kRowCannonAssist: s.cannon_assist = c == 1; break;
         case kRowQuickCycle: s.quick_cycle = c == 1; break;
         case kRowWheelCycle: s.wheel_cycle = std::clamp(c, 0, 2); break;
         case kRowLockOn: s.lock_on = c == 1; break;

@@ -270,6 +270,9 @@ final class MenuRows {
                         + "LT is its quick action, B cancels. Classic pointer: the pointer, as on the game's screens.");
         add("controls.aim_speed", CONTROLS, "", "Aim speed", CHOICE,
                 "How fast the stick draws a path or moves the reticle while aiming an item.");
+        add("controls.cannon_assist", CONTROLS, "", "Cannon aim assist", TOGGLE,
+                "On the train or at sea, the stick's crosshair slows over an enemy, settles on it and follows it, and the "
+                        + "shot goes to it. (At sea: USA release.)");
         add("controls.quick_cycle", CONTROLS, "", "D-pad quick-cycle", TOGGLE,
                 "On foot, a tap on D-pad Left or Right takes the item before or after. Holding Right (F on a keyboard) opens the item wheel.");
         add("controls.pad_layout", CONTROLS, "BUTTONS", "Gamepad layout", CHOICE,

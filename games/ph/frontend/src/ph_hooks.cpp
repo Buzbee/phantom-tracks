@@ -61,6 +61,24 @@ extern "C" void ph_perspective_aspect(NtrCpu* c) {
     if (c->r[2] == 0x1555 && aspect != 0x1555 && ffcc_wide_block == 0) ffcc_wide_scene = 8;
 }
 
+namespace {
+// Link's cry for a shout: the spin attack's (sound 0x115), as the sword's code plays it (ov005 0x02105AC4: r0 the sound
+// object, r1 the sound, r2 where it is, Link's position). From LinkFarore's PH-PC-Recomp (assist.c shout_frame).
+ph::ShoutCry g_cry;  // (the frontend and the hooks run on the game thread both)
+void play_cry(NtrCpu* c) {
+    if (!g_cry.take()) return;
+    const bool eur = A == &kEur;
+    uint32_t saved[16];
+    std::memcpy(saved, c->r, sizeof saved);
+    const uint32_t flags[5] = {c->n, c->z, c->c, c->v, c->q};
+    c->r[13] = (c->r[13] - 0x100u) & ~7u;
+    c->r[0] = eur ? 0x020EEC9Cu : 0x020EEC3Cu, c->r[1] = 0x115u, c->r[2] = 0x027E0F94u;  // (gPlayerPos)
+    ntr_call(c, eur ? 0x020D7B20u : 0x020D7AC0u);
+    std::memcpy(c->r, saved, sizeof saved);
+    c->n = flags[0], c->z = flags[1], c->c = flags[2], c->v = flags[3], c->q = flags[4];
+}
+}  // namespace
+
 // Overlay 0 0x02087070 (Europe 0x020870D0): the camera builds the four side planes of its view (at this + 0x10C) from
 // its field of view (this + 4) and aspect ratio (this + 8, the DS's 4:3), and tests every actor's bounding sphere
 // against them (0x02088014, Europe 0x02088074): NPCs, grass, signs outside the 4:3 view are not drawn. Widescreen
@@ -91,6 +109,7 @@ extern "C" void ph_text_step(NtrCpu* c, const uint32_t* args) {
 }
 
 extern "C" void ph_camera_planes(NtrCpu* c) {
+    play_cry(c);
     const uint32_t aspect = g_aspect.load(std::memory_order_relaxed);
     const uint32_t field = c->r[0] + 8u;
     const uint32_t cur = ntr_rd32(c, field);
@@ -219,6 +238,8 @@ void* find_hook(const char* name) {
         if (std::strcmp(h.name, name) == 0) return h.fn;
     return nullptr;
 }
+
+void shout_frame(bool shout) { g_cry.step(shout); }
 
 void set_wide_extra(int extra) {
     g_aspect = extra > 0 ? uint32_t(((256 + 2 * extra) * 4096 + 96) / 192) : 0x1555u;

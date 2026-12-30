@@ -4,6 +4,7 @@
 #include <map>
 
 #include "ph_assist.hpp"
+#include "ph_hooks.hpp"
 #include "ph_chu_map.hpp"
 
 static int failures = 0;
@@ -434,6 +435,21 @@ static void test_no_dizziness() {
     CHECK(m[0x02300010] == 0x00065678);
 }
 
+static void test_shout_cry() {
+    ph::ShoutCry s;
+    CHECK(!s.take());
+    s.step(true);
+    CHECK(s.take() && !s.take());  // (once)
+    for (int i = 0; i < 10; i++) s.step(true);
+    CHECK(!s.take());  // (held: not again)
+    s.step(false), s.step(true);
+    CHECK(!s.take());  // (too soon after the first)
+    for (int i = 0; i < ph::ShoutCry::kApart; i++) s.step(false);
+    s.step(true);
+    for (int i = 0; i < ph::ShoutCry::kWait; i++) s.step(true);
+    CHECK(!s.take());  // (the game was not running: dropped)
+}
+
 // The Bombchu's map by controller: the pointer on Link until it is moved, RT the pen as A, the D-pad to GO!.
 static void test_chu_map() {
     using namespace ph::chumap;
@@ -495,6 +511,7 @@ static void test_chu_map() {
 
 int main() {
     test_no_dizziness();
+    test_shout_cry();
     test_main_menu();
     test_chu_map();
     test_sail();
