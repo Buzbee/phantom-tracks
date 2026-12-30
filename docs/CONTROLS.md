@@ -460,7 +460,7 @@ Adventure menu off) Start for the game's own Menu bar all work, to take the flut
 | M | Blow |
 | Menu, Game, Play a song | Pick a song with Left and Right, A plays it, while the flute is out |
 
-**Flute buttons** is a setting (Accessibility, USA release only), off by default. When on, each pipe has its own button, shown on the pipes, on duet staff notes and at song stones (no sliding or blowing needed):
+**Flute buttons** is a setting (Accessibility, USA release only), off by default. When on, each pipe has its own button, shown on the pipes (no sliding or blowing needed):
 
 | Pipe | 0 (green) | 1 (white) | 2 (teal) | 3 (orange) | 4 (yellow) | 5 (purple) |
 |---|---|---|---|---|---|---|

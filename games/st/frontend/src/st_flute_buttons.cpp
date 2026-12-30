@@ -112,6 +112,12 @@ int resolve_back_pad(const ntr::ButtonMap& map, const PipeTable& table) {
     return ntr::kPadStart;
 }
 
+uint32_t flute_pad_bits(int pad, uint32_t bits, const ntr::ButtonMap& map, const PipeTable& table) {
+    if (pad < 0 || pad >= ntr::kPadCount) return bits;
+    if (pad == resolve_back_pad(map, table)) return ntr::KeyB;
+    return pipe_from_pad_mask(1u << uint32_t(pad), map, true, true, table) >= 0 ? 0u : bits;
+}
+
 int resolve_pipe_key(int pipe, const ntr::ButtonMap& /*map*/, const PipeTable& table) {
     const PipeBinding* row = find_pipe_row(pipe, table);
     return row ? row->scancode : 0;
@@ -367,48 +373,14 @@ std::array<PipeSpot, kPipeCount> find_touch_pipe_spots(const std::vector<ntr::Ob
                                                        float badge_y_offset, float badge_radius) {
     std::array<PipeSpot, kPipeCount> out{};
     for (int i = 0; i < kPipeCount; i++) out[size_t(i)].pipe = i;
-    std::vector<const ntr::ObjRect*> cands;
+    const float min_x = badge_radius, max_x = 256.0f - badge_radius;
+    const float min_y = float(ntr::kFluteCropY) + badge_radius, max_y = 192.0f - badge_radius;
     for (const ntr::ObjRect& o : touch_objs) {
-        if (o.palette != 14) continue;
-        if (o.w() < 16.0f || o.h() < 16.0f) continue;
-        if (o.y1 <= float(ntr::kFluteCropY)) continue;
-        cands.push_back(&o);
-    }
-    if (cands.size() < 2) return out;
-    std::sort(cands.begin(), cands.end(), [](const ntr::ObjRect* a, const ntr::ObjRect* b) {
-        return (a->x0 + a->x1) < (b->x0 + b->x1);
-    });
-    // Group sprites spaced ~37 px apart (pipes along the touch-screen arc).
-    std::vector<const ntr::ObjRect*> pipes;
-    for (const ntr::ObjRect* o : cands) {
-        const float cx = (o->x0 + o->x1) * 0.5f;
-        if (pipes.empty()) {
-            pipes.push_back(o);
-            continue;
-        }
-        const float prev_cx = (pipes.back()->x0 + pipes.back()->x1) * 0.5f;
-        const float dx = cx - prev_cx;
-        if (dx >= 28.0f && dx <= 46.0f) {
-            pipes.push_back(o);
-        } else if (dx > 46.0f && pipes.size() < kPipeCount) {
-            // Skip a missing/off-screen gap if it's a clean multiple of ~37 px.
-            const int step = int(std::lround(dx / 37.0f));
-            if (step >= 2 && step <= 3 && std::abs(dx - float(step) * 37.0f) <= 10.0f) {
-                pipes.push_back(o);
-            }
-        }
-    }
-    if (int(pipes.size()) != kPipeCount) return out;
-    const float min_x = badge_radius;
-    const float max_x = 256.0f - badge_radius;
-    const float min_y = float(ntr::kFluteCropY) + badge_radius;
-    const float max_y = 192.0f - badge_radius;
-    for (int i = 0; i < kPipeCount; i++) {
-        const ntr::ObjRect* o = pipes[size_t(i)];
-        const float cx = (o->x0 + o->x1) * 0.5f;
-        const float cy = std::clamp(o->y0 + badge_y_offset, min_y, max_y);
-        const bool in_bounds = cx >= min_x && cx <= max_x && cy >= min_y && cy <= max_y;
-        out[size_t(i)] = {i, cx, cy, in_bounds};
+        if (int(o.a2 & 0x3FFu) != 40 || o.palette < 2 || o.palette > 7) continue;
+        if (std::abs(o.w() - 64.0f) > 1.0f || std::abs(o.h() - 64.0f) > 1.0f) continue;
+        const int pipe = o.palette - 2;
+        const float cx = (o.x0 + o.x1) * 0.5f;
+        out[size_t(pipe)] = {pipe, cx, std::clamp(o.y0 + badge_y_offset, min_y, max_y), cx >= min_x && cx <= max_x};
     }
     return out;
 }
@@ -422,13 +394,7 @@ bool any_pipe_visible(const std::array<PipeSpot, kPipeCount>& spots) {
 
 bool has_pipe_sprites(const std::vector<ntr::ObjRect>& top_objs, const std::vector<ntr::ObjRect>& touch_objs) {
     if (any_pipe_visible(find_upper_pipe_spots(top_objs))) return true;
-    if (any_pipe_visible(find_touch_pipe_spots(touch_objs))) return true;
-    // Also count partial palette-14 pipe sprites on the touch screen (e.g. when slid so fewer than 6 are on screen).
-    int pal14 = 0;
-    for (const ntr::ObjRect& o : touch_objs) {
-        if (o.palette == 14 && o.w() >= 16.0f && o.h() >= 16.0f && o.y1 > float(ntr::kFluteCropY)) pal14++;
-    }
-    return pal14 >= 2;
+    return any_pipe_visible(find_touch_pipe_spots(touch_objs));
 }
 
 std::array<PipeSpot, kPipeCount> compute_pipe_spots(int slide_raw, const PipeSlideParams& params) {

@@ -1,4 +1,5 @@
 // Unit tests for Spirit Tracks's "Flute buttons" feature (st_flute_buttons.hpp / .cpp).
+#undef NDEBUG  // (the checks are asserts: also in a release build)
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -133,16 +134,23 @@ void test_pipe_sprites_and_slide_bounds() {
         assert(upper[size_t(p)].ds_x >= 9.0f && upper[size_t(p)].ds_x <= 247.0f);
     }
 
-    // Touch screen OAM sprites: palette 14 along an arc, 37 px apart.
+    // Touch screen: the pipes' tops as measured, tile 40, at rest and slid; another tile is no pipe.
     std::vector<ntr::ObjRect> touch_objs;
-    for (int p = 0; p < kPipeCount; p++) {
-        touch_objs.push_back(make_obj(float(20 + p * 37), 130.0f, 32.0f, 48.0f, 14, uint16_t(10 + p)));
+    for (const float slide : {0.0f, -20.0f, 20.0f}) {
+        touch_objs.clear();
+        const float x0[] = {3, 40, 77, 113, 150, 187};
+        for (int p = 0; p < kPipeCount; p++) touch_objs.push_back(make_obj(x0[p] + slide, 110.0f, 64.0f, 64.0f, 2 + p, 40));
+        touch_objs.push_back(make_obj(90.0f, 130.0f, 64.0f, 64.0f, 4, 10));
+        const auto touch = find_touch_pipe_spots(touch_objs);
+        for (int p = 0; p < kPipeCount; p++) {
+            assert(touch[size_t(p)].visible && touch[size_t(p)].pipe == p);
+            assert(std::abs(touch[size_t(p)].ds_x - (x0[p] + slide + 32.0f)) < 0.01f);
+            assert(touch[size_t(p)].ds_y >= float(ntr::kFluteCropY) + 9.0f);
+        }
     }
-    const auto touch = find_touch_pipe_spots(touch_objs);
-    for (int p = 0; p < kPipeCount; p++) {
-        assert(touch[size_t(p)].visible);
-        assert(touch[size_t(p)].ds_y >= float(ntr::kFluteCropY) + 9.0f);
-    }
+    assert(has_pipe_sprites({}, touch_objs));
+    touch_objs.resize(1);  // (one pipe left on the screen: its button alone)
+    assert(find_touch_pipe_spots(touch_objs)[0].visible && !find_touch_pipe_spots(touch_objs)[1].visible);
     assert(has_pipe_sprites(top_objs, touch_objs));
 
     // After a duet, pipes disappear even while flute mode stays active: has_pipe_sprites must be false.
@@ -196,6 +204,11 @@ void test_buttons_to_pipes_back_safety_and_duet_gate() {
         assert(pipe_from_pad_mask(1u << ntr::kPadWest, *m, true, true) == 3);
         assert(pipe_from_pad_mask(1u << ntr::kPadNorth, *m, true, true) == 4);
         assert(pipe_from_pad_mask(1u << ntr::kPadEast, *m, true, true) == 5);
+        // A pipe's button is no DS button, the back button is B, the shoulders stay what they are.
+        for (int b : {ntr::kPadLeft, ntr::kPadUp, ntr::kPadRight, ntr::kPadWest, ntr::kPadNorth, ntr::kPadEast})
+            assert(flute_pad_bits(b, ntr::KeyB, *m) == 0);
+        assert(flute_pad_bits(ntr::kPadSouth, ntr::KeyA, *m) == ntr::KeyB);
+        assert(flute_pad_bits(ntr::kPadLeftShoulder, ntr::KeyL, *m) == ntr::KeyL);
     }
 
     // Held-since-before semantics (`pipe_wait_` + `NoteTap`): while pipe_wait_ is true, held pipe plays nothing until released.

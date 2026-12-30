@@ -439,8 +439,8 @@ void accessibility_rows(const MenuState& s, std::vector<MenuRow>& out) {
                                 "En un dueto con un Lokomo, la Flauta Terrenal toca tu parte sola.")));
         MenuRow fb = toggle(kRowFluteButtons, "flute.buttons", tr("Flute buttons", "Botones de la flauta"),
                             s.flute_buttons_ok ? s.flute_buttons : false,
-                            tr("Each pipe has its own button, shown on the pipes, duet notes and song stones.",
-                               "Cada tubo tiene su botón, mostrado en los tubos, las notas del dueto y las piedras musicales."));
+                            tr("Each pipe has its own button, shown on the pipes.",
+                               "Cada tubo tiene su botón, mostrado en los tubos."));
         if (!s.flute_buttons_ok) {
             fb.enabled = {true, false};
             fb.reason = tr("USA release only: flute hooks are missing on this Europe ROM.",

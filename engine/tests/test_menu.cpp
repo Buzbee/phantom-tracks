@@ -645,7 +645,7 @@ void carried_rows() {
         };
         const std::vector<int> text{kRowItemHold, kRowHdText, kRowSubtitles, kRowMinimapHints, kRowVehicleHints, kRowButtonText, kRowButtonIcons,
                                     kRowActionPrompt, kRowPromptStyle};
-        std::vector<int> ph{kRowAutoPuzzles, kRowFishing, kRowAutoHourglass}, st{kRowAutoBlow, kRowAutoDuet};
+        std::vector<int> ph{kRowAutoPuzzles, kRowFishing, kRowAutoHourglass}, st{kRowAutoBlow, kRowAutoDuet, kRowFluteButtons};
         ph.insert(ph.end(), text.begin(), text.end());
         st.insert(st.end(), text.begin(), text.end());
         MenuState other = s;

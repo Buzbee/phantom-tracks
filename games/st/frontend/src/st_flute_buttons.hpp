@@ -98,6 +98,10 @@ int resolve_pipe_pad(int pipe, const ntr::ButtonMap& map, const PipeTable& table
 // Guaranteed to never collide with any of the 6 resolved pipe buttons (never leaves the player without a way out).
 int resolve_back_pad(const ntr::ButtonMap& map, const PipeTable& table = kDefaultLayout);
 
+// The DS buttons a controller's button is while the flute is out: a pipe's none (it only plays its pipe), the back
+// button's B, any other its own `bits`.
+uint32_t flute_pad_bits(int pad, uint32_t bits, const ntr::ButtonMap& map, const PipeTable& table = kDefaultLayout);
+
 // Resolves which keyboard scancode plays `pipe` (defaults to 1..6 from `table`).
 int resolve_pipe_key(int pipe, const ntr::ButtonMap& map, const PipeTable& table = kDefaultLayout);
 
@@ -241,8 +245,8 @@ std::array<PipeSpot, kPipeCount> find_upper_pipe_spots(const std::vector<ntr::Ob
 // Reads the mouthpiece indicator on the upper screen (tiles 64, 68, 72 near x 124, palette 2..7) -> pipe 0..5, or -1.
 int find_mouthpiece_pipe(const std::vector<ntr::ObjRect>& top_objs);
 
-// Reads the touch-screen (engine B, screen 1) pipe sprites of palette 14 along the arc (~37 px apart).
-// Matches visible sprites to pipes 0..5 in left-to-right order when all 6 are found or anchored by `mouthpiece_pipe`.
+// Reads the touch-screen (engine B, screen 1) pipe tops: 64x64 sprites, tile 40, palettes 2..7 for pipes 0..5. They
+// move with the slide (measured in the USA release: x0 3, 40, 77, 113, 150, 187 at rest).
 std::array<PipeSpot, kPipeCount> find_touch_pipe_spots(const std::vector<ntr::ObjRect>& touch_objs,
                                                        float badge_y_offset = 24.0f, float badge_radius = 9.0f);
 

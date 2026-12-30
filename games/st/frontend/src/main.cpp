@@ -3951,8 +3951,7 @@ private:
                     }
                 }
                 if (v.bottom_shown) {
-                    auto spots = st::flute_buttons::find_touch_pipe_spots(touch_objs);
-                    if (!st::flute_buttons::any_pipe_visible(spots)) spots = st::flute_buttons::compute_pipe_spots(st::flute_slide());
+                    const auto spots = st::flute_buttons::find_touch_pipe_spots(touch_objs);
                     for (const st::flute_buttons::PipeSpot& sp : spots) {
                         if (!sp.visible) continue;
                         const auto wp = st::flute_buttons::ds_to_window(v, 1, sp.ds_x, sp.ds_y, extra, frame.wide_layer, flute_single);
@@ -7136,7 +7135,9 @@ int main(int argc, char** argv) {
                     if (const uint32_t v = on_train ? ntr::vehicle_pad_bits(settings.train_binds, ntr::VehicleSet::Train, b) : 0)
                         train_tap |= v, train_tap_until = SDL_GetTicks() + 50;
                     if (!(on_train && ntr::vehicle_pad_bits(settings.train_binds, ntr::VehicleSet::Train, b))) {  // (on the train: the train's)
-                        const uint32_t bits = pad_button_bit(play, b);
+                        uint32_t bits = pad_button_bit(play, b);
+                        if (!menu.open && shared.flute_active.load() && shared.flute_buttons.load() && !shared.flute_text_box.load())
+                            bits = st::flute_buttons::flute_pad_bits(b, bits, settings.buttons);
                         shared.pressed |= bits & ~ntr::MenuChord::kBoth;
                         menu_chord.press(bits);  // (Select and Start: the game's once they are not the menu's)
                     }
@@ -7465,13 +7466,13 @@ int main(int argc, char** argv) {
             pad_buttons |= gamepad_buttons(p, true, play, train_binds);  // (its buttons, never its stick)
         }
         if (!menu_open && shared.flute_active.load() && shared.flute_buttons.load() && !shared.flute_text_box.load()) {
-            const int back_pad = st::flute_buttons::resolve_back_pad(settings.buttons);
-            bool back_down = false;
-            for (SDL_Gamepad* p : pads) {
-                if (back_pad >= 0 && ntr::pad_down(p, back_pad)) { back_down = true; break; }
-            }
-            if (back_down) pad_held |= ntr::KeyB, pad_buttons |= ntr::KeyB;
-            else pad_held &= ~uint32_t(ntr::KeyB), pad_buttons &= ~uint32_t(ntr::KeyB);
+            // (as in the button's event: a pipe's button is no face button, the back button is B)
+            constexpr uint32_t kFace = ntr::KeyA | ntr::KeyB | ntr::KeyX | ntr::KeyY;
+            uint32_t face = 0;
+            for (SDL_Gamepad* p : pads)
+                for (int b = 0; b < ntr::kPadCount; b++)
+                    if (ntr::pad_down(p, b)) face |= st::flute_buttons::flute_pad_bits(b, pad_button_bit(play, b), settings.buttons) & kFace;
+            pad_held = (pad_held & ~kFace) | face, pad_buttons = (pad_buttons & ~kFace) | face;
         }
         {  // the train's actions held: its own buttons and keys (vehicle_binds.hpp)
             uint32_t tb = 0;
@@ -7817,7 +7818,7 @@ int main(int argc, char** argv) {
         if (pipe < 0 && shared.flute_active.load() && !menu_open) {
             pipe = st::flute_buttons::pipe_from_keys(
                 [&](int sc) { return sc > 0 && sc < SDL_SCANCODE_COUNT && keys[sc]; }, settings.buttons, true,
-                st::flute_buttons::kDefaultLayout, fb_text_box);
+                st::flute_buttons::kDefaultLayout, fb_active && fb_text_box);
         }
         shared.flute_pipe = pipe;
         // The lid: closed while the Lid key is held (or the pad's Lid button is on); a tap's pulse is the runtime's.

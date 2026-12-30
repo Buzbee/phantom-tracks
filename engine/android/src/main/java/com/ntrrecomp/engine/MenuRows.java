@@ -357,7 +357,7 @@ final class MenuRows {
                 "In a duet with a Lokomo, the Spirit Flute plays your part by itself. The flute's song drawer has "
                         + "the same switch.", false, ST, "");
         add("flute.buttons", ACCESSIBILITY, MAIN, "", "Flute buttons", TOGGLE,
-                "Each pipe has its own button, shown on the pipes, duet notes and song stones.", false, ST, "");
+                "Each pipe has its own button, shown on the pipes.", false, ST, "");
         add("controls.item_hold", ACCESSIBILITY, "", "Item ready (L / R)", CHOICE,
                 "Hold: the item is ready while L or R is held. Toggle: a press makes it ready until the next.");
         add("display.hd_text", ACCESSIBILITY, "TEXT AND HINTS", "HD text", TOGGLE,
