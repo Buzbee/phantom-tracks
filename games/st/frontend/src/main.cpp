@@ -3931,6 +3931,7 @@ private:
                 draw_pointer(v.bottom, layer_wide(1) ? text_extra : 0, hint_keys, hud_moves, hud_move_count);
         }
         if (!flute_single) draw_vehicle_zones();  // (Top and peek too: controls without a touch picture)
+        std::array<uint32_t, 6> flute_spots{};  // (the pipes' buttons, for a finger: pad_input.hpp)
         if (ntr::pad::flute_buttons.load() && s_.flute_buttons_ok.load() && !far_drawn) {
             const auto dev = st::flute_buttons::InputDevice(s_.flute_input_device.load());
             const auto fam = ntr::icons::Family(s_.flute_pad_family.load());
@@ -3974,13 +3975,17 @@ private:
                     }
                 }
                 if (v.bottom_shown) {
-                    const auto spots = st::flute_buttons::find_touch_pipe_spots(touch_objs);
+                    // (played by touch the buttons are for a finger: larger)
+                    const float ds_r = dev == st::flute_buttons::InputDevice::Touch ? 12.0f : 9.0f;
+                    const auto spots = st::flute_buttons::find_touch_pipe_spots(touch_objs, 24.0f, ds_r);
                     for (const st::flute_buttons::PipeSpot& sp : spots) {
                         if (!sp.visible) continue;
                         const auto wp = st::flute_buttons::ds_to_window(v, 1, sp.ds_x, sp.ds_y, extra, frame.wide_layer, flute_single);
                         if (!wp.visible) continue;
-                        const float r = std::max(7.0f, 9.0f * std::min(wp.scale_x, wp.scale_y));
-                        st::flute_buttons::draw_badge(*gl_, wp.x, wp.y, r, label_for(sp.pipe));
+                        const float scale = std::min(wp.scale_x, wp.scale_y);
+                        st::flute_buttons::draw_badge(*gl_, wp.x, wp.y, std::max(7.0f, ds_r * scale), label_for(sp.pipe));
+                        flute_spots[size_t(sp.pipe)] = uint32_t(std::max(1.0f, wp.x)) << 16 | (uint32_t(wp.y) & 0xFFFFu);
+                        ntr::pad::flute_spot_reach = int(18.0f * scale);  // (half the way to the next pipe)
                     }
                 }
             }
@@ -3997,6 +4002,7 @@ private:
                 }
             }
         }
+        for (size_t i = 0; i < flute_spots.size(); i++) ntr::pad::flute_spots[i] = flute_spots[i];
         if (single && single_hints_)  // (the key hints beside the minimap: "Map", "Hide")
             ntr::draw_mini_hints(*gl_, single_, view.minimap, hint_keys, hint_hits, single_.mini_shown ? hint_fade_.shown() : 1.0f,
                                   view.minimap_hints, corner_item_.rect(v.bottom, layer_wide(1) ? text_extra : 0, touch_moves, touch_move_count));

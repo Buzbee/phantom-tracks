@@ -425,7 +425,7 @@ if(TARGET SDL3::Headers)
 endif()
 
 # Spirit Flute per-pipe buttons, staff note replacement, song stone tracker and layout mapping (st_flute_buttons.hpp).
-add_executable(test_flute_buttons test_flute_buttons.cpp
+add_executable(test_flute_buttons test_flute_buttons.cpp ${NTR_ENGINE_DIR}/frontend/src/pad_input.cpp
                ${NTR_GAME_DIR}/frontend/src/st_flute_buttons.cpp
                ${NTR_GAME_DIR}/frontend/src/st_actions.cpp
                ${NTR_ENGINE_DIR}/frontend/src/button_map.cpp

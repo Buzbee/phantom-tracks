@@ -10,6 +10,7 @@
 #include "layout.hpp"
 #include "menu_model.hpp"
 #include "obj_rect.hpp"
+#include "pad_input.hpp"
 #include "st_actions.hpp"
 #include "st_flute_buttons.hpp"
 #define STB_TRUETYPE_IMPLEMENTATION
@@ -172,6 +173,21 @@ void test_pipe_sprites_and_slide_bounds() {
     // Extreme slide clips off-screen pipes.
     const auto extreme = compute_pipe_spots(300, params);
     for (const PipeSpot& s : extreme) assert(!s.visible);
+}
+
+void test_finger_on_a_pipe() {
+    using namespace ntr::pad;
+    assert(flute_pipe_at(100, 500) == -1);  // (none drawn)
+    for (uint32_t i = 0; i < 6; i++) flute_spots[i] = (100 + 140 * i) << 16 | 500u;
+    flute_spot_reach = 68;
+    for (int i = 0; i < 6; i++) {
+        assert(flute_pipe_at(float(100 + 140 * i), 500) == i);
+        assert(flute_pipe_at(float(100 + 140 * i) + 60, 440) == i);
+        assert(flute_pipe_at(float(100 + 140 * i), 580) == -1);  // (below the button: the game's)
+    }
+    flute_spots[5] = 0;  // (slid off the screen)
+    assert(flute_pipe_at(800, 500) == -1 && flute_pipe_at(660, 500) == 4);
+    for (auto& s : flute_spots) s = 0;
 }
 
 void test_buttons_to_pipes_back_safety_and_duet_gate() {
@@ -458,6 +474,7 @@ int main() {
     test_note_to_button_and_unknown_diamond();
     test_layout_table_swap_and_alt_table();
     test_pipe_sprites_and_slide_bounds();
+    test_finger_on_a_pipe();
     test_buttons_to_pipes_back_safety_and_duet_gate();
     test_rael_first_notes_after_pipe_0();
     test_song_stone_all_five_songs_and_clearing();

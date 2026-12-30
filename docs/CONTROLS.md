@@ -471,7 +471,7 @@ Adventure menu off) Start for the game's own Menu bar all work, to take the flut
 | Controller | D-pad Left | D-pad Up | D-pad Right | Left face (Y / X / Square) | Top face (X / Y / Triangle) | Right face (A / B / Circle) |
 | Keyboard | 1 | 2 | 3 | 4 | 5 | 6 |
 
-Bottom face (B / A / Cross) always steps back from the flute. The left stick still slides, L and R still blow, and touch/mouse still work. On a phone with no controller, six round buttons (1 to 6) appear clear of the pipes, back arrow and SONGS.
+Bottom face (B / A / Cross) always steps back from the flute. The left stick still slides, L and R still blow, and touch/mouse still work. On a phone the pictures on the pipes are buttons too: a finger on one plays that pipe, anywhere else on the flute works as before. They are the numbers 1 to 6, or a connected controller's own buttons.
 
 Auto Duet is a setting (Accessibility), off by default. With no gamepad and Controls on Auto, 1 to 6, M and
 the mouse are the flute controls.

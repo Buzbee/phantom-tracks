@@ -266,6 +266,9 @@ public final class NativeInput {
     /** Per-pipe flute buttons and visual prompts (Flute buttons, default off). */
     public static native void nativeSetFluteButtons(boolean on);
 
+    /** Flute buttons: the pipe (0..5) whose button is drawn at x, y of the game's window, -1: none. */
+    public static native int nativeFlutePipeAt(float x, float y);
+
     /** True when this ROM release has the flute hooks required for Flute buttons. */
     public static native boolean nativeFluteButtonsOk();
 
