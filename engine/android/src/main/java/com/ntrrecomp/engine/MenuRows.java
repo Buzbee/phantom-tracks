@@ -177,6 +177,14 @@ final class MenuRows {
         add("graphics.fixes", GRAPHICS, "3D", "3D fixes", CHOICE,
                 "Seams: fewer gaps between the 3D's polygons (GPU renderers). Warp: steadier textures on surfaces the "
                         + "camera looks along.");
+        add("graphics.stereo", GRAPHICS, "", "Stereoscopic 3D", CHOICE,
+                "Draws the 3D scene once for each eye, side by side in the window, for 3D TVs, VR viewers and AR "
+                        + "glasses. The HUD and the touch screen stay on the screen plane. SbS squeezes each eye's picture "
+                        + "into half the window; SbS Full draws it for a half of the window's own shape (a 32:9 window, "
+                        + "two 16:9 eyes).");
+        add("graphics.stereo_depth", GRAPHICS, "", "3D depth", CHOICE,
+                "How far apart the two eyes' pictures are. The screen plane sits at the scene's average depth: nearer "
+                        + "things come out of the screen, farther ones go behind it. Start low.");
         add("graphics.frame_rate", GRAPHICS, MAIN, "", "3D frame rate", CHOICE,
                 "Smoother 3D motion: each new 3D scene is blended with the one before, so the game's 30 fps 3D moves "
                         + "faster. Off: as the game draws it. One frame more lag, and more work: on phones already "

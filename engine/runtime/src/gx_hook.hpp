@@ -16,6 +16,12 @@ extern bool FfccGxReplaying;
 // full-screen viewport by it, and the OpenGL renderer's 3D texture, engine A's 2D (sprites, composite) and the final
 // output follow (with the 256 DS pixels in the middle). Set before the renderer is made.
 extern int FfccWideExtra;
+// Stereoscopic 3D (third_party/CMakeLists.txt, GPU3D_OpenGL.cpp): an eye's half separation and the zero-parallax plane's W,
+// drawing a frame again for the other eye, and the sum and count of the scene's perspective vertices' W.
+extern float FfccStereo[2];
+extern bool FfccStereoForce;
+extern double FfccStereoWSum;
+extern unsigned FfccStereoWCount;
 // The HUD (engine A's sprite clusters at the screen's side edges): moved to the edges of the wide picture when
 // FfccHudEdges, and scaled by FfccHudScale percent about the screen's corner.
 extern int FfccHudEdges, FfccHudScale;

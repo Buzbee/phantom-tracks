@@ -364,6 +364,12 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeResetAchievemen
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFixes)(JNIEnv*, jclass, jint fixes) {
     ntr::pad::fixes.store(std::clamp(int(fixes), 0, 3));
 }
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetStereo)(JNIEnv*, jclass, jint mode) {
+    ntr::pad::stereo.store(std::clamp(int(mode), 0, 2));
+}
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetStereoDepth)(JNIEnv*, jclass, jint depth) {
+    ntr::pad::stereo_depth.store(std::clamp(int(depth), 1, 10));
+}
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetUiSpanish)(JNIEnv*, jclass, jboolean on) {
     ntr::set_ui_spanish(on != JNI_FALSE);

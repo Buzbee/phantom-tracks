@@ -9,6 +9,7 @@
 
 namespace melonDS {
 extern int FfccTranslucentDepth;  // (third_party/CMakeLists.txt: the depth given to post() has the translucent polygons)
+extern float FfccStereo[2];  // (the eye being drawn: its half separation, 0 when it is not an eye)
 extern unsigned FfccDofBackTex, FfccDofAlphaTex;  // (and the opaque depth, the frontmost translucent alpha; 0: none)
 }
 
@@ -261,6 +262,54 @@ void main() {
 }
 )";
 
+// Stereoscopic 3D: the scene's vertices move sideways for each eye (third_party/CMakeLists.txt), and where the polygons no longer
+// meet the 3D picture has a pixel with no polygon (alpha 0), which shows the 2D layer under the 3D (the ocean) as a thin line
+// along a seam or a strip at the picture's edge. A pixel like that between two covered ones within a few pixels (across, or up
+// and down) takes their colours, and one at the left or right edge, the nearest covered one inwards. Pixels elsewhere stay.
+constexpr const char* kFillFragment = R"(
+in vec2 uv;
+out vec4 color;
+uniform sampler2D uColor;
+uniform float uCrack;  // how many pixels across a crack can be
+uniform float uEdge;   // how many pixels from the left or right edge a gap can be
+const int kSteps = 16;
+
+// The nearest covered pixel from p along dir: its colour, and how far it is (w: 0 when there is none within limit).
+vec4 reach(ivec2 p, ivec2 dir, float limit, ivec2 size) {
+    float stride = max(1.0, limit / float(kSteps));
+    for (int i = 1; i <= kSteps; i++) {
+        float d = floor(float(i) * stride);
+        if (d > limit) break;
+        ivec2 q = p + dir * int(d);
+        if (q.x < 0 || q.y < 0 || q.x >= size.x || q.y >= size.y) break;
+        vec4 t = texelFetch(uColor, q, 0);
+        if (t.a > 0.0) return vec4(t.rgb, d);
+    }
+    return vec4(0.0);
+}
+
+void main() {
+    ivec2 p = ivec2(gl_FragCoord.xy);
+    vec4 c = texelFetch(uColor, p, 0);
+    ivec2 size = textureSize(uColor, 0);
+    if (c.a > 0.0) { color = c; return; }
+    vec4 l = reach(p, ivec2(-1, 0), uCrack, size), r = reach(p, ivec2(1, 0), uCrack, size);
+    vec4 u = reach(p, ivec2(0, 1), uCrack, size), d = reach(p, ivec2(0, -1), uCrack, size);
+    float across = l.w > 0.0 && r.w > 0.0 ? l.w + r.w : 1e9, updown = u.w > 0.0 && d.w > 0.0 ? u.w + d.w : 1e9;
+    if (across < 1e9 && across <= updown) { color = vec4(mix(l.rgb, r.rgb, l.w / across), 1.0); return; }
+    if (updown < 1e9) { color = vec4(mix(u.rgb, d.rgb, u.w / updown), 1.0); return; }
+    if (float(p.x) < uEdge) {
+        vec4 e = reach(p, ivec2(1, 0), uEdge, size);
+        if (e.w > 0.0) { color = vec4(e.rgb, 1.0); return; }
+    }
+    if (float(size.x - 1 - p.x) < uEdge) {
+        vec4 e = reach(p, ivec2(-1, 0), uEdge, size);
+        if (e.w > 0.0) { color = vec4(e.rgb, 1.0); return; }
+    }
+    color = c;
+}
+)";
+
 GLuint compile(GLenum type, const char* common, const char* body) {
     const GLuint s = glCreateShader(type);
     const char* parts[3] = {kHeader, common, body};
@@ -327,8 +376,9 @@ void GlCinema::release() {
     if (copy_tex_) glDeleteTextures(1, &copy_tex_);
     if (tile_tex_) glDeleteTextures(1, &tile_tex_);
     if (focus_program_) glDeleteProgram(focus_program_);
+    if (fill_program_) glDeleteProgram(fill_program_);
     if (focus_tex_[0]) glDeleteTextures(3, focus_tex_);
-    program_ = tile_program_ = focus_program_ = vao_ = fb_ = copy_fb_ = copy_tex_ = tile_tex_ = 0;
+    program_ = tile_program_ = focus_program_ = fill_program_ = vao_ = fb_ = copy_fb_ = copy_tex_ = tile_tex_ = 0;
     focus_tex_[0] = focus_tex_[1] = focus_tex_[2] = 0;
     w_ = h_ = tile_w_ = tile_h_ = 0;
 }
@@ -363,6 +413,10 @@ bool GlCinema::ensure(int w, int h, int tile) {
         focus_tex_[2] = make_texture(1, 1, GL_NEAREST);
         focus_fresh_ = true;
     }
+    if (stereo_fill && !fill_program_ && !fill_failed_) {
+        fill_program_ = link(kFillFragment);
+        if (!fill_program_) fill_failed_ = true;
+    }
     if (w != w_ || h != h_) {
         if (copy_tex_) glDeleteTextures(1, &copy_tex_);
         copy_tex_ = make_texture(w, h, GL_LINEAR);
@@ -378,7 +432,8 @@ bool GlCinema::ensure(int w, int h, int tile) {
 }
 
 void GlCinema::post(unsigned color, unsigned depth, int w, int h, int scale) {
-    if (!active() || w <= 0 || h <= 0) return;
+    const bool fill = stereo_fill && std::fabs(melonDS::FfccStereo[0]) > 0.0f;
+    if ((!active() && !fill) || w <= 0 || h <= 0) return;
     // The GL state the 3D renderer and the compositor after it rely on.
     GLint fb_draw = 0, fb_read = 0, program = 0, vao = 0, tex0 = 0, tex1 = 0, tex2 = 0, tex3 = 0, active_tex = 0;
     GLint viewport[4] = {}, sampler0 = 0, sampler1 = 0, sampler2 = 0, sampler3 = 0;
@@ -415,7 +470,7 @@ void GlCinema::post(unsigned color, unsigned depth, int w, int h, int scale) {
     // (A tile at least as wide as the largest blur: the 3 x 3 tiles around a pixel hold all that can reach it.)
     const int tile = std::max(8, int(std::ceil(5.0f * float(std::max(scale, 1)))));
     if (radius <= 0) focus_fresh_ = true;
-    if (ensure(w, h, tile)) {
+    if (active() && ensure(w, h, tile)) {
         glDisable(GL_SCISSOR_TEST);
         glDisable(GL_DEPTH_TEST);
         glDisable(GL_STENCIL_TEST);
@@ -522,6 +577,32 @@ void GlCinema::post(unsigned color, unsigned depth, int w, int h, int scale) {
             glUniform3fv(glGetUniformLocation(program_, "uSpots"), kMaxSpots, pts);
             glUniform1i(glGetUniformLocation(program_, "uSpotCount"), n);
         }
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+    if (fill && ensure(w, h, 8) && fill_program_) {
+        glDisable(GL_SCISSOR_TEST);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_STENCIL_TEST);
+        glDisable(GL_BLEND);
+        glColorMaski(0, GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        glBindVertexArray(vao_);
+        const GLenum attachment = GL_COLOR_ATTACHMENT0;
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, copy_fb_);
+        glFramebufferTexture2D(GL_READ_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fb_);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, copy_tex_, 0);
+        glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_FRAMEBUFFER, fb_);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
+        glDrawBuffers(1, &attachment);
+        glViewport(0, 0, w, h);
+        glUseProgram(fill_program_);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, copy_tex_);
+        glBindSampler(0, 0);
+        glUniform1i(glGetUniformLocation(fill_program_, "uColor"), 0);
+        glUniform1f(glGetUniformLocation(fill_program_, "uCrack"), 2.0f * float(std::max(scale, 1)) + 1.0f);
+        glUniform1f(glGetUniformLocation(fill_program_, "uEdge"), 0.06f * float(w));
         glDrawArrays(GL_TRIANGLES, 0, 3);
     }
 

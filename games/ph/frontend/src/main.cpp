@@ -170,6 +170,16 @@ namespace fs = std::filesystem;
 using ntr::Layout;
 
 namespace {
+// The menu is drawn into each eye's picture with stereoscopic 3D on, side by side in the window: the mouse's place in the
+// half it is in is its place in the menu.
+float menu_x(float x, int stereo, float window_w) {
+    if (stereo == 0 || window_w <= 1.0f) return x;
+    const float half = window_w * 0.5f;
+    return std::fmod(x, half) * 2.0f;
+}
+}  // namespace
+
+namespace {
 
 #ifndef __ANDROID__
 // The trophy icons' download (trophy_icons.hpp; the Trophies tab): its progress, a count that goes up each time new
@@ -390,6 +400,8 @@ struct Settings {
     bool wide = false;    // widescreen, 16:9 (a test; GPU and Compute renderers)
     int wide_mode = 1;    // 1: 16:9, 2: 21:9, 3: 16:10
     int tex_filter = 0;   // 3D texture filter (GPU/Compute): 0 Off, 1 Smooth, 2..4 xBR 2x..4x, 5..7 HQ2x..4x
+    int stereo = 0;       // stereoscopic 3D (OpenGL renderer): 0 Off, 1 side by side (squeezed), 2 side by side full
+    int stereo_depth = 4; // its depth, 1 to 10
     int fixes = 0;        // 3D fixes, bits: 1 fewer seams (GPU renderer's better polygons), 2 stable textures (no warp)
     int language = kLangAuto;  // DS firmware language: -1 auto (system locale), 0-5 explicit DS code
     int clock = -1;            // DS clock (Runtime::set_clock): -1 Real (local time), 0-23 today at that hour
@@ -458,6 +470,8 @@ Settings load_settings(const fs::path& p) {
         else if (k == "stick") s.stick = v == "1";
         else if (k == "wide") s.wide = v == "1";
         else if (k == "wide_mode") s.wide_mode = std::clamp(std::atoi(v.c_str()), 1, 3);
+        else if (k == "stereo") s.stereo = std::clamp(std::atoi(v.c_str()), 0, 2);
+        else if (k == "stereo_depth") s.stereo_depth = std::clamp(std::atoi(v.c_str()), 1, 10);
         else if (k == "tex_filter") {
             s.tex_filter = std::clamp(std::atoi(v.c_str()), 0, 7);
             has_tex_filter = true;
@@ -552,6 +566,8 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "stick=" << (s.stick ? 1 : 0) << "\n";
     f << "wide=" << (s.wide ? 1 : 0) << "\n";
     f << "wide_mode=" << s.wide_mode << "\n";
+    f << "stereo=" << s.stereo << "\n";
+    f << "stereo_depth=" << s.stereo_depth << "\n";
     f << "tex_filter=" << s.tex_filter << "\n";
     f << "fixes=" << s.fixes << "\n";
     f << "language=" << language_name(s.language) << "\n";
@@ -2085,12 +2101,18 @@ private:
         // (Off by default: Spirit Tracks' fix for the gap its tall split view leaves between the screens. On with
         // --join-screens / join_screens=1 to see whether Phantom Hourglass's opening needs it.)
         ffcc_join_screens = dual_3d_ && s_.join_screens.load() ? 1 : 0;
-        if (count_game_frame && extra > 0 && frame.gl_texture && (moved || dual_3d_)) gl_->hold_wide(frame);
+        // (Stereoscopic 3D keeps each eye's own pictures: the left eye's pass decides, the right eye's follows it.)
+        // (The right eye keeps its picture on the same frames the left eye did, not on every picture drawn between them.)
+        if (count_game_frame) hold_pending_ = hold_wanted_ = extra > 0 && frame.gl_texture && (moved || dual_3d_);
+        const bool hold_now = draw_eye_ > 0 ? hold_pending_ : (count_game_frame && hold_wanted_);
+        if (draw_eye_ > 0) hold_pending_ = false;
+        if (hold_now && frame.gl_texture) gl_->hold_wide(frame);
         const auto layer_wide = [&](int layer) { return extra > 0 && (dual_3d_ || layer == frame.wide_layer); };
         const auto layer_held = [&](int layer) { return dual_3d_ && layer != frame.wide_layer; };
 
         int w = 0, h = 0;
         SDL_GetWindowSizeInPixels(window_, &w, &h);
+        if (draw_eye_ >= 0 && draw_eye_full_) w /= 2;  // (stereoscopic 3D: an eye's picture is half the window's width)
         const float ui = std::max(1.0f, SDL_GetWindowDisplayScale(window_));
         s_.wide_extra = extra;
         s_.wide_layer = dual_3d_ ? 2 : frame.wide_layer;
@@ -2727,6 +2749,8 @@ private:
             ms.wide = view.wide;
             ms.wide_mode = view.wide_mode;
             ms.textures = view.tex_filter;
+            ms.stereo = view.stereo;
+            ms.stereo_depth = view.stereo_depth;
             ms.fixes = view.fixes;
             ms.frame_rate = view.frame_rate;
             ms.interp = view.frame_rate > 0 || view.interp;
@@ -2780,7 +2804,7 @@ private:
             ms.rom_name = s_.rom_name;
             ms.fps_now = float(ntr::pad::game_fps10.load()) / 10.0f;
             const int layer = view.layout == Layout::Top ? 0 : 1;  // the screen the player looks at
-            menu.draw(*gl_, ms, float(w), float(h), ui, menu_art_, SDL_GetTicks(),
+            menu.draw(*gl_, ms, float(w), float(h), ui, menu_art_, draw_eye_ >= 0 && pair_ticks_ ? pair_ticks_ : SDL_GetTicks(),
                       [&](int slot, const ntr::Rect& r) { gl_->thumbnail(slot, layer, r); }, &menu_motion_);
         } else {
             menu_motion_ = {};
@@ -2844,10 +2868,15 @@ private:
                    !s_.state_save.load() && !s_.state_load.load() && !s_.restart.load();
         };
         if (hold() && have_last_) {
+            // The picture is drawn again at the display's rate here (a swap each vertical blank), not as often as the loop
+            // can: the game itself paces its pictures, and swaps with no wait would tear the menu against a screen that
+            // moves, such as glasses that hold the picture in place as the head turns.
+            if (gl_) SDL_GL_SetSwapInterval(1);
             while (hold()) {
-                if (gl_) draw(last_, false);
+                if (gl_) draw_held();
                 SDL_Delay(gl_ ? 1 : 16);
             }
+            if (gl_) SDL_GL_SetSwapInterval(0);
             next_ = {}, perf_end_ = {};
         }
     }
@@ -2863,6 +2892,36 @@ private:
     // every picture, the first of a frame too, has its 3D from render_between(), so the 3D is always the same time
     // behind; otherwise the frame as it is.
     void present(const ntr::Frame& frame, double x, bool game_frame) {
+        // Stereoscopic 3D (OpenGL renderer): the scene drawn for each eye, and the picture once for each (draw_eye_), side by
+        // side in the window (GlPresenter::stereo_eye).
+        // The two-screen 3D (the title, cutscenes) too: each eye keeps its own held picture of the other screen.
+        int stereo = 0, depth = 4;
+        {
+            std::lock_guard<std::mutex> lock(s_.view_mutex);
+            stereo = s_.view.stereo, depth = s_.view.stereo_depth;
+        }
+        if (rt_) rt_->set_stereo(frame.gl_texture && stereo ? float(depth) * 0.005f : 0.0f, 1.0f);
+        last_stereo_ = false;
+        if (stereo && frame.gl_texture && rt_) {
+            const unsigned left = rt_->render_eye(0, x), right = rt_->render_eye(1, x);
+            if (left && right) {
+                last_eye_tex_[0] = left, last_eye_tex_[1] = right, last_stereo_ = true;
+                last_eye_layer_ = rt_->eye_wide_layer();
+                gl_->stereo_margin(0.002f, 0.002f);
+                pair_ticks_ = SDL_GetTicks();
+                for (int eye = 0; eye < 2; eye++) {
+                    ntr::Frame seen = frame;
+                    seen.gl_texture = eye ? right : left;
+                    seen.wide_layer = rt_->eye_wide_layer();  // (the eye's picture has its own screen order)
+                    draw_eye_ = eye, draw_eye_full_ = stereo == 2;
+                    gl_->stereo_eye(eye);
+                    draw(seen, game_frame && eye == 0);
+                }
+                gl_->stereo_eye(-1);
+                draw_eye_ = -1;
+                return;
+            }
+        }
         const unsigned tex = rt_ && !dual_3d_ && rt_->video().display_rate ? rt_->render_between(x) : 0;
         if (!tex) {
             draw(frame, game_frame);
@@ -2871,6 +2930,31 @@ private:
         ntr::Frame between = frame;
         between.gl_texture = tex;
         draw(between, game_frame);
+    }
+
+    // The last picture drawn again with the menu over it (the pause in this menu): with stereoscopic 3D on, once for each eye
+    // from the eyes' last pictures, as present() draws them, else as it is.
+    void draw_held() {
+        int stereo = 0;
+        {
+            std::lock_guard<std::mutex> lock(s_.view_mutex);
+            stereo = s_.view.stereo;
+        }
+        if (stereo && last_stereo_ && last_.gl_texture && last_eye_tex_[0] && last_eye_tex_[1]) {
+            pair_ticks_ = SDL_GetTicks();
+            for (int eye = 0; eye < 2; eye++) {
+                ntr::Frame seen = last_;
+                seen.gl_texture = last_eye_tex_[eye];
+                seen.wide_layer = last_eye_layer_;
+                draw_eye_ = eye, draw_eye_full_ = stereo == 2;
+                gl_->stereo_eye(eye);
+                draw(seen, false);
+            }
+            gl_->stereo_eye(-1);
+            draw_eye_ = -1;
+            return;
+        }
+        draw(last_, false);
     }
 
     // 3D at 120-240 Hz: the pictures between this emulated frame and the next, while pace() waits. They are drawn on a
@@ -2891,6 +2975,13 @@ private:
         }
     }
 
+    // The last picture's two eyes, for the menu's pause (draw_held), which draws the held picture again.
+    unsigned last_eye_tex_[2] = {0, 0};
+    int last_eye_layer_ = 1;         // the screen engine A was on in them
+    bool last_stereo_ = false;
+    uint64_t pair_ticks_ = 0;     // the menu's clock for both eyes of a picture: one moment, or its animation shifts one eye from the other
+    int draw_eye_ = -1;           // stereoscopic 3D: the eye being drawn (-1: not stereo), and whether its picture is half the window's
+    bool draw_eye_full_ = false;  // width (SbS Full) rather than the whole window's (squeezed)
     double display_hz_ = 0;  // 3D at the display's rate: 120, 144, 165 or 240 pictures a second (0: off, or 60)
     std::array<int, 2> cinema_sent_{0, 0};
     std::chrono::steady_clock::time_point next_sub_{};  // the next picture between frames (present_between)
@@ -2934,6 +3025,8 @@ private:
     int last_wide_layer_ = -1;    // two-screen 3D: the screen engine A was on last frame,
     int dual_run_ = 0;            // frames in a row it changed screens,
     int dual_still_ = 0;          // frames since it last did,
+    bool hold_pending_ = false;   // the left eye's pass kept its pictures: the right eye's follows
+    bool hold_wanted_ = false;    // this frame's pictures are kept for the two-screen 3D (hold_wide()), for the right eye too
     bool dual_3d_ = false;        // and whether the game is drawing its 3D on both screens
     ntr::TwoPictures two_pictures_;
     ntr::AutoSettle auto_settle_;
@@ -4474,6 +4567,8 @@ int main(int argc, char** argv) {
         ms.wide_mode = settings.wide_mode;
         ms.textures = settings.tex_filter;
         ms.fixes = settings.fixes;
+        ms.stereo = settings.stereo;
+        ms.stereo_depth = settings.stereo_depth;
         ms.frame_rate = settings.frame_rate;
         ms.interp = settings.frame_rate > 0 || settings.interp;
         ms.cinema_bars = settings.cinema_bars;
@@ -4580,6 +4675,8 @@ int main(int argc, char** argv) {
         if (ms.wide) settings.wide_mode = ms.wide_mode;
         settings.tex_filter = std::clamp(ms.textures, 0, 7);
         settings.fixes = ms.fixes;
+        settings.stereo = std::clamp(ms.stereo, 0, 2);
+        settings.stereo_depth = std::clamp(ms.stereo_depth, 1, 10);
         settings.frame_rate = std::clamp(ms.frame_rate, 0, 5);
         settings.interp = settings.frame_rate > 0;
         settings.cinema_bars = std::clamp(ms.cinema_bars, 0, 2);
@@ -5132,7 +5229,7 @@ int main(int argc, char** argv) {
                         press_from_menu = true;
                         menu.pad_hints = false;
                         ntr::MenuState ms = menu_state();
-                        menu_done(ms, menu.click(e.button.x * density, e.button.y * density, float(win_pw), float(win_ph),
+                        menu_done(ms, menu.click(menu_x(e.button.x * density, settings.stereo, float(win_pw)), e.button.y * density, float(win_pw), float(win_ph),
                                                  ui, ms));
                     } else if (!menu.open && e.button.button == SDL_BUTTON_LEFT && shared.single_now.load() &&
                                !single_map_capture) {  // on the Single minimap?
@@ -5167,7 +5264,7 @@ int main(int argc, char** argv) {
                     menu.pad_hints = false;
                     {
                         const ntr::MenuState ms = menu_state();
-                        menu.hover(e.motion.x * density, e.motion.y * density, float(win_pw), float(win_ph), ui, ms);
+                        menu.hover(menu_x(e.motion.x * density, settings.stereo, float(win_pw)), e.motion.y * density, float(win_pw), float(win_ph), ui, ms);
                     }
                     publish(false);
                     break;
@@ -5691,6 +5788,10 @@ int main(int argc, char** argv) {
         }
         if (const int want = ntr::pad::textures.exchange(-1); want >= 0 && want <= 7 && want != settings.tex_filter)
             settings.tex_filter = want, changed = video = true;
+        if (const int want = ntr::pad::stereo.exchange(-1); want >= 0 && want <= 2 && want != settings.stereo)
+            settings.stereo = want, changed = true;
+        if (const int want = ntr::pad::stereo_depth.exchange(-1); want >= 1 && want <= 10 && want != settings.stereo_depth)
+            settings.stereo_depth = want, changed = true;
         if (const int want = ntr::pad::fixes.exchange(-1); want >= 0 && want <= 3 && want != settings.fixes)
             settings.fixes = want, changed = video = true;
         if (const int want = ntr::pad::cinema_bars.exchange(-1); want >= 0 && want <= 2 && want != settings.cinema_bars)
