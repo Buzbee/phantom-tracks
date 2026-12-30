@@ -153,6 +153,7 @@
 #include "ph_shop.hpp"
 #include "ph_sounds.hpp"
 #include "menu_select.hpp"
+#include "overlay_tap.hpp"
 #include "ph_menus.hpp"
 #include "ph_adventure.hpp"
 #include "ph_adventure_draw.hpp"
@@ -439,7 +440,7 @@ struct Settings {
     int fixes = 0;        // 3D fixes, bits: 1 fewer seams (GPU renderer's better polygons), 2 stable textures (no warp)
     int language = kLangAuto;  // DS firmware language: -1 auto (system locale), 0-5 explicit DS code
     int clock = -1;            // DS clock (Runtime::set_clock): -1 Real (local time), 0-23 today at that hour
-    int autosave = 0;          // minutes of play between autosaves (autosave.hpp; 0: off)
+    int autosave = ntr::kAutosaveDefault;  // minutes of play between autosaves (autosave.hpp; 0: off)
     int autosave_card = 0;     // States: the autosave chosen in the menu (1-3), not a slot to save to (not kept)
     bool menu_pause = true;    // the game waits while the menu is open (Pause in this menu)
     int mouse_cursor = 0;      // the system's cursor over the game (mouse_cursor.hpp): 0 shown, 1 hidden while playing
@@ -7382,7 +7383,7 @@ int main(int argc, char** argv) {
                 case SDL_EVENT_FINGER_CANCELED: {
                     const float fx = e.tfinger.x * float(win_pw), fy = e.tfinger.y * float(win_ph);
                     touch_seen = true;
-                    if ((shared.adventure_open.load() || shared.save_dialog.load()) && !menu_open) {  // (the adventure menu: a finger is its tap)
+                    if (ntr::panel_takes_tap(shared.adventure_open.load(), shared.save_dialog.load(), menu_open)) {  // (the adventure menu: a finger is its tap)
                         if (e.type == SDL_EVENT_FINGER_DOWN) {
                             shared.adventure_tap_x = int(fx), shared.adventure_tap_y = int(fy);
                             shared.adventure_tap = true;
@@ -7598,7 +7599,8 @@ int main(int argc, char** argv) {
                             break;
                         }
                     }
-                    if (!menu.open && (shared.adventure_open.load() || shared.save_dialog.load()) && e.button.button == SDL_BUTTON_LEFT) {
+                    if (e.button.button == SDL_BUTTON_LEFT &&
+                        ntr::panel_takes_tap(shared.adventure_open.load(), shared.save_dialog.load(), menu_open)) {
                         if (e.button.which != SDL_TOUCH_MOUSEID) {  // (a finger is its own tap, above)
                             shared.adventure_tap_x = int(e.button.x * density), shared.adventure_tap_y = int(e.button.y * density);
                             shared.adventure_tap = true;
