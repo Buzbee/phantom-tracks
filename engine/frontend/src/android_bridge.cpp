@@ -212,6 +212,12 @@ extern "C" JNIEXPORT jintArray JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeMenuPictur
     return out;
 }
 
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetTextSpeed)(JNIEnv*, jclass, jint v) {
+    ntr::pad::text_speed.store(v >= 0 && v <= 2 ? v : 0);
+}
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetDizziness)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::dizziness.store(on ? 1 : 0);
+}
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetCannonAssist)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::cannon_assist.store(on ? 1 : 0);
 }
