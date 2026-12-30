@@ -1604,6 +1604,7 @@ public:
         bool zelda_stands = false, zelda_up = false;
         {
             const bool usable = s_.zelda_ok.load();
+            zelda_wait_ &= held, held &= ~zelda_wait_, pressed &= ~zelda_wait_;  // (a menu's A is not hers: he would hop off)
             st::zelda::steer().on = usable;
             const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
             const st::zelda::Mem mem{peek, [this](uint32_t a, uint32_t v) { rt_->poke32(a, v); }};
@@ -2383,7 +2384,7 @@ public:
             wheel_last_key_ = key;
             wheel_free_ = pad_play && gl_ && !s_.europe && !save_flow_.active() && !errand_.active() &&
                           !(overlay_held & ntr::KeySelect) && ((walking && !talking) || listening) && !minigame && !pointing && !seq_busy && !words_up &&
-                          !question_ && !zelda_stands && !choice_.active && !menu_.active && !shop_.active && !last_block_;
+                          !question_ && !st::zelda::items_wait(zelda_out_) && !choice_.active && !menu_.active && !shop_.active && !last_block_;
             // (as the two buttons stand on the touch screen: Left the menu, Right the items; Up the map, Down the travel page)
             dpad_did = dpad_hold_.step(pad_dpad, wheel_free_);
             const int wheel_step = s_.wheel_cycle_step.exchange(0);
@@ -2722,6 +2723,7 @@ public:
         wheel_last_dpad_ = s_.pad_dpad.load(), wheel_last_key_ = s_.wheel_key.load();
         dpad_hold_.seen(scripted ? kWalk : wheel_last_dpad_);
         wheel_stick_rest_ = true;
+        zelda_wait_ = last & (ntr::KeyA | ntr::KeyB | ntr::KeyY);
         showcase_hold_back_.set(last & ~kWalk);  // (what is held now is not the game's until let go; the keys that walk are)
         showcase_touch_eaten_ = true;         // (nor a touch still down)
         next_ = {}, perf_end_ = {};  // (the time open is not a slow frame)
@@ -2838,6 +2840,7 @@ public:
         showcase_last_tab_ = showcase_.tab();
         wheel_last_dpad_ = s_.pad_dpad.load();
         dpad_hold_.seen(scripted ? kDirs : wheel_last_dpad_);  // (a direction still down does nothing more)
+        zelda_wait_ = last_held & (ntr::KeyA | ntr::KeyB | ntr::KeyY);
         showcase_hold_back_.set(last_held & (ntr::KeyStart | ntr::KeySelect | ntr::KeyA | ntr::KeyB | ntr::KeyUp));
         showcase_.close();
         s_.adventure_open = false;
@@ -3081,7 +3084,7 @@ private:
 
         st::zelda::Out z;
         z.active = o.state != PhantomState::Off;
-        z.link_stands = o.takes_stick;
+        z.link_stands = o.takes_stick, z.aboard = z.active && phantom_game_.context().link_riding;
         z.toast = toast;
         z.icons = zi.icons, z.viewed = zi.icons.on_her;
         z.steering = !z.active ? -1 : o.state == PhantomState::ZeldaTacticalPath ? 3 : o.state == PhantomState::ZeldaDirect ? 1 : 0;
@@ -4854,6 +4857,7 @@ private:
     }
     bool last_pad_up_ = false, last_adv_key_ = false;
     bool showcase_uploaded_ = false;  // the atlas given to the presenter (again after its context goes)
+    uint32_t zelda_wait_ = 0;  // the keys down as a panel closed, kept from Phantom Zelda until let go
     ntr::HoldBack showcase_hold_back_;  // the keys down as the panel closed, kept from the game until let go
     st::actions::Layout play_;       // Button actions: what the game still sees of the buttons (st_actions.hpp)
     st::actions::Screen last_screen_ = st::actions::Screen::Other;  // (the debug log's)
