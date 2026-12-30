@@ -7173,7 +7173,7 @@ int main(int argc, char** argv) {
                         train_tap |= v, train_tap_until = SDL_GetTicks() + 50;
                     if (!(on_train && ntr::vehicle_pad_bits(settings.train_binds, ntr::VehicleSet::Train, b))) {  // (on the train: the train's)
                         uint32_t bits = pad_button_bit(play, b);
-                        if (!menu.open && shared.flute_active.load() && shared.flute_buttons.load() && !shared.flute_text_box.load())
+                        if (!menu_open && shared.flute_active.load() && shared.flute_buttons.load() && !shared.flute_text_box.load())
                             bits = st::flute_buttons::flute_pad_bits(b, bits, settings.buttons);
                         shared.pressed |= bits & ~ntr::MenuChord::kBoth;
                         menu_chord.press(bits);  // (Select and Start: the game's once they are not the menu's)
