@@ -482,6 +482,7 @@ struct Settings {
     int aim_mode = 0;  // an item held ready (L / R): 0 aimed its own way (item_aim.hpp), 1 the Classic pointer
     int aim_speed = 2;  // the item-aware aiming's speed (drawing a path, moving the reticle): 0..4, 2 the middle
     int item_hold = 0;  // L / R and the item: 0 held while they are held, 1 a press holds it ready until the next (ItemHold)
+    bool cannon_assist = false;  // Cannon aim assist (cannon_aim.hpp)
     bool lock_on = false;     // LT held keeps Link facing an enemy (ph_lock.hpp)
     bool quick_cycle = true;  // D-pad Left/Right tapped quick-cycle unlocked items on foot (quick_wheel.hpp)
     int wheel_cycle = 0;      // Mouse wheel picks items on foot: 0 Off, 1 On, 2 Reversed (quick_wheel.hpp)
@@ -634,6 +635,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "aim_mode") s.aim_mode = std::clamp(std::atoi(v.c_str()), 0, 1);
         else if (k == "aim_speed") s.aim_speed = std::clamp(std::atoi(v.c_str()), 0, 4);
         else if (k == "item_hold") s.item_hold = std::clamp(std::atoi(v.c_str()), 0, 1);
+        else if (k == "cannon_assist") s.cannon_assist = v == "1";
         else if (k == "quick_cycle") s.quick_cycle = v != "0";
         else if (k == "wheel_cycle") s.wheel_cycle = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "lock_on") s.lock_on = v == "1";
@@ -736,6 +738,7 @@ bool save_settings(const fs::path& p, const Settings& s) {
     f << "aim_mode=" << s.aim_mode << "\n";
     f << "aim_speed=" << s.aim_speed << "\n";
     f << "item_hold=" << s.item_hold << "\n";
+    f << "cannon_assist=" << (s.cannon_assist ? 1 : 0) << "\n";
     f << "quick_cycle=" << (s.quick_cycle ? 1 : 0) << "\n";
     f << "wheel_cycle=" << s.wheel_cycle << "\n";
     f << "lock_on=" << (s.lock_on ? 1 : 0) << "\n";
@@ -1020,6 +1023,7 @@ struct Shared {
     std::atomic<int> aim_mode{0};  // the Item aiming setting: 0 Item-aware, 1 Classic pointer
     std::atomic<int> aim_speed{2};  // the Aim speed setting: 0..4 (item_aim.hpp, aim_speed_px)
     std::atomic<int> item_hold{0};  // the Item hold setting: 0 Hold, 1 Toggle (item_aim.hpp, ItemHold)
+    std::atomic<bool> cannon_assist{false};  // the Cannon aim assist setting
     std::atomic<bool> lock_on{false};     // LT locks on (Settings::lock_on, and LT is no DS button of the player's)
     std::atomic<bool> quick_cycle{true};  // D-pad quick-cycle (quick_wheel.hpp)
     std::atomic<int> wheel_cycle{0};      // Mouse wheel item cycling mode (0 Off, 1 On, 2 Reversed)
@@ -2304,6 +2308,12 @@ public:
             craw.ahead_x = float(ph::boat::kAheadX), craw.ahead_y = float(ph::boat::kAheadY);
             craw.wide_extra = bot_extra;
             craw.aim_speed = s_.aim_speed.load();
+            if (s_.cannon_assist.load() && craw.active && !s_.europe) {
+                const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
+                ph::boat::cannon_targets(peek, ph::freecam::active_camera(peek, ph::freecam::camera_table(false)), cannon_game,
+                                         bot_extra, cannon_targets_);
+                craw.targets = &cannon_targets_;
+            }
             ntr::CannonOut cout;
             {
                 std::lock_guard<std::mutex> lock(s_.hud_mutex);
@@ -2320,7 +2330,7 @@ public:
                     vraw_.aim_valid = true, vraw_.aim_x = float(std::clamp(px, 0, kW - 1)), vraw_.aim_y = float(py);
                 }
             }
-            cannon_shown_ = cout.shown, cannon_x_ = cout.x, cannon_y_ = cout.y;
+            cannon_shown_ = cout.shown, cannon_on_target_ = cout.on_target, cannon_x_ = cout.x, cannon_y_ = cout.y;
             s_.cannon_controls = (boat_rb.lever ? (boat_rb.left ? 3 : 1) : 0) | (int(bottom) << 2);
             s_.cannon_active = cout.active || wheel_on;  // (at the wheel too the mouse's press on the view is not the stylus)
             s_.pointer_shown = pointer_.visible(pointer_on) || aiming || cannon_shown_;
@@ -4208,7 +4218,7 @@ private:
                 } else if (aim_active_) {  // the item-aware aiming's marks, else cannon crosshair, else pointer (aim_hud.hpp)
                     ntr::draw_aim_hud(*gl_, v.bottom, bot_extra, aim_hud_);
                 } else if (cannon_shown_) {
-                    ntr::draw_cannon_reticle(*gl_, v.bottom, bot_extra, cannon_x_, cannon_y_);
+                    ntr::draw_cannon_reticle(*gl_, v.bottom, bot_extra, cannon_x_, cannon_y_, cannon_on_target_);
                 } else if (s_.pointer_shown.load()) {
                     ntr::draw_reticle(*gl_, v.bottom, bot_extra, pointer_.x(), pointer_.y());
                 }
@@ -4629,6 +4639,7 @@ private:
             ms.aim_mode = view.aim_mode;
             ms.aim_speed = view.aim_speed;
             ms.item_hold = view.item_hold;
+            ms.cannon_assist = view.cannon_assist;
             ms.quick_cycle = view.quick_cycle;
             ms.wheel_cycle = view.wheel_cycle;
             ms.lock_on = view.lock_on;
@@ -5073,7 +5084,8 @@ private:
     bool launch_was_ = false, helm_logged_ = false;  // as the log last had them (free_sail)
     ph::boat::ShotAgain again_;     // a shot the game did not take
     ntr::CannonAim cannon_aim_;     // decoupled cannon crosshair (cannon_aim.hpp)
-    bool cannon_shown_ = false;
+    bool cannon_shown_ = false, cannon_on_target_ = false;
+    std::vector<ntr::CannonTarget> cannon_targets_;  // (Cannon aim assist: this frame's)
     float cannon_x_ = 128.0f, cannon_y_ = 80.0f;
     ph::assist::SailBoost sail_;    // the Sailing speed setting (ph_assist.hpp)
     ph::assist::HurtRumble hurt_;   // the Rumble setting: Link hurt
@@ -6827,6 +6839,7 @@ int main(int argc, char** argv) {
         ms.aim_mode = settings.aim_mode;
         ms.aim_speed = settings.aim_speed;
         ms.item_hold = settings.item_hold;
+        ms.cannon_assist = settings.cannon_assist;
         ms.quick_cycle = settings.quick_cycle;
         ms.wheel_cycle = settings.wheel_cycle;
         ms.lock_on = settings.lock_on;
@@ -6900,6 +6913,7 @@ int main(int argc, char** argv) {
         settings.aim_mode = ms.aim_mode;
         settings.aim_speed = ms.aim_speed;
         settings.item_hold = ms.item_hold;
+        settings.cannon_assist = ms.cannon_assist;
         settings.quick_cycle = ms.quick_cycle;
         settings.wheel_cycle = ms.wheel_cycle;
         settings.lock_on = ms.lock_on;
@@ -7952,6 +7966,7 @@ int main(int argc, char** argv) {
         shared.aim_mode = settings.aim_mode;
         shared.aim_speed = settings.aim_speed;
         shared.item_hold = settings.item_hold;
+        shared.cannon_assist = settings.cannon_assist;
         shared.quick_cycle = settings.quick_cycle;
         shared.wheel_cycle = settings.wheel_cycle;
         shared.lock_on = settings.lock_on && pad_button_bit(settings.buttons, ntr::kPadLeftTrigger) == 0;
@@ -8237,6 +8252,7 @@ int main(int argc, char** argv) {
         if (const int want = ntr::pad::aim_mode.exchange(-1); want >= 0 && want <= 1) settings.aim_mode = want, changed = true;
         if (const int want = ntr::pad::aim_speed.exchange(-1); want >= 0 && want <= 4) settings.aim_speed = want, changed = true;
         if (const int want = ntr::pad::item_hold.exchange(-1); want >= 0 && want <= 1) settings.item_hold = want, changed = true;
+        if (const int want = ntr::pad::cannon_assist.exchange(-1); want >= 0) settings.cannon_assist = want != 0, changed = true;
         if (const int want = ntr::pad::lock_on.exchange(-1); want >= 0) settings.lock_on = want != 0, changed = true;
         if (const int want = ntr::pad::quick_cycle.exchange(-1); want >= 0) settings.quick_cycle = want != 0, changed = true;
         if (const int want = ntr::pad::pointer_speed.exchange(-1); want >= 0 && want <= 2)
