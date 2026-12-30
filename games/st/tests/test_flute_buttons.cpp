@@ -145,7 +145,7 @@ void test_pipe_sprites_and_slide_bounds() {
         for (int p = 0; p < kPipeCount; p++) {
             assert(touch[size_t(p)].visible && touch[size_t(p)].pipe == p);
             assert(std::abs(touch[size_t(p)].ds_x - (x0[p] + slide + 32.0f)) < 0.01f);
-            assert(touch[size_t(p)].ds_y >= float(ntr::kFluteCropY) + 9.0f);
+            assert(touch[size_t(p)].ds_y >= float(ntr::kFluteCropY) + 13.0f + 9.0f);  // (the rims stay in view)
         }
     }
     assert(has_pipe_sprites({}, touch_objs));

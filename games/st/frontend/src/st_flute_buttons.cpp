@@ -374,7 +374,8 @@ std::array<PipeSpot, kPipeCount> find_touch_pipe_spots(const std::vector<ntr::Ob
     std::array<PipeSpot, kPipeCount> out{};
     for (int i = 0; i < kPipeCount; i++) out[size_t(i)].pipe = i;
     const float min_x = badge_radius, max_x = 256.0f - badge_radius;
-    const float min_y = float(ntr::kFluteCropY) + badge_radius, max_y = 192.0f - badge_radius;
+    // (below the coloured rims, which a duet's notes are told by)
+    const float min_y = float(ntr::kFluteCropY) + 13.0f + badge_radius, max_y = 192.0f - badge_radius;
     for (const ntr::ObjRect& o : touch_objs) {
         if (int(o.a2 & 0x3FFu) != 40 || o.palette < 2 || o.palette > 7) continue;
         if (std::abs(o.w() - 64.0f) > 1.0f || std::abs(o.h() - 64.0f) > 1.0f) continue;
