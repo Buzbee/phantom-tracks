@@ -53,4 +53,32 @@ private:
     uint32_t last_ = 0;
 };
 
+// Spirit Tracks' step types one letter a call. What is typed early in the frame of a page's first letter is lost, so
+// that letter keeps the game's pace: the early calls begin at the second letter after a break, a code or a jump.
+class FirstLetterGuard {
+public:
+    static constexpr uint32_t kMost = 2;  // letters the game's own call types at most
+    static constexpr int kAhead = 2;      // (the last letter before a break or a code keeps the game's pace too)
+
+    // After the game's own call: `p` the next character. Whether the step may run again this frame.
+    template <class Peek16>
+    bool own_call(uint32_t p, const Peek16& peek16) {
+        const uint32_t from = last_;
+        last_ = p;
+        if (p <= from || p - from > 2 * kMost) return false;  // (another page or message)
+        for (uint32_t q = from - 2; q < p; q += 2)
+            if (!plain(peek16(q))) return false;
+        return plain_ahead(p, kAhead, peek16);
+    }
+    // After a call typed early.
+    template <class Peek16>
+    bool early_call(uint32_t p, const Peek16& peek16) {
+        last_ = p;
+        return plain_ahead(p, kAhead, peek16);
+    }
+
+private:
+    uint32_t last_ = 0;
+};
+
 }  // namespace ntr::text_speed

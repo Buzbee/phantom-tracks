@@ -69,6 +69,31 @@ int main() {
     CHECK(b < a * 3 / 4 && c < b);
     const auto one = [](uint32_t a) -> uint32_t { return a == kBase + 4 ? 0x1Au : 'x'; };
     CHECK(plain_ahead(kBase, 2, one) && !plain_ahead(kBase, 3, one) && !plain_ahead(0, 1, one));  // (a code)
+    {  // Spirit Tracks: the extra calls after each letter, for two messages one after the other in memory
+        const std::u16string two = u"Come see\nme again\x1Aon a day\uFFFFDon't bother";
+        const auto peek = [&](uint32_t a) -> uint32_t { const size_t i = (a - kBase) / 2; return i < two.size() ? two[i] : 0; };
+        for (int setting = 1; setting <= 2; setting++) {
+            FirstLetterGuard g;
+            uint32_t p = kBase;
+            const auto frame = [&] {
+                int extra = 0;
+                p += 2;
+                for (bool go = g.own_call(p, peek); extra < setting && go; extra++) p += 2, go = g.early_call(p, peek);
+                return extra;
+            };
+            CHECK(frame() == 0 && frame() == setting);  // (a message's first letter alone, then the setting's)
+            for (const char16_t* start : {u"me again", u"on a day"}) {
+                p = kBase + 2 * uint32_t(two.find(start)) - 2;
+                CHECK(frame() == 0 && frame() == 0 && frame() == setting);  // (the break or code, the first letter)
+            }
+            p = kBase + 2 * uint32_t(two.find(u"Don't"));
+            CHECK(frame() == 0 && frame() == setting);  // (another message)
+            p = kBase;
+            CHECK(frame() == 0 && frame() == setting);  // (the same one again)
+            while (p < kBase + 2 * 7) frame();
+            CHECK(p == kBase + 2 * 7);  // (the line's last letter is the game's own)
+        }
+    }
     if (failures) return 1;
     std::puts("text_speed: all checks passed");
     return 0;

@@ -151,18 +151,21 @@ extern "C" void st_dsprot_detect_not(NtrCpu* c) {
 // goes back to the caller, so the last call's stays in r0.
 extern "C" void st_text_step(NtrCpu* c, const uint32_t* args) {
     static bool again = false;
+    static ntr::text_speed::FirstLetterGuard guard;
     const int more = ntr::text_speed::g_setting.load(std::memory_order_relaxed);
     const uint32_t self = args[0];
     if (again || more <= 0 || self < 0x02000000u || self >= 0x02400000u) return;
     const uint32_t step = A == &kUsa ? 0x020686B8u : 0x020686D8u;
     const auto peek16 = [c](uint32_t a) { return ntr_rd16(c, a); };
+    // (never on a page's first letter, nor on the last before a break or a code)
+    bool go = guard.own_call(ntr_rd32(c, self + 0xCu), peek16);
     again = true;
-    // (the next one a plain letter, and the one after it: the last before a break or a code keeps the game's pace)
-    for (int k = 0; k < more && ntr::text_speed::plain_ahead(ntr_rd32(c, self + 0xCu), 2, peek16); k++) {
+    for (int k = 0; k < more && go; k++) {
         const uint32_t r14 = c->r[14];
         for (int i = 0; i < 4; i++) c->r[i] = args[i];
         ntr_call(c, step);
         c->r[14] = r14;
+        go = guard.early_call(ntr_rd32(c, self + 0xCu), peek16);
     }
     again = false;
 }
