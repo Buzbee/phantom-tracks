@@ -3962,7 +3962,9 @@ private:
             }
             // Section 5: buttons on the pipes (only while the pipes' sprites are visible and no lesson text box is up).
             if (s_.flute_active.load() && !s_.flute_text_box.load() && st::flute_buttons::has_pipe_sprites(top_objs, touch_objs)) {
-                if (v.top_shown) {
+                // (a pipe hops into the upper screen as it sounds: its button stays on the touch screen)
+                const bool below = v.bottom_shown && st::flute_buttons::any_pipe_visible(st::flute_buttons::find_touch_pipe_spots(touch_objs));
+                if (v.top_shown && !below) {
                     for (const st::flute_buttons::PipeSpot& sp : st::flute_buttons::find_upper_pipe_spots(top_objs)) {
                         if (!sp.visible) continue;
                         const auto wp = st::flute_buttons::ds_to_window(v, 0, sp.ds_x, sp.ds_y, extra, frame.wide_layer, false);
