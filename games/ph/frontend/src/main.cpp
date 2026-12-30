@@ -2461,6 +2461,7 @@ public:
         last_blow_ = any_blow;
         if (shout != last_shout_ && ph::padhooks::debug()) std::fprintf(stderr, "pad: shout %s\n", shout ? "on" : "off");
         last_shout_ = shout;
+        ph::shout_frame(shout);  // (and Link cries out)
         ntr::set_mic_blow(blow);
         ntr::set_mic_sample(blow_sample);
         ntr::set_mic_shout(shout);  // (a shout comes first: the engine plays nothing else with it)
